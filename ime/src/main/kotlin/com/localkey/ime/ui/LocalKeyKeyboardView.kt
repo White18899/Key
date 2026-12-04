@@ -22,8 +22,8 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.localkey.ime.R
-import com.localkey.ime.ai.PendingAiEdit
-import com.localkey.ime.ai.TextDiffUtil
+import com.localkey.ime.ai.AiPreviewMode
+import com.localkey.ime.ai.AiPreviewState
 import com.localkey.ime.layout.EmojiCatalog
 import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.KeyRowSpec
@@ -47,6 +47,9 @@ interface KeyboardCallbacks {
     fun onSwitchPage(page: KeyboardPage)
     fun onSuggestionPicked(candidate: SuggestionCandidate)
     fun onToggleLlmProfile()
+    fun onOpenAiPreview(mode: AiPreviewMode)
+    fun onRetryAiPreview()
+    fun onApplyAiReply(replyText: String)
     fun onActionFixGrammar()
     fun onActionSuggestReplies()
     fun onActionRewriteTone(tone: String)
@@ -92,16 +95,15 @@ class LocalKeyKeyboardView(
     private val transientBanner: LinearLayout
     private val transientBannerText: TextView
     private val topStripContainer: LinearLayout
+    private val aiPreviewTabView: AiPreviewTabView
     private val emojiSearchBar: LinearLayout
     private val keyboardBody: FrameLayout
 
     private var showAiDrawer = false
-    private var showTonePicker = false
     private var hasTypedInField = false
     private var emojiSearchMode = false
     private var emojiSearchQuery = ""
-    private var pendingAiEdit: PendingAiEdit? = null
-    private var lastAppliedAiEdit: PendingAiEdit? = null
+    private var aiPreviewState = AiPreviewState()
     private var activeEmojiCategoryId = "smileys"
     private var activeHistoryType: HistoryEntryType = HistoryEntryType.CLIPBOARD
     private var historyItems: List<DecodedHistoryItem> = emptyList()
@@ -161,6 +163,9 @@ class LocalKeyKeyboardView(
         }
         addView(topStripContainer, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
+        aiPreviewTabView = AiPreviewTabView(context, callbacks)
+        addView(aiPreviewTabView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
         emojiSearchBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -199,6 +204,7 @@ class LocalKeyKeyboardView(
         transientBanner.setBackgroundColor(palette.topBarBg)
         emojiSearchBar.setBackgroundColor(palette.topBarBg)
         renderTopStrip()
+        aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
         renderKeyboardBody()
     }
 
@@ -213,6 +219,10 @@ class LocalKeyKeyboardView(
     fun updateStatus(llmLabel: String, incognito: Boolean, transientMessage: String? = null) {
         activeLlmLabel = llmLabel
         isIncognito = incognito
+        if (aiPreviewState.isVisible && aiPreviewState.llmLabel != llmLabel) {
+            aiPreviewState = aiPreviewState.copy(llmLabel = llmLabel)
+            aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
+        }
         if (!transientMessage.isNullOrBlank()) {
             showTransientBanner(transientMessage)
         }
@@ -238,7 +248,7 @@ class LocalKeyKeyboardView(
     fun updateSuggestions(suggestions: List<SuggestionCandidate>, typingActive: Boolean) {
         currentSuggestions = suggestions
         hasTypedInField = typingActive
-        if (!showAiDrawer && pendingAiEdit == null && lastAppliedAiEdit == null) {
+        if (!showAiDrawer && !aiPreviewState.isVisible) {
             renderTopStrip()
         }
     }
@@ -248,25 +258,21 @@ class LocalKeyKeyboardView(
         renderTopStrip()
     }
 
-    fun showAiPreview(edit: PendingAiEdit) {
-        pendingAiEdit = edit
-        lastAppliedAiEdit = null
-        showTonePicker = false
-        showTransientBanner("${edit.label}: ${TextDiffUtil.summarizeWordDiff(edit.originalText, edit.proposedText)}", autoHideMs = 0L)
+    fun showAiPreviewState(state: AiPreviewState) {
+        aiPreviewState = state.copy(llmLabel = state.llmLabel.ifBlank { activeLlmLabel })
+        showAiDrawer = false
+        hideTransientBanner()
+        aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
         renderTopStrip()
     }
 
-    fun showUndoAiOption(applied: PendingAiEdit) {
-        pendingAiEdit = null
-        lastAppliedAiEdit = applied
-        showTransientBanner("Applied ${applied.label}", autoHideMs = 4000L)
-        renderTopStrip()
+    fun updateAiPreviewStream(rawText: String) {
+        aiPreviewTabView.updateStreaming(rawText)
     }
 
     fun clearAiPreview() {
-        pendingAiEdit = null
-        lastAppliedAiEdit = null
-        showTonePicker = false
+        aiPreviewState = AiPreviewState()
+        aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
         hideTransientBanner()
         renderTopStrip()
     }
@@ -274,8 +280,18 @@ class LocalKeyKeyboardView(
     fun refreshLayout() {
         dismissPopups()
         renderTopStrip()
+        aiPreviewTabView.render(
+            if (isPreviewAllowedOnPage()) aiPreviewState else AiPreviewState(),
+            palette,
+            keyTypeface
+        )
         renderKeyboardBody()
     }
+
+    private fun isPreviewAllowedOnPage(): Boolean =
+        controller.currentPage == KeyboardPage.QWERTY ||
+            controller.currentPage == KeyboardPage.SYMBOLS_1 ||
+            controller.currentPage == KeyboardPage.SYMBOLS_2
 
     fun updateHistoryItems(type: HistoryEntryType, items: List<DecodedHistoryItem>) {
         activeHistoryType = type
@@ -370,57 +386,27 @@ class LocalKeyKeyboardView(
     private fun renderTopStrip() {
         topStripContainer.removeAllViews()
 
-        val preview = pendingAiEdit
-        if (preview != null) {
-            val summaryChip = pillButton(preview.proposedText.take(28), accent = false) {
-                callbacks.onActionApplyAiEdit()
-            }
-            topStripContainer.addView(summaryChip, LayoutParams(0, dp(34), 2.2f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        if (aiPreviewState.isVisible && isPreviewAllowedOnPage()) {
             topStripContainer.addView(
-                pillButton("Apply", accent = true) { callbacks.onActionApplyAiEdit() },
-                LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-            )
-            topStripContainer.addView(
-                pillButton("Discard", accent = false) { callbacks.onActionDiscardAiEdit() },
-                LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-            )
-            return
-        }
-
-        val appliedUndo = lastAppliedAiEdit
-        if (appliedUndo != null) {
-            topStripContainer.addView(
-                pillButton("Undo ${appliedUndo.label}", accent = true) { callbacks.onActionUndoAiEdit() },
-                LayoutParams(0, dp(34), 1.5f).apply { setMargins(dp(2), 0, dp(2), 0) }
-            )
-            topStripContainer.addView(
-                pillButton("Done", accent = false) {
-                    lastAppliedAiEdit = null
-                    hideTransientBanner()
-                    renderTopStrip()
+                iconButton(R.drawable.ic_close, active = false) {
+                    callbacks.onActionDiscardAiEdit()
                 },
-                LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
+                LayoutParams(dp(36), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
             )
-            return
-        }
-
-        if (showTonePicker) {
-            topStripContainer.addView(
-                pillButton("Back", accent = false) {
-                    showTonePicker = false
-                    renderTopStrip()
-                },
-                LayoutParams(dp(48), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
-            )
-            listOf("concise", "formal", "casual", "polite").forEach { tone ->
+            AiPreviewMode.entries.forEach { mode ->
                 topStripContainer.addView(
-                    pillButton(tone.replaceFirstChar { it.uppercase() }, accent = false) {
-                        showTonePicker = false
-                        callbacks.onActionRewriteTone(tone)
+                    pillButton(mode.tabLabel, accent = aiPreviewState.mode == mode) {
+                        callbacks.onOpenAiPreview(mode)
                     },
                     LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
                 )
             }
+            topStripContainer.addView(
+                pillButton(activeLlmLabel, accent = false) {
+                    callbacks.onToggleLlmProfile()
+                },
+                LayoutParams(dp(48), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+            )
             return
         }
 
@@ -434,12 +420,9 @@ class LocalKeyKeyboardView(
             )
             val actions = listOf(
                 Triple(activeLlmLabel, false) { callbacks.onToggleLlmProfile() },
-                Triple("Fix", false) { callbacks.onActionFixGrammar() },
-                Triple("Reply", false) { callbacks.onActionSuggestReplies() },
-                Triple("Tone", false) {
-                    showTonePicker = true
-                    renderTopStrip()
-                },
+                Triple("Fix", false) { callbacks.onOpenAiPreview(AiPreviewMode.FIX) },
+                Triple("Reply", false) { callbacks.onOpenAiPreview(AiPreviewMode.REPLY) },
+                Triple("Tone", false) { callbacks.onOpenAiPreview(AiPreviewMode.TONE) },
                 Triple("Speak", false) { callbacks.onActionSpeak() },
                 Triple("Priv", isIncognito) { callbacks.onToggleIncognito() }
             )

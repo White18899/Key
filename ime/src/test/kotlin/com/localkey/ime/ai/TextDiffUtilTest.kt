@@ -1,6 +1,7 @@
 package com.localkey.ime.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TextDiffUtilTest {
@@ -19,5 +20,56 @@ class TextDiffUtilTest {
             "+ \"please\"",
             TextDiffUtil.summarizeWordDiff("Send it now", "Send it please now")
         )
+    }
+
+    @Test
+    fun computesWordLevelDiffSegmentsForPreviewHighlight() {
+        val segments = TextDiffUtil.computeWordDiffSegments(
+            original = "I goes home soon",
+            corrected = "I will go home soon"
+        )
+        assertEquals(
+            listOf(
+                DiffSegment("I", DiffSegmentType.EQUAL),
+                DiffSegment("goes", DiffSegmentType.REMOVED),
+                DiffSegment("will go", DiffSegmentType.ADDED),
+                DiffSegment("home soon", DiffSegmentType.EQUAL)
+            ),
+            segments
+        )
+    }
+
+    @Test
+    fun sanitizesStreamingThinkBlocksAndParsesReplyOptions() {
+        assertEquals(
+            "",
+            TextDiffUtil.sanitizeStreamingPreview("<think>checking grammar...")
+        )
+        assertEquals(
+            "Sounds good, see you at 6!",
+            TextDiffUtil.sanitizeStreamingPreview("<think>done</think>\nSounds good, see you at 6!<|im_end|>")
+        )
+        assertEquals(
+            listOf("Sure, on my way!", "Give me 10 mins", "Can we do 7 PM instead?"),
+            TextDiffUtil.parseReplyOptions(
+                "<think>drafting</think>\n1. Sure, on my way!\n- Give me 10 mins\n• Can we do 7 PM instead?\n4. Extra line"
+            )
+        )
+    }
+
+    @Test
+    fun convertsAiPreviewStateToPendingEditWhenReady() {
+        assertNull(AiPreviewState(isVisible = true, mode = AiPreviewMode.FIX, proposedText = "").toPendingEdit())
+        val edit = AiPreviewState(
+            isVisible = true,
+            mode = AiPreviewMode.TONE,
+            tone = "formal",
+            status = AiPreviewStatus.READY,
+            originalText = "hey u there",
+            proposedText = "Hello, are you available?"
+        ).toPendingEdit()
+        assertEquals("Tone (formal)", edit?.label)
+        assertEquals("hey u there", edit?.originalText)
+        assertEquals("Hello, are you available?", edit?.proposedText)
     }
 }

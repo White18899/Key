@@ -20,7 +20,11 @@ import com.localkey.ai.ITextAiCallback
 import com.localkey.ai.ITtsCallback
 import com.localkey.ai.LlmProfile
 import com.localkey.ai.SttMode
+import com.localkey.ime.ai.AiPreviewMode
+import com.localkey.ime.ai.AiPreviewState
+import com.localkey.ime.ai.AiPreviewStatus
 import com.localkey.ime.ai.PendingAiEdit
+import com.localkey.ime.ai.TextDiffUtil
 import com.localkey.ime.clipboard.ClipboardWatcher
 import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.KeyboardInputController
@@ -69,6 +73,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var manualIncognito = false
     private var pendingAiEdit: PendingAiEdit? = null
     private var appliedAiEdit: PendingAiEdit? = null
+    private var aiPreviewState = AiPreviewState()
+    private var selectedTone: String = "concise"
+    private var activeAiRequestId: Long = 0L
     private var activeSttMode: SttMode = SttMode.ZIPFORMER_STREAMING
     private var isMicListening: Boolean = false
     private var lastVoicePartial: String = ""
@@ -82,6 +89,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         override fun onServiceDisconnected(name: ComponentName?) {
             aiService = null
             pendingAiEdit = null
+            activeAiRequestId += 1L
+            aiPreviewState = AiPreviewState()
             mainHandler.post {
                 keyboardView?.clearAiPreview()
                 refreshStatusBanner("AI service restarted — reconnecting...")
@@ -133,6 +142,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         controller.clearPendingUndo()
         keyboardView?.exitEmojiSearch()
         keyboardView?.hideTransientBanner()
+        if (aiPreviewState.isVisible) {
+            cancelAiPreviewSession()
+        }
         if (isMicListening) {
             isMicListening = false
             runCatching { aiService?.stopListening() }
@@ -310,38 +322,43 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         refreshStatusBanner()
     }
 
+    override fun onOpenAiPreview(mode: AiPreviewMode) {
+        if (controller.currentPage != KeyboardPage.QWERTY &&
+            controller.currentPage != KeyboardPage.SYMBOLS_1 &&
+            controller.currentPage != KeyboardPage.SYMBOLS_2
+        ) {
+            controller.setPage(KeyboardPage.QWERTY)
+            keyboardView?.refreshLayout()
+        }
+        when (mode) {
+            AiPreviewMode.FIX -> onActionFixGrammar()
+            AiPreviewMode.REPLY -> onActionSuggestReplies()
+            AiPreviewMode.TONE -> onActionRewriteTone(selectedTone)
+        }
+    }
+
+    override fun onRetryAiPreview() {
+        onOpenAiPreview(aiPreviewState.mode)
+    }
+
+    override fun onApplyAiReply(replyText: String) {
+        val ic = currentInputConnection ?: return
+        val committed = if (replyText.endsWith(" ")) replyText else "$replyText "
+        ic.commitText(committed, 1)
+        controller.onCharacterCommitted()
+        cancelAiPreviewSession()
+        keyboardView?.syncShiftVisuals()
+        refreshSuggestionsAsync()
+    }
+
     override fun onActionFixGrammar() {
-        if (isSensitiveContext()) {
-            refreshStatusBanner("AI disabled in password / incognito field")
-            return
+        runTextEditPreview(
+            mode = AiPreviewMode.FIX,
+            emptyPrompt = "Type text in the input field first, then tap Retry.",
+            editLabel = "Grammar"
+        ) { service, draft, callback ->
+            service.fixGrammar(draft, callback)
         }
-        val draft = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
-        if (draft.isBlank()) {
-            refreshStatusBanner("Type text first to fix grammar")
-            return
-        }
-        aiService?.fixGrammar(draft, object : ITextAiCallback.Stub() {
-            override fun onTokenChunk(token: String?) {}
-            override fun onCompleted(fullText: String?) {
-                val result = fullText?.trim().orEmpty()
-                if (result.isEmpty()) return
-                val edit = PendingAiEdit(draft, result, "Grammar")
-                pendingAiEdit = edit
-                storageExecutor.execute {
-                    historyRepository.save(
-                        HistoryEntryType.AI_EDIT,
-                        "$draft -> $result",
-                        isSensitiveContext = isSensitiveContext()
-                    )
-                }
-                mainHandler.post {
-                    keyboardView?.showAiPreview(edit)
-                }
-            }
-            override fun onError(code: Int, message: String?) {
-                mainHandler.post { refreshStatusBanner(message ?: "AI unavailable") }
-            }
-        })
     }
 
     override fun onActionSuggestReplies() {
@@ -349,6 +366,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             refreshStatusBanner("AI disabled in password / incognito field")
             return
         }
+        val requestId = startNextAiRequest()
+        pendingAiEdit = null
+        appliedAiEdit = null
+        aiPreviewState = AiPreviewState(
+            isVisible = true,
+            mode = AiPreviewMode.REPLY,
+            tone = selectedTone,
+            status = AiPreviewStatus.LOADING,
+            llmLabel = currentLlmLabel()
+        )
+        keyboardView?.showAiPreviewState(aiPreviewState)
+
         storageExecutor.execute {
             val latestClip = historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 1)
                 .firstOrNull()?.text
@@ -361,49 +390,136 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 ""
             }
 
-            aiService?.suggestReplies(contextMessage, currentDraft, object : ITextAiCallback.Stub() {
-                override fun onTokenChunk(token: String?) {}
-                override fun onCompleted(fullText: String?) {
-                    val chips = fullText?.lineSequence()
-                        ?.map { it.trim() }
-                        ?.filter { it.isNotEmpty() }
-                        ?.take(3)
-                        ?.map { SuggestionCandidate(it, 0, 10.0, isCorrection = false) }
-                        ?.toList()
-                        .orEmpty()
+            val service = aiService
+            if (service == null) {
+                mainHandler.post {
+                    showAiPreviewError(requestId, AiPreviewMode.REPLY, "AI service is connecting — tap Retry in a moment.")
+                }
+                return@execute
+            }
+
+            val streamBuffer = StringBuilder()
+            service.suggestReplies(contextMessage, currentDraft, object : ITextAiCallback.Stub() {
+                override fun onTokenChunk(token: String?) {
+                    if (token.isNullOrEmpty()) return
+                    streamBuffer.append(token)
+                    val snapshot = streamBuffer.toString()
                     mainHandler.post {
-                        if (chips.isNotEmpty()) {
-                            keyboardView?.clearAiPreview()
-                            keyboardView?.showSuggestionStrip()
-                            keyboardView?.updateSuggestions(chips, typingActive = true)
-                            refreshStatusBanner("Reply chips ready")
+                        if (requestId == activeAiRequestId) {
+                            keyboardView?.updateAiPreviewStream(snapshot)
                         }
                     }
                 }
+
+                override fun onCompleted(fullText: String?) {
+                    val options = TextDiffUtil.parseReplyOptions(fullText, maxCount = 3)
+                    mainHandler.post {
+                        if (requestId != activeAiRequestId) return@post
+                        if (options.isEmpty()) {
+                            showAiPreviewError(requestId, AiPreviewMode.REPLY, "No reply options returned by model.")
+                            return@post
+                        }
+                        aiPreviewState = aiPreviewState.copy(
+                            isVisible = true,
+                            mode = AiPreviewMode.REPLY,
+                            status = AiPreviewStatus.READY,
+                            llmLabel = currentLlmLabel(),
+                            replyContext = contextMessage,
+                            replyOptions = options
+                        )
+                        keyboardView?.showAiPreviewState(aiPreviewState)
+                    }
+                }
+
                 override fun onError(code: Int, message: String?) {
-                    mainHandler.post { refreshStatusBanner(message ?: "AI unavailable") }
+                    mainHandler.post {
+                        showAiPreviewError(requestId, AiPreviewMode.REPLY, message ?: "AI unavailable")
+                    }
                 }
             })
         }
     }
 
     override fun onActionRewriteTone(tone: String) {
+        selectedTone = tone
+        runTextEditPreview(
+            mode = AiPreviewMode.TONE,
+            emptyPrompt = "Type text in the input field, then pick a tone to preview.",
+            editLabel = "Tone ($selectedTone)"
+        ) { service, draft, callback ->
+            service.rewriteTone(draft, selectedTone, callback)
+        }
+    }
+
+    private fun runTextEditPreview(
+        mode: AiPreviewMode,
+        emptyPrompt: String,
+        editLabel: String,
+        invokeTask: (ILocalAiService, String, ITextAiCallback) -> Unit
+    ) {
         if (isSensitiveContext()) {
             refreshStatusBanner("AI disabled in password / incognito field")
             return
         }
         val draft = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
         if (draft.isBlank()) {
-            refreshStatusBanner("Type text first to rewrite tone")
+            activeAiRequestId += 1L
+            runCatching { aiService?.cancelTextGeneration() }
+            pendingAiEdit = null
+            appliedAiEdit = null
+            aiPreviewState = AiPreviewState(
+                isVisible = true,
+                mode = mode,
+                tone = selectedTone,
+                status = AiPreviewStatus.EMPTY_INPUT,
+                llmLabel = currentLlmLabel(),
+                statusMessage = emptyPrompt
+            )
+            keyboardView?.showAiPreviewState(aiPreviewState)
             return
         }
-        aiService?.rewriteTone(draft, tone, object : ITextAiCallback.Stub() {
-            override fun onTokenChunk(token: String?) {}
+
+        val requestId = startNextAiRequest()
+        pendingAiEdit = null
+        appliedAiEdit = null
+        aiPreviewState = AiPreviewState(
+            isVisible = true,
+            mode = mode,
+            tone = selectedTone,
+            status = AiPreviewStatus.LOADING,
+            llmLabel = currentLlmLabel(),
+            originalText = draft
+        )
+        keyboardView?.showAiPreviewState(aiPreviewState)
+
+        val service = aiService
+        if (service == null) {
+            showAiPreviewError(requestId, mode, "AI service is connecting — tap Retry in a moment.", draft)
+            return
+        }
+
+        val streamBuffer = StringBuilder()
+        invokeTask(service, draft, object : ITextAiCallback.Stub() {
+            override fun onTokenChunk(token: String?) {
+                if (token.isNullOrEmpty()) return
+                streamBuffer.append(token)
+                val snapshot = streamBuffer.toString()
+                mainHandler.post {
+                    if (requestId == activeAiRequestId) {
+                        keyboardView?.updateAiPreviewStream(snapshot)
+                    }
+                }
+            }
+
             override fun onCompleted(fullText: String?) {
-                val result = fullText?.trim().orEmpty()
-                if (result.isEmpty()) return
-                val edit = PendingAiEdit(draft, result, "Tone ($tone)")
-                pendingAiEdit = edit
+                val result = TextDiffUtil.sanitizeStreamingPreview(fullText.orEmpty())
+                if (result.isEmpty()) {
+                    mainHandler.post {
+                        showAiPreviewError(requestId, mode, "No output returned by model.", draft)
+                    }
+                    return
+                }
+                val edit = PendingAiEdit(draft, result, editLabel)
                 storageExecutor.execute {
                     historyRepository.save(
                         HistoryEntryType.AI_EDIT,
@@ -412,17 +528,31 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                     )
                 }
                 mainHandler.post {
-                    keyboardView?.showAiPreview(edit)
+                    if (requestId != activeAiRequestId) return@post
+                    pendingAiEdit = edit
+                    aiPreviewState = aiPreviewState.copy(
+                        isVisible = true,
+                        mode = mode,
+                        tone = selectedTone,
+                        status = AiPreviewStatus.READY,
+                        llmLabel = currentLlmLabel(),
+                        originalText = draft,
+                        proposedText = result
+                    )
+                    keyboardView?.showAiPreviewState(aiPreviewState)
                 }
             }
+
             override fun onError(code: Int, message: String?) {
-                mainHandler.post { refreshStatusBanner(message ?: "AI unavailable") }
+                mainHandler.post {
+                    showAiPreviewError(requestId, mode, message ?: "AI unavailable", draft)
+                }
             }
         })
     }
 
     override fun onActionApplyAiEdit() {
-        val edit = pendingAiEdit ?: return
+        val edit = pendingAiEdit ?: aiPreviewState.toPendingEdit() ?: return
         val ic = currentInputConnection ?: return
         val currentBefore = ic.getTextBeforeCursor(edit.originalText.length, 0)?.toString()
         if (currentBefore == edit.originalText) {
@@ -430,11 +560,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             ic.commitText(edit.proposedText, 1)
             appliedAiEdit = edit
             pendingAiEdit = null
-            keyboardView?.showUndoAiOption(edit)
+            aiPreviewState = aiPreviewState.copy(status = AiPreviewStatus.APPLIED)
+            keyboardView?.showAiPreviewState(aiPreviewState)
         } else {
             ic.commitText(edit.proposedText, 1)
-            pendingAiEdit = null
-            keyboardView?.clearAiPreview()
+            cancelAiPreviewSession()
         }
         refreshSuggestionsAsync()
     }
@@ -447,17 +577,54 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             ic.deleteSurroundingText(applied.proposedText.length, 0)
             ic.commitText(applied.originalText, 1)
         }
-        appliedAiEdit = null
-        keyboardView?.clearAiPreview()
+        cancelAiPreviewSession()
         refreshStatusBanner("Reverted ${applied.label}")
         refreshSuggestionsAsync()
     }
 
     override fun onActionDiscardAiEdit() {
+        cancelAiPreviewSession()
+        refreshStatusBanner()
+    }
+
+    private fun startNextAiRequest(): Long {
+        activeAiRequestId += 1L
+        runCatching { aiService?.cancelTextGeneration() }
+        return activeAiRequestId
+    }
+
+    private fun cancelAiPreviewSession() {
+        activeAiRequestId += 1L
+        runCatching { aiService?.cancelTextGeneration() }
         pendingAiEdit = null
         appliedAiEdit = null
+        aiPreviewState = AiPreviewState()
         keyboardView?.clearAiPreview()
-        refreshStatusBanner()
+    }
+
+    private fun showAiPreviewError(
+        requestId: Long,
+        mode: AiPreviewMode,
+        message: String,
+        originalText: String = ""
+    ) {
+        if (requestId != activeAiRequestId) return
+        pendingAiEdit = null
+        aiPreviewState = AiPreviewState(
+            isVisible = true,
+            mode = mode,
+            tone = selectedTone,
+            status = AiPreviewStatus.ERROR,
+            llmLabel = currentLlmLabel(),
+            originalText = originalText,
+            statusMessage = message
+        )
+        keyboardView?.showAiPreviewState(aiPreviewState)
+    }
+
+    private fun currentLlmLabel(): String {
+        val profile = runCatching { aiService?.activeLlmProfile }.getOrNull() ?: LlmProfile.FAST_0_6B.id
+        return if (profile == LlmProfile.QUALITY_1_7B.id) "1.7B" else "0.6B"
     }
 
     override fun onActionMic() {
