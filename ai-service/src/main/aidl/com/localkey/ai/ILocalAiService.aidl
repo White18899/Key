@@ -20,6 +20,7 @@ interface ILocalAiService {
 
     void startListening(String sttMode, ISttCallback callback);
     void stopListening();
+    boolean isSttPackInstalled(String packId);
 
     void speakText(String text, String voiceId, ITtsCallback callback);
     void stopSpeaking();

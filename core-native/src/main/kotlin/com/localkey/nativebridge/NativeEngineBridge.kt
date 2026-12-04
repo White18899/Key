@@ -25,9 +25,11 @@ object NativeEngineBridge {
             runCatching { nativeRuntimeInfo() }
                 .getOrElse { "Native library loaded, JNI query failed: ${it.message}" }
         } else {
-            "C++ bridge staged (install Android NDK + CMake + third_party/llama.cpp to compile)"
+            "C++ bridge staged (install Android NDK + CMake + llama.cpp/sherpa-onnx to compile)"
         }
     }
+
+    // --- LLM (llama.cpp) ---
 
     fun loadLlmModel(modelPath: String, nCtx: Int = 1024, nThreads: Int = 4): Boolean {
         if (!isNativeLoaded) return false
@@ -62,6 +64,58 @@ object NativeEngineBridge {
         }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
+    // --- STT & VAD (sherpa-onnx) ---
+
+    fun initVad(vadModelPath: String): Boolean {
+        if (!isNativeLoaded) return false
+        return runCatching { nativeInitVad(vadModelPath) }.getOrDefault(false)
+    }
+
+    fun processVad(samples: FloatArray): Boolean {
+        if (!isNativeLoaded) return false
+        return runCatching { nativeProcessVad(samples) }.getOrDefault(false)
+    }
+
+    fun initZipformer(
+        encoderPath: String,
+        decoderPath: String,
+        joinerPath: String,
+        tokensPath: String
+    ): Boolean {
+        if (!isNativeLoaded) return false
+        return runCatching {
+            nativeInitZipformer(encoderPath, decoderPath, joinerPath, tokensPath)
+        }.getOrDefault(false)
+    }
+
+    fun feedZipformer(samples: FloatArray): String {
+        if (!isNativeLoaded) return ""
+        return runCatching { nativeFeedZipformer(samples) }.getOrDefault("")
+    }
+
+    fun finishZipformer(): String {
+        if (!isNativeLoaded) return ""
+        return runCatching { nativeFinishZipformer() }.getOrDefault("")
+    }
+
+    fun transcribeWhisper(
+        encoderPath: String,
+        decoderPath: String,
+        tokensPath: String,
+        samples: FloatArray,
+        language: String = "en"
+    ): String {
+        if (!isNativeLoaded) return ""
+        return runCatching {
+            nativeTranscribeWhisper(encoderPath, decoderPath, tokensPath, samples, language)
+        }.getOrDefault("")
+    }
+
+    fun unloadSttModels() {
+        if (!isNativeLoaded) return
+        runCatching { nativeUnloadStt() }
+    }
+
     private external fun nativeRuntimeInfo(): String
     private external fun nativeLoadLlm(modelPath: String, nCtx: Int, nThreads: Int): Boolean
     private external fun nativeUnloadLlm()
@@ -74,4 +128,23 @@ object NativeEngineBridge {
         stopSequences: Array<String>,
         listener: LlmTokenListener?
     ): String
+
+    private external fun nativeInitVad(vadModelPath: String): Boolean
+    private external fun nativeProcessVad(samples: FloatArray): Boolean
+    private external fun nativeInitZipformer(
+        encoderPath: String,
+        decoderPath: String,
+        joinerPath: String,
+        tokensPath: String
+    ): Boolean
+    private external fun nativeFeedZipformer(samples: FloatArray): String
+    private external fun nativeFinishZipformer(): String
+    private external fun nativeTranscribeWhisper(
+        encoderPath: String,
+        decoderPath: String,
+        tokensPath: String,
+        samples: FloatArray,
+        language: String
+    ): String
+    private external fun nativeUnloadStt()
 }

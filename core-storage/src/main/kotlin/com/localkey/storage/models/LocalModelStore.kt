@@ -96,13 +96,85 @@ class LocalModelStore(
     fun primaryFileFor(packId: String, extension: String): File? {
         val dir = packDir(packId)
         if (!dir.exists()) return null
-        return dir.listFiles()?.firstOrNull {
+        return dir.walkTopDown().firstOrNull {
             it.isFile && it.name.endsWith(extension, ignoreCase = true)
         }
     }
 
+    fun findFileMatching(packId: String, predicate: (File) -> Boolean): File? {
+        val dir = packDir(packId)
+        if (!dir.exists()) return null
+        return dir.walkTopDown().firstOrNull { it.isFile && predicate(it) }
+    }
+
     fun isPackInstalled(packId: String, expectedExtension: String): Boolean =
         primaryFileFor(packId, expectedExtension)?.let { it.length() > 0L } == true
+
+    /**
+     * Extracts a multi-file ONNX/TTS/STT `.zip` archive into filesDir/models/<packId>/
+     * with Zip Slip path-traversal protection.
+     */
+    fun importZipPack(
+        packId: String,
+        category: String,
+        displayName: String,
+        inputStream: InputStream
+    ): ModelPackManifest {
+        val dir = packDir(packId).apply {
+            if (exists()) deleteRecursively()
+            mkdirs()
+        }
+        val canonicalRoot = dir.canonicalPath + File.separator
+        val extracted = mutableListOf<ModelFileEntry>()
+        val overallDigest = MessageDigest.getInstance("SHA-256")
+
+        java.util.zip.ZipInputStream(inputStream).use { zis ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                if (entry.isDirectory) {
+                    zis.closeEntry()
+                    continue
+                }
+                val dest = File(dir, entry.name)
+                if (!dest.canonicalPath.startsWith(canonicalRoot)) {
+                    throw SecurityException("Blocked unsafe zip entry path: ${entry.name}")
+                }
+                dest.parentFile?.mkdirs()
+                dest.outputStream().use { out ->
+                    while (true) {
+                        val read = zis.read(buf)
+                        if (read <= 0) break
+                        overallDigest.update(buf, 0, read)
+                        out.write(buf, 0, read)
+                    }
+                }
+                val relPath = dest.relativeTo(dir).path.replace('\\', '/')
+                extracted.add(ModelFileEntry(relPath, dest.length()))
+                zis.closeEntry()
+            }
+        }
+
+        val sha256 = overallDigest.digest().joinToString("") { "%02x".format(it) }
+        val manifest = ModelPackManifest(
+            id = packId,
+            category = category,
+            displayName = displayName,
+            version = "1.0.0",
+            license = "Apache-2.0",
+            sha256 = sha256,
+            minRamMb = if (packId.contains("whisper") || packId.contains("1.7b")) 6144 else 4096,
+            estimatedRamMb = when {
+                packId.contains("whisper") -> 550
+                packId.contains("zipformer") -> 150
+                packId.contains("kokoro") -> 250
+                else -> 100
+            },
+            files = extracted
+        )
+        File(dir, MANIFEST_FILE).writeText(manifest.toJsonString())
+        return manifest
+    }
 
     fun importSingleModelFile(
         packId: String,

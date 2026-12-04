@@ -2,10 +2,20 @@
 #include <string>
 #include <vector>
 #include "llama_bridge.hpp"
+#include "sherpa_stt_bridge.hpp"
 #include "symspell_engine.hpp"
 
 namespace {
 localkey::LlamaBridge gLlamaBridge;
+localkey::SherpaSttBridge gSttBridge;
+
+std::string jstr(JNIEnv* env, jstring s) {
+    if (!s) return "";
+    const char* raw = env->GetStringUTFChars(s, nullptr);
+    std::string out(raw ? raw : "");
+    env->ReleaseStringUTFChars(s, raw);
+    return out;
+}
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -15,10 +25,14 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeRuntimeInfo(
 ) {
     localkey::NativeSpellEngine spell;
     (void)spell;
-#ifdef LOCALKEY_HAS_LLAMA_CPP
-    std::string info = "localkey_native (C++17 / arm64-v8a + llama.cpp linked)";
+#if defined(LOCALKEY_HAS_LLAMA_CPP) && defined(LOCALKEY_HAS_SHERPA_ONNX)
+    std::string info = "localkey_native (C++17 / arm64-v8a + llama.cpp + sherpa-onnx linked)";
+#elif defined(LOCALKEY_HAS_LLAMA_CPP)
+    std::string info = "localkey_native (C++17 / arm64-v8a + llama.cpp linked; sherpa-onnx staged)";
+#elif defined(LOCALKEY_HAS_SHERPA_ONNX)
+    std::string info = "localkey_native (C++17 / arm64-v8a + sherpa-onnx linked; llama.cpp staged)";
 #else
-    std::string info = "localkey_native (C++17 / arm64-v8a bridge ready; add third_party/llama.cpp to link)";
+    std::string info = "localkey_native (C++17 / arm64-v8a bridge ready for llama.cpp + sherpa-onnx)";
 #endif
     return env->NewStringUTF(info.c_str());
 }
@@ -31,10 +45,7 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeLoadLlm(
     jint nCtx,
     jint nThreads
 ) {
-    const char* rawPath = env->GetStringUTFChars(modelPath, nullptr);
-    std::string path(rawPath ? rawPath : "");
-    env->ReleaseStringUTFChars(modelPath, rawPath);
-    return gLlamaBridge.loadModel(path, nCtx, nThreads) ? JNI_TRUE : JNI_FALSE;
+    return gLlamaBridge.loadModel(jstr(env, modelPath), nCtx, nThreads) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -71,9 +82,7 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeGenerateLlm(
     jobjectArray stopSequences,
     jobject tokenListener
 ) {
-    const char* rawPrompt = env->GetStringUTFChars(prompt, nullptr);
-    std::string promptStr(rawPrompt ? rawPrompt : "");
-    env->ReleaseStringUTFChars(prompt, rawPrompt);
+    std::string promptStr = jstr(env, prompt);
 
     std::vector<std::string> stops;
     if (stopSequences) {
@@ -81,9 +90,7 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeGenerateLlm(
         for (jsize i = 0; i < count; ++i) {
             auto jStop = static_cast<jstring>(env->GetObjectArrayElement(stopSequences, i));
             if (jStop) {
-                const char* s = env->GetStringUTFChars(jStop, nullptr);
-                if (s) stops.emplace_back(s);
-                env->ReleaseStringUTFChars(jStop, s);
+                stops.emplace_back(jstr(env, jStop));
                 env->DeleteLocalRef(jStop);
             }
         }
@@ -110,4 +117,100 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeGenerateLlm(
         }
     );
     return env->NewStringUTF(output.c_str());
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeInitVad(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring vadModelPath
+) {
+    return gSttBridge.initVad(jstr(env, vadModelPath)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeProcessVad(
+    JNIEnv* env,
+    jobject /* this */,
+    jfloatArray samples
+) {
+    if (!samples) return JNI_FALSE;
+    jsize len = env->GetArrayLength(samples);
+    jfloat* ptr = env->GetFloatArrayElements(samples, nullptr);
+    bool detected = gSttBridge.processVad(ptr, len);
+    env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
+    return detected ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeInitZipformer(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring encoderPath,
+    jstring decoderPath,
+    jstring joinerPath,
+    jstring tokensPath
+) {
+    return gSttBridge.initZipformer(
+        jstr(env, encoderPath),
+        jstr(env, decoderPath),
+        jstr(env, joinerPath),
+        jstr(env, tokensPath)
+    ) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeFeedZipformer(
+    JNIEnv* env,
+    jobject /* this */,
+    jfloatArray samples
+) {
+    if (!samples) return env->NewStringUTF("");
+    jsize len = env->GetArrayLength(samples);
+    jfloat* ptr = env->GetFloatArrayElements(samples, nullptr);
+    std::string text = gSttBridge.feedZipformer(ptr, len);
+    env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeFinishZipformer(
+    JNIEnv* env,
+    jobject /* this */
+) {
+    std::string text = gSttBridge.finishZipformer();
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeTranscribeWhisper(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring encoderPath,
+    jstring decoderPath,
+    jstring tokensPath,
+    jfloatArray samples,
+    jstring language
+) {
+    if (!samples) return env->NewStringUTF("");
+    jsize len = env->GetArrayLength(samples);
+    jfloat* ptr = env->GetFloatArrayElements(samples, nullptr);
+    std::string text = gSttBridge.transcribeWhisper(
+        jstr(env, encoderPath),
+        jstr(env, decoderPath),
+        jstr(env, tokensPath),
+        ptr,
+        len,
+        jstr(env, language)
+    );
+    env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeUnloadStt(
+    JNIEnv* /* env */,
+    jobject /* this */
+) {
+    gSttBridge.unloadAll();
 }

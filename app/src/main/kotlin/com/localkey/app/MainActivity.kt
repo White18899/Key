@@ -77,7 +77,44 @@ private fun LocalKeyHomeScreen() {
     var historyRefreshTick by remember { mutableIntStateOf(0) }
     var modelRefreshTick by remember { mutableIntStateOf(0) }
     var pendingImportProfile by remember { mutableStateOf<LlmProfile?>(null) }
+    var pendingSttPack by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     var importStatus by remember { mutableStateOf("") }
+
+    val sttPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val (packId, displayName, isZip) = pendingSttPack ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        importStatus = "Importing $displayName..."
+        coroutineScope.launch {
+            val resultMsg = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fileName = resolveFileName(context, uri) ?: "$packId.onnx"
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val manifest = if (isZip || fileName.endsWith(".zip", ignoreCase = true)) {
+                            modelStore.importZipPack(
+                                packId = packId,
+                                category = "stt",
+                                displayName = displayName,
+                                inputStream = stream
+                            )
+                        } else {
+                            modelStore.importSingleModelFile(
+                                packId = packId,
+                                category = "stt",
+                                displayName = displayName,
+                                fileName = fileName,
+                                inputStream = stream
+                            )
+                        }
+                        "Imported ${manifest.displayName} (${manifest.files.size} file(s))"
+                    } ?: "Failed to open selected file"
+                }.getOrElse { "Import error: ${it.message}" }
+            }
+            importStatus = resultMsg
+            modelRefreshTick++
+        }
+    }
 
     val ggufPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -195,6 +232,50 @@ private fun LocalKeyHomeScreen() {
                     }
                     if (importStatus.isNotEmpty()) {
                         Text(importStatus, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("2b. Voice-to-Text Packs (VAD / Zipformer / Whisper)", style = MaterialTheme.typography.titleMedium)
+                    listOf(
+                        Triple("silero-vad", "Silero VAD (.onnx)", false),
+                        Triple("zipformer-en", "Zipformer Streaming (.zip)", true),
+                        Triple("whisper-small", "Whisper Small Quantized (.zip)", true)
+                    ).forEach { (packId, label, isZip) ->
+                        val installed = remember(modelRefreshTick) {
+                            modelStore.isPackInstalled(packId, ".onnx")
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    if (installed) "Installed" else "Not imported",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = {
+                                    pendingSttPack = Triple(packId, label, isZip)
+                                    sttPickerLauncher.launch(arrayOf("*/*"))
+                                }) {
+                                    Text("Import")
+                                }
+                                if (installed) {
+                                    OutlinedButton(onClick = {
+                                        modelStore.deletePack(packId)
+                                        modelRefreshTick++
+                                    }) {
+                                        Text("Del")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

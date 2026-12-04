@@ -22,6 +22,7 @@ class LocalAiService : Service() {
     private lateinit var lifecycleManager: ModelLifecycleManager
     private lateinit var modelStore: LocalModelStore
     private lateinit var textAiEngine: TextAiEngine
+    private lateinit var sttEngine: SttEngine
     private lateinit var ttsCacheCleaner: TtsCacheCleaner
 
     private val idleCheckRunnable = object : Runnable {
@@ -138,20 +139,36 @@ class LocalAiService : Service() {
         }
 
         override fun startListening(sttMode: String, callback: ISttCallback) {
-            val slot = if (sttMode == "whisper_small") {
-                ManagedModelSlot.WHISPER_SMALL
-            } else {
-                ManagedModelSlot.ZIPFORMER_STREAMING
-            }
-            lifecycleManager.acquireSlot(slot)
-            scheduleNextIdleCheck()
-            callback.onSpeechStateChanged(true)
-            callback.onPartialText("Voice engine ready ($sttMode) — Phase 4 connects Oboe + sherpa-onnx")
+            sttEngine.startListening(
+                mode = SttMode.fromId(sttMode),
+                listener = object : SttListener {
+                    override fun onAudioLevel(rms: Float) {
+                        runCatching { callback.onAudioLevel(rms) }
+                    }
+                    override fun onSpeechStateChanged(speaking: Boolean) {
+                        runCatching { callback.onSpeechStateChanged(speaking) }
+                    }
+                    override fun onPartialText(text: String) {
+                        runCatching { callback.onPartialText(text) }
+                    }
+                    override fun onFinalText(text: String) {
+                        runCatching { callback.onFinalText(text) }
+                    }
+                    override fun onError(code: Int, message: String) {
+                        runCatching { callback.onError(code, message) }
+                    }
+                },
+                onFinished = { mainHandler.post { scheduleNextIdleCheck() } }
+            )
         }
 
         override fun stopListening() {
+            sttEngine.stopListening()
             scheduleNextIdleCheck()
         }
+
+        override fun isSttPackInstalled(packId: String): Boolean =
+            sttEngine.isPackInstalled(packId)
 
         override fun speakText(text: String, voiceId: String, callback: ITtsCallback) {
             val slot = if (voiceId.startsWith("hi_")) {
@@ -182,11 +199,14 @@ class LocalAiService : Service() {
         super.onCreate()
         modelStore = LocalModelStore.forContext(this)
         lifecycleManager = ModelLifecycleManager { slot ->
-            if (slot == ManagedModelSlot.QWEN3_0_6B || slot == ManagedModelSlot.QWEN3_1_7B) {
-                textAiEngine.unloadNative()
+            when (slot) {
+                ManagedModelSlot.QWEN3_0_6B, ManagedModelSlot.QWEN3_1_7B -> textAiEngine.unloadNative()
+                ManagedModelSlot.ZIPFORMER_STREAMING, ManagedModelSlot.WHISPER_SMALL -> sttEngine.unloadNative()
+                else -> {}
             }
         }
         textAiEngine = TextAiEngine(modelStore, lifecycleManager)
+        sttEngine = SttEngine(modelStore, lifecycleManager)
         ttsCacheCleaner = TtsCacheCleaner(File(cacheDir, "tts"))
         ttsCacheCleaner.enforceLimits()
     }
@@ -207,6 +227,7 @@ class LocalAiService : Service() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(idleCheckRunnable)
         textAiEngine.shutdown()
+        sttEngine.shutdown()
         lifecycleManager.unloadAll()
         ttsCacheCleaner.clearAll()
         super.onDestroy()

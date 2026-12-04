@@ -16,11 +16,19 @@ if(EXISTS "${LLAMA_CPP_DIR}/CMakeLists.txt")
     add_subdirectory("${LLAMA_CPP_DIR}" llama_cpp_build)
 endif()
 
+set(SHERPA_ONNX_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/sherpa-onnx")
+set(HAS_SHERPA_ONNX FALSE)
+if(EXISTS "${SHERPA_ONNX_DIR}/include/sherpa-onnx/c-api/c-api.h"
+   AND EXISTS "${SHERPA_ONNX_DIR}/jniLibs/${ANDROID_ABI}/libsherpa-onnx-c-api.so")
+    set(HAS_SHERPA_ONNX TRUE)
+endif()
+
 add_library(
     localkey_native
     SHARED
     localkey_jni.cpp
     llama_bridge.cpp
+    sherpa_stt_bridge.cpp
 )
 
 target_compile_options(localkey_native PRIVATE -O3 -fvisibility=hidden)
@@ -28,6 +36,17 @@ target_compile_options(localkey_native PRIVATE -O3 -fvisibility=hidden)
 if(HAS_LLAMA_CPP)
     target_compile_definitions(localkey_native PRIVATE LOCALKEY_HAS_LLAMA_CPP=1)
     target_link_libraries(localkey_native llama ggml)
+endif()
+
+if(HAS_SHERPA_ONNX)
+    target_include_directories(localkey_native PRIVATE "${SHERPA_ONNX_DIR}/include")
+    target_compile_definitions(localkey_native PRIVATE LOCALKEY_HAS_SHERPA_ONNX=1)
+    add_library(sherpa_onnx_c_api SHARED IMPORTED)
+    set_target_properties(
+        sherpa_onnx_c_api
+        PROPERTIES IMPORTED_LOCATION "${SHERPA_ONNX_DIR}/jniLibs/${ANDROID_ABI}/libsherpa-onnx-c-api.so"
+    )
+    target_link_libraries(localkey_native sherpa_onnx_c_api)
 endif()
 
 find_library(log-lib log)

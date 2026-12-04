@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import com.localkey.ime.ai.PendingAiEdit
@@ -51,6 +52,9 @@ interface KeyboardCallbacks {
     fun onActionUndoAiEdit()
     fun onActionDiscardAiEdit()
     fun onActionMic()
+    fun onActionStopMic()
+    fun onActionCancelMic()
+    fun onToggleSttMode()
     fun onActionSpeak()
     fun onToggleIncognito()
     fun onOpenHistory(type: HistoryEntryType)
@@ -85,6 +89,13 @@ class LocalKeyKeyboardView(
     private var activeEmojiCategoryId = KeyboardLayouts.emojiCategories.first().id
     private var activeHistoryType: HistoryEntryType = HistoryEntryType.CLIPBOARD
     private var historyItems: List<DecodedHistoryItem> = emptyList()
+    private var sttModeLabel: String = "Zipformer Live"
+    private var sttListening: Boolean = false
+    private var sttSpeaking: Boolean = false
+    private var sttTranscriptPreview: String = ""
+    private var sttLevelBar: ProgressBar? = null
+    private var sttStatusText: TextView? = null
+    private var sttTranscriptText: TextView? = null
     private var currentSuggestions: List<SuggestionCandidate> = emptyList()
     private var activeLlmLabel: String = "0.6B"
     private var isIncognito: Boolean = false
@@ -182,6 +193,31 @@ class LocalKeyKeyboardView(
         if (controller.currentPage == KeyboardPage.CLIPBOARD) {
             renderKeyboardBody()
         }
+    }
+
+    fun updateVoiceState(
+        modeLabel: String,
+        isListening: Boolean,
+        isSpeaking: Boolean,
+        partialText: String
+    ) {
+        sttModeLabel = modeLabel
+        sttListening = isListening
+        sttSpeaking = isSpeaking
+        sttTranscriptPreview = partialText
+        if (controller.currentPage == KeyboardPage.VOICE) {
+            sttStatusText?.text = when {
+                isSpeaking -> "Speaking ($modeLabel)..."
+                isListening -> "Listening ($modeLabel)..."
+                else -> "Tap Start to dictate ($modeLabel)"
+            }
+            sttTranscriptText?.text = if (partialText.isNotEmpty()) partialText else "Speak naturally — auto-stops after 2s silence"
+        }
+    }
+
+    fun updateVoiceAudioLevel(rms: Float) {
+        val scaled = (rms * 400f).toInt().coerceIn(4, 100)
+        sttLevelBar?.progress = scaled
     }
 
     private fun renderTopStrip() {
@@ -315,6 +351,7 @@ class LocalKeyKeyboardView(
             KeyboardPage.SYMBOLS_2 -> keyboardBody.addView(buildRowsView(KeyboardLayouts.symbols2Rows, isQwerty = false))
             KeyboardPage.EMOJI -> keyboardBody.addView(buildEmojiSheet())
             KeyboardPage.CLIPBOARD -> keyboardBody.addView(buildClipboardSheet())
+            KeyboardPage.VOICE -> keyboardBody.addView(buildVoiceSheet())
         }
     }
 
@@ -760,6 +797,82 @@ class LocalKeyKeyboardView(
             addView(listContainer)
         }
         root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(170)))
+        return root
+    }
+
+    private fun buildVoiceSheet(): LinearLayout {
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(6))
+        }
+
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            pillButton("ABC", accent = false) { callbacks.onActionCancelMic() },
+            LayoutParams(dp(54), dp(34)).apply { setMargins(0, 0, dp(6), 0) }
+        )
+        header.addView(
+            pillButton(sttModeLabel, accent = true) { callbacks.onToggleSttMode() },
+            LayoutParams(0, dp(34), 1f)
+        )
+        root.addView(header)
+
+        val statusTv = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(8))
+            text = when {
+                sttSpeaking -> "Speaking ($sttModeLabel)..."
+                sttListening -> "Listening ($sttModeLabel)..."
+                else -> "Ready ($sttModeLabel)"
+            }
+        }
+        sttStatusText = statusTv
+        root.addView(statusTv)
+
+        val levelBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 6
+            setPadding(dp(16), dp(4), dp(16), dp(8))
+        }
+        sttLevelBar = levelBar
+        root.addView(levelBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
+
+        val transcriptTv = TextView(context).apply {
+            setTextColor(COLOR_MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            gravity = Gravity.CENTER
+            maxLines = 3
+            setPadding(dp(8), dp(8), dp(8), dp(14))
+            text = if (sttTranscriptPreview.isNotEmpty()) {
+                sttTranscriptPreview
+            } else {
+                "Speak naturally — auto-stops after 2s silence"
+            }
+        }
+        sttTranscriptText = transcriptTv
+        root.addView(transcriptTv)
+
+        val actions = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        actions.addView(
+            pillButton("Cancel", accent = false) { callbacks.onActionCancelMic() },
+            LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), 0, dp(4), 0) }
+        )
+        actions.addView(
+            pillButton(if (sttListening) "Stop & Insert" else "Start Mic", accent = true) {
+                if (sttListening) callbacks.onActionStopMic() else callbacks.onActionMic()
+            },
+            LayoutParams(0, dp(42), 1.4f).apply { setMargins(dp(4), 0, dp(4), 0) }
+        )
+        root.addView(actions)
         return root
     }
 

@@ -1,9 +1,11 @@
 package com.localkey.ime
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.IBinder
@@ -11,10 +13,13 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.core.content.ContextCompat
 import com.localkey.ai.ILocalAiService
+import com.localkey.ai.ISttCallback
 import com.localkey.ai.ITextAiCallback
 import com.localkey.ai.ITtsCallback
 import com.localkey.ai.LlmProfile
+import com.localkey.ai.SttMode
 import com.localkey.ime.ai.PendingAiEdit
 import com.localkey.ime.clipboard.ClipboardWatcher
 import com.localkey.ime.layout.KeyboardInputController
@@ -58,6 +63,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var manualIncognito = false
     private var pendingAiEdit: PendingAiEdit? = null
     private var appliedAiEdit: PendingAiEdit? = null
+    private var activeSttMode: SttMode = SttMode.ZIPFORMER_STREAMING
+    private var isMicListening: Boolean = false
+    private var lastVoicePartial: String = ""
 
     private val aiConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -114,6 +122,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         controller.clearPendingUndo()
+        if (isMicListening) {
+            isMicListening = false
+            runCatching { aiService?.stopListening() }
+            runCatching { currentInputConnection?.finishComposingText() }
+        }
         runCatching { aiService?.stopSpeaking() }
         savePersonalNgramsAndPruneAsync()
     }
@@ -420,7 +433,126 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onActionMic() {
-        refreshStatusBanner("Mic / VTT connects in Phase 4 (Zipformer + Whisper)")
+        val hasPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) {
+            refreshStatusBanner("Grant microphone permission to dictate")
+            runCatching {
+                val intent = Intent().apply {
+                    component = ComponentName(packageName, "com.localkey.app.MicPermissionActivity")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+            }
+            return
+        }
+
+        controller.setPage(KeyboardPage.VOICE)
+        isMicListening = true
+        lastVoicePartial = ""
+        keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = true, isSpeaking = false, partialText = "")
+        keyboardView?.refreshLayout()
+
+        aiService?.startListening(activeSttMode.id, object : ISttCallback.Stub() {
+            override fun onAudioLevel(rms: Float) {
+                mainHandler.post { keyboardView?.updateVoiceAudioLevel(rms) }
+            }
+
+            override fun onSpeechStateChanged(speaking: Boolean) {
+                mainHandler.post {
+                    keyboardView?.updateVoiceState(
+                        activeSttMode.displayName,
+                        isListening = isMicListening,
+                        isSpeaking = speaking,
+                        partialText = lastVoicePartial
+                    )
+                }
+            }
+
+            override fun onPartialText(text: String?) {
+                val clean = text?.trim().orEmpty()
+                if (clean.isEmpty()) return
+                lastVoicePartial = clean
+                mainHandler.post {
+                    currentInputConnection?.setComposingText(clean, 1)
+                    keyboardView?.updateVoiceState(
+                        activeSttMode.displayName,
+                        isListening = isMicListening,
+                        isSpeaking = true,
+                        partialText = clean
+                    )
+                }
+            }
+
+            override fun onFinalText(text: String?) {
+                val finalClean = text?.trim().orEmpty()
+                isMicListening = false
+                mainHandler.post {
+                    val ic = currentInputConnection
+                    if (finalClean.isNotEmpty() && ic != null) {
+                        ic.commitText("$finalClean ", 1)
+                        val sensitive = isSensitiveContext()
+                        if (!sensitive) {
+                            storageExecutor.execute {
+                                historyRepository.save(HistoryEntryType.VTT, finalClean, isSensitiveContext = false)
+                            }
+                        }
+                    } else {
+                        ic?.finishComposingText()
+                    }
+                    controller.setPage(KeyboardPage.QWERTY)
+                    keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = false, isSpeaking = false, partialText = "")
+                    keyboardView?.refreshLayout()
+                    refreshSuggestionsAsync()
+                }
+            }
+
+            override fun onError(code: Int, message: String?) {
+                isMicListening = false
+                mainHandler.post {
+                    currentInputConnection?.finishComposingText()
+                    keyboardView?.updateVoiceState(
+                        activeSttMode.displayName,
+                        isListening = false,
+                        isSpeaking = false,
+                        partialText = message ?: "Voice error"
+                    )
+                    refreshStatusBanner(message ?: "Voice unavailable")
+                }
+            }
+        })
+    }
+
+    override fun onActionStopMic() {
+        isMicListening = false
+        runCatching { aiService?.stopListening() }
+    }
+
+    override fun onActionCancelMic() {
+        isMicListening = false
+        runCatching { aiService?.stopListening() }
+        currentInputConnection?.setComposingText("", 1)
+        currentInputConnection?.finishComposingText()
+        lastVoicePartial = ""
+        controller.setPage(KeyboardPage.QWERTY)
+        keyboardView?.refreshLayout()
+        refreshStatusBanner()
+    }
+
+    override fun onToggleSttMode() {
+        val next = if (activeSttMode == SttMode.ZIPFORMER_STREAMING) {
+            SttMode.WHISPER_SMALL
+        } else {
+            SttMode.ZIPFORMER_STREAMING
+        }
+        activeSttMode = next
+        if (isMicListening) {
+            onActionStopMic()
+            onActionMic()
+        } else {
+            keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = false, isSpeaking = false, partialText = lastVoicePartial)
+            keyboardView?.refreshLayout()
+        }
     }
 
     override fun onActionSpeak() {
