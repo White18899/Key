@@ -11,7 +11,9 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -106,7 +108,14 @@ class LocalKeyKeyboardView(
     private val ttsStatusTabView: TtsStatusTabView
     private val inlineSearchBar: LinearLayout
     private val keyboardBody: FrameLayout
+    private val dragHandleBar: LinearLayout
+    private val dragHandlePill: View
 
+    var onFloatingDragDelta: ((dx: Float, dy: Float) -> Unit)? = null
+    var onFloatingRecenter: (() -> Unit)? = null
+
+    private var isFloatingMode = false
+    private var lastNavBottomInsetPx = 0
     private var showAiDrawer = false
     private var hasTypedInField = false
     private var activeSearchMode = ActiveSearchMode.NONE
@@ -135,11 +144,11 @@ class LocalKeyKeyboardView(
     init {
         orientation = VERTICAL
         setBackgroundColor(palette.background)
-        applyBottomInsetPadding(minBottomPx = dp(48))
+        setPadding(dp(4), dp(2), dp(4), dp(48))
 
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-            val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-            applyBottomInsetPadding(maxOf(navBottom + dp(12), dp(48)))
+            lastNavBottomInsetPx = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            applyModeAppearance()
             insets
         }
 
@@ -201,8 +210,75 @@ class LocalKeyKeyboardView(
         }
         addView(keyboardBody, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        dragHandlePill = View(context)
+        var lastRawX = 0f
+        var lastRawY = 0f
+        dragHandleBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(dp(12), dp(5), dp(12), dp(7))
+            addView(dragHandlePill, LayoutParams(dp(44), dp(4)))
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        lastRawX = event.rawX
+                        lastRawY = event.rawY
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - lastRawX
+                        val dy = event.rawY - lastRawY
+                        lastRawX = event.rawX
+                        lastRawY = event.rawY
+                        onFloatingDragDelta?.invoke(dx, dy)
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        addView(dragHandleBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
+
+        applyModeAppearance()
         renderTopStrip()
         renderKeyboardBody()
+    }
+
+    fun setFloatingMode(enabled: Boolean) {
+        if (isFloatingMode == enabled) return
+        isFloatingMode = enabled
+        dismissPopups()
+        applyModeAppearance()
+        renderKeyboardBody()
+    }
+
+    private fun applyModeAppearance() {
+        if (isFloatingMode) {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(palette.background)
+                setStroke(dp(1), palette.dividerColor)
+                cornerRadius = dp(16).toFloat()
+            }
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
+            elevation = dp(12).toFloat()
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            dragHandleBar.visibility = View.VISIBLE
+            dragHandleBar.setBackgroundColor(palette.background)
+            dragHandlePill.background = roundedDrawable(palette.mutedTextColor, dp(3).toFloat())
+            dragHandlePill.alpha = 0.55f
+            (topStripContainer.layoutParams as? LayoutParams)?.height = dp(38)
+        } else {
+            clipToOutline = false
+            elevation = 0f
+            setBackgroundColor(palette.background)
+            setPadding(dp(4), dp(2), dp(4), maxOf(lastNavBottomInsetPx + dp(12), dp(48)))
+            dragHandleBar.visibility = View.GONE
+            (topStripContainer.layoutParams as? LayoutParams)?.height = dp(44)
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -224,6 +300,7 @@ class LocalKeyKeyboardView(
         topStripContainer.setBackgroundColor(palette.topBarBg)
         transientBanner.setBackgroundColor(palette.topBarBg)
         inlineSearchBar.setBackgroundColor(palette.topBarBg)
+        applyModeAppearance()
         renderTopStrip()
         aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
         ttsStatusTabView.applyPalette(palette, keyTypeface)
@@ -725,6 +802,7 @@ class LocalKeyKeyboardView(
             enterAction = enterAction,
             keyTypeface = keyTypeface,
             callbacks = callbacks,
+            compactHeight = isFloatingMode,
             onShowKeyPreview = { anchor, glyph -> showKeyPreview(anchor, glyph) },
             onDismissKeyPreview = { dismissKeyPreview() },
             onShowAlternates = { anchor, alts -> showAlternatesPopup(anchor, alts) },
@@ -912,10 +990,6 @@ class LocalKeyKeyboardView(
             setColor(color)
             cornerRadius = radiusPx
         }
-
-    private fun applyBottomInsetPadding(minBottomPx: Int) {
-        setPadding(dp(4), dp(2), dp(4), minBottomPx)
-    }
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(

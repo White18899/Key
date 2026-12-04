@@ -41,6 +41,7 @@ class MultiTouchKeyboardGrid(
     private val enterAction: EnterAction,
     private val keyTypeface: Typeface,
     private val callbacks: KeyboardCallbacks,
+    private val compactHeight: Boolean = false,
     private val onShowKeyPreview: (anchor: View, glyph: String) -> Unit,
     private val onDismissKeyPreview: () -> Unit,
     private val onShowAlternates: (anchor: View, alternates: List<String>) -> Unit,
@@ -96,23 +97,38 @@ class MultiTouchKeyboardGrid(
                     holder.labelView?.text = if (upper) holder.spec.label.uppercase() else holder.spec.label
                 }
                 KeyRole.SHIFT -> {
-                    holder.iconView?.setImageResource(
-                        if (controller.shiftState == ShiftState.CAPS_LOCK) {
-                            R.drawable.ic_shift_locked
-                        } else {
-                            R.drawable.ic_shift
-                        }
-                    )
-                    holder.container.background = palette.keyDrawable(
-                        isModifier = true,
-                        isAccent = controller.shiftState == ShiftState.CAPS_LOCK,
-                        radiusPx = dp(8).toFloat(),
-                        lipPx = dp(2)
-                    )
+                    applyShiftKeyAppearance(holder)
                 }
                 else -> {}
             }
         }
+    }
+
+    private fun applyShiftKeyAppearance(holder: KeyHolder) {
+        val chorded = isChordedShiftHeld()
+        val state = controller.shiftState
+        val iconRes = when {
+            state == ShiftState.CAPS_LOCK && !chorded -> R.drawable.ic_shift_locked
+            state == ShiftState.SINGLE || chorded -> R.drawable.ic_shift_active
+            else -> R.drawable.ic_shift
+        }
+        val isCapsLock = state == ShiftState.CAPS_LOCK && !chorded
+        val isSingleUpper = (state == ShiftState.SINGLE || chorded) && !isCapsLock
+        holder.iconView?.setImageResource(iconRes)
+        holder.iconView?.setColorFilter(
+            when {
+                isCapsLock -> android.graphics.Color.WHITE
+                isSingleUpper -> palette.accentBg
+                else -> palette.textColor
+            }
+        )
+        holder.iconView?.alpha = if (state == ShiftState.OFF && !chorded) 0.8f else 1.0f
+        holder.container.background = palette.keyDrawable(
+            isModifier = true,
+            isAccent = isCapsLock,
+            radiusPx = dp(8).toFloat(),
+            lipPx = dp(2)
+        )
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
@@ -376,19 +392,29 @@ class MultiTouchKeyboardGrid(
     }
 
     private fun buildRows() {
-        val keyHeightDp = if (rows.size >= 5) 43 else 49
+        val keyHeightDp = when {
+            compactHeight && rows.size >= 5 -> 33
+            compactHeight -> 37
+            rows.size >= 5 -> 43
+            else -> 49
+        }
+        val rowPadDp = if (compactHeight) 2 else 3
         rows.forEachIndexed { rowIndex, rowSpec ->
             val rowLayout = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(0, dp(3), 0, dp(3))
+                setPadding(0, dp(rowPadDp), 0, dp(rowPadDp))
             }
             if (rowSpec.horizontalInsetWeight > 0f) {
                 rowLayout.addView(Space(context), LayoutParams(0, 1, rowSpec.horizontalInsetWeight))
             }
 
             val isNumberRow = rows.size >= 5 && rowIndex == 0
-            val heightDp = if (isNumberRow) 37 else keyHeightDp
+            val heightDp = when {
+                isNumberRow && compactHeight -> 29
+                isNumberRow -> 37
+                else -> keyHeightDp
+            }
 
             rowSpec.keys.forEach { key ->
                 val holder = buildKeyHolder(rowLayout, key, isNumberRow)
@@ -496,7 +522,7 @@ class MultiTouchKeyboardGrid(
             )
         }
 
-        return KeyHolder(
+        val holder = KeyHolder(
             spec = key,
             rowView = rowLayout,
             container = container,
@@ -504,6 +530,10 @@ class MultiTouchKeyboardGrid(
             iconView = iconView,
             isNumberRow = isNumberRow
         )
+        if (key.role == KeyRole.SHIFT) {
+            applyShiftKeyAppearance(holder)
+        }
+        return holder
     }
 
     private fun dp(value: Int): Int =

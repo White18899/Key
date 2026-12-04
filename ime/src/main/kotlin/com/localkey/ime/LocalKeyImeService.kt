@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.IBinder
@@ -32,6 +35,7 @@ import com.localkey.ime.layout.KeyboardPage
 import com.localkey.ime.security.InputSecurityGuard
 import com.localkey.ime.spell.SuggestionCandidate
 import com.localkey.ime.spell.SymSpellEngine
+import com.localkey.ime.ui.FloatingImeContainer
 import com.localkey.ime.ui.KeyboardCallbacks
 import com.localkey.ime.ui.KeyboardThemePalette
 import com.localkey.ime.ui.LocalKeyKeyboardView
@@ -68,6 +72,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var dictionariesLoaded = false
 
     private var keyboardView: LocalKeyKeyboardView? = null
+    private var imeRootContainer: FloatingImeContainer? = null
     private var aiService: ILocalAiService? = null
     private var isBound = false
     private var manualIncognito = false
@@ -122,13 +127,49 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         bindAiService()
     }
 
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
     override fun onCreateInputView(): View {
         val view = LocalKeyKeyboardView(this, controller, this)
+        val container = FloatingImeContainer(this, view).apply {
+            setLandscapeMode(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        }
         keyboardView = view
+        imeRootContainer = container
         applyVisualPreferences(currentInputEditorInfo)
         refreshStatusBanner()
         refreshSuggestionsAsync()
-        return view
+        return container
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        imeRootContainer?.setLandscapeMode(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        applyVisualPreferences(currentInputEditorInfo)
+        keyboardView?.refreshLayout()
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val root = imeRootContainer ?: return
+        val card = keyboardView ?: return
+        if (!root.isFloatingActive() || card.width <= 0 || card.height <= 0) return
+
+        val decor = window?.window?.decorView ?: return
+        val cardLoc = IntArray(2)
+        val decorLoc = IntArray(2)
+        card.getLocationInWindow(cardLoc)
+        decor.getLocationInWindow(decorLoc)
+        if (cardLoc[0] == 0 && cardLoc[1] == 0 && decorLoc[0] == 0 && decorLoc[1] == 0 && card.top == 0) {
+            return
+        }
+        val left = cardLoc[0] - decorLoc[0]
+        val top = cardLoc[1] - decorLoc[1]
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(left, top, left + card.width, top + card.height)
+        val decorHeight = decor.height.takeIf { it > 0 } ?: root.height
+        outInsets.contentTopInsets = decorHeight
+        outInsets.visibleTopInsets = decorHeight
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -995,9 +1036,12 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private fun applyVisualPreferences(editorInfo: EditorInfo?) {
         val theme = imePreferences.getTheme()
         val palette = KeyboardThemePalette.forTheme(theme)
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        imeRootContainer?.setLandscapeMode(isLandscape)
         runCatching {
+            window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             @Suppress("DEPRECATION")
-            window?.window?.navigationBarColor = palette.background
+            window?.window?.navigationBarColor = if (isLandscape) Color.TRANSPARENT else palette.background
         }
         keyboardView?.applyConfig(
             theme = theme,

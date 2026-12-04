@@ -133,21 +133,13 @@ class SttEngine(
             val finalText = if (mode == SttMode.ZIPFORMER_STREAMING) {
                 NativeEngineBridge.finishZipformer().trim()
             } else {
-                val enc = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-                    it.name.contains("encoder", true) && it.name.endsWith(".onnx", true)
-                }
-                val dec = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-                    it.name.contains("decoder", true) && it.name.endsWith(".onnx", true)
-                }
-                val tok = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-                    it.name.contains("tokens", true) && it.name.endsWith(".txt", true)
-                }
+                val whisperFiles = findWhisperFiles()
                 val audio = whisperSamples?.toFloatArray() ?: FloatArray(0)
-                if (enc != null && dec != null && tok != null && audio.isNotEmpty()) {
+                if (whisperFiles != null && audio.isNotEmpty()) {
                     NativeEngineBridge.transcribeWhisper(
-                        enc.absolutePath,
-                        dec.absolutePath,
-                        tok.absolutePath,
+                        whisperFiles.first.absolutePath,
+                        whisperFiles.second.absolutePath,
+                        whisperFiles.third.absolutePath,
                         audio,
                         "en"
                     ).trim()
@@ -202,17 +194,25 @@ class SttEngine(
                 false
             }
         } else {
-            val enc = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-                it.name.contains("encoder", true) && it.name.endsWith(".onnx", true)
-            }
-            val dec = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-                it.name.contains("decoder", true) && it.name.endsWith(".onnx", true)
-            }
-            val tok = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-                it.name.contains("tokens", true) && it.name.endsWith(".txt", true)
-            }
-            enc != null && dec != null && tok != null
+            findWhisperFiles() != null
         }
+    }
+
+    private fun findWhisperFiles(): Triple<java.io.File, java.io.File, java.io.File>? {
+        val enc = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
+            it.name.contains("encoder", true) && it.name.endsWith(".int8.onnx", true)
+        } ?: modelStore.findFileMatching(PACK_WHISPER_SMALL) {
+            it.name.contains("encoder", true) && it.name.endsWith(".onnx", true)
+        }
+        val dec = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
+            it.name.contains("decoder", true) && it.name.endsWith(".int8.onnx", true)
+        } ?: modelStore.findFileMatching(PACK_WHISPER_SMALL) {
+            it.name.contains("decoder", true) && it.name.endsWith(".onnx", true)
+        }
+        val tok = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
+            it.name.contains("tokens", true) && it.name.endsWith(".txt", true)
+        }
+        return if (enc != null && dec != null && tok != null) Triple(enc, dec, tok) else null
     }
 
     companion object {
