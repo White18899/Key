@@ -210,6 +210,13 @@ class SymSpellEngine(
         personalStore.clear()
     }
 
+    fun exportPersonalNgrams(): Pair<Map<String, Int>, Map<String, Int>> =
+        personalStore.exportSnapshot()
+
+    fun importPersonalNgrams(unigrams: Map<String, Int>, bigrams: Map<String, Int>) {
+        personalStore.importSnapshot(unigrams, bigrams)
+    }
+
     /**
      * Returns top auto-correction if the typed word is NOT in the dictionary and has
      * a confident edit-distance 1 (or strong edit-distance 2) candidate.

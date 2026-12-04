@@ -25,6 +25,7 @@ data class EncodedPayload(
 interface AesGcmCipherProvider {
     fun encrypt(plainBytes: ByteArray): Pair<ByteArray, ByteArray>
     fun decrypt(iv: ByteArray, cipherBytes: ByteArray): ByteArray
+    fun deleteKey() {}
 }
 
 /**
@@ -45,6 +46,15 @@ class AndroidKeystoreCipherProvider(
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(TAG_BITS, iv))
         return cipher.doFinal(cipherBytes)
+    }
+
+    override fun deleteKey() {
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(keyAlias)) {
+                keyStore.deleteEntry(keyAlias)
+            }
+        }
     }
 
     private fun getOrCreateSecretKey(): SecretKey {

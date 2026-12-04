@@ -15,6 +15,7 @@ import com.localkey.ai.ILocalAiService
 import com.localkey.ai.ITextAiCallback
 import com.localkey.ai.ITtsCallback
 import com.localkey.ai.LlmProfile
+import com.localkey.ime.clipboard.ClipboardWatcher
 import com.localkey.ime.layout.KeyboardInputController
 import com.localkey.ime.layout.KeyboardPage
 import com.localkey.ime.security.InputSecurityGuard
@@ -22,6 +23,12 @@ import com.localkey.ime.spell.SuggestionCandidate
 import com.localkey.ime.spell.SymSpellEngine
 import com.localkey.ime.ui.KeyboardCallbacks
 import com.localkey.ime.ui.LocalKeyKeyboardView
+import com.localkey.storage.crypto.AndroidKeystoreCipherProvider
+import com.localkey.storage.history.HistoryEntryType
+import com.localkey.storage.history.LocalHistoryRepository
+import com.localkey.storage.ngram.EncryptedNgramPersistence
+import com.localkey.storage.ngram.NgramSnapshot
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -34,7 +41,12 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private val controller = KeyboardInputController()
     private val spellEngine = SymSpellEngine()
     private val spellExecutor = Executors.newSingleThreadExecutor()
+    private val storageExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private lateinit var historyRepository: LocalHistoryRepository
+    private lateinit var ngramPersistence: EncryptedNgramPersistence
+    private var clipboardWatcher: ClipboardWatcher? = null
 
     @Volatile
     private var dictionariesLoaded = false
@@ -57,6 +69,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onCreate() {
         super.onCreate()
+        historyRepository = LocalHistoryRepository.getInstance(this)
+        ngramPersistence = EncryptedNgramPersistence(
+            File(filesDir, "ngram_stats.bin"),
+            AndroidKeystoreCipherProvider()
+        )
+        clipboardWatcher = ClipboardWatcher(
+            context = this,
+            repository = historyRepository,
+            executor = storageExecutor,
+            isSensitiveProvider = { isSensitiveContext() }
+        ).also { it.start() }
+
         loadDictionariesAsync()
         bindAiService()
     }
@@ -82,10 +106,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         super.onFinishInputView(finishingInput)
         controller.clearPendingUndo()
         runCatching { aiService?.stopSpeaking() }
+        savePersonalNgramsAndPruneAsync()
     }
 
     override fun onDestroy() {
+        clipboardWatcher?.stop()
+        savePersonalNgramsAndPruneAsync()
         spellExecutor.shutdownNow()
+        storageExecutor.shutdown()
         if (isBound) {
             runCatching { unbindService(aiConnection) }
             isBound = false
@@ -174,6 +202,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val editorInfo = currentInputEditorInfo
         val action = editorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
             ?: EditorInfo.IME_ACTION_NONE
+        val draftBeforeEnter = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
+        val sensitive = isSensitiveContext()
+        if (!sensitive && draftBeforeEnter.isNotBlank()) {
+            storageExecutor.execute {
+                historyRepository.save(HistoryEntryType.TYPED, draftBeforeEnter, isSensitiveContext = false)
+            }
+        }
         if (editorInfo != null &&
             action != EditorInfo.IME_ACTION_NONE &&
             action != EditorInfo.IME_ACTION_UNSPECIFIED &&
@@ -238,8 +273,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         aiService?.fixGrammar(draft, object : ITextAiCallback.Stub() {
             override fun onTokenChunk(token: String?) {}
             override fun onCompleted(fullText: String?) {
+                val result = fullText?.trim().orEmpty()
+                if (result.isNotEmpty()) {
+                    storageExecutor.execute {
+                        historyRepository.save(
+                            HistoryEntryType.AI_EDIT,
+                            "$draft -> $result",
+                            isSensitiveContext = isSensitiveContext()
+                        )
+                    }
+                }
                 mainHandler.post {
-                    refreshStatusBanner("Grammar: ${fullText?.take(46).orEmpty()}")
+                    refreshStatusBanner("Grammar: ${result.take(46)}")
                 }
             }
             override fun onError(code: Int, message: String?) {
@@ -290,7 +335,17 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         aiService?.rewriteTone(draft, "concise", object : ITextAiCallback.Stub() {
             override fun onTokenChunk(token: String?) {}
             override fun onCompleted(fullText: String?) {
-                mainHandler.post { refreshStatusBanner("Tone (concise): ${fullText?.take(42).orEmpty()}") }
+                val result = fullText?.trim().orEmpty()
+                if (result.isNotEmpty()) {
+                    storageExecutor.execute {
+                        historyRepository.save(
+                            HistoryEntryType.AI_EDIT,
+                            "$draft -> $result",
+                            isSensitiveContext = isSensitiveContext()
+                        )
+                    }
+                }
+                mainHandler.post { refreshStatusBanner("Tone (concise): ${result.take(42)}") }
             }
             override fun onError(code: Int, message: String?) {
                 mainHandler.post { refreshStatusBanner("AI error: $message") }
@@ -329,6 +384,41 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         refreshStatusBanner()
     }
 
+    override fun onOpenHistory(type: HistoryEntryType) {
+        controller.setPage(KeyboardPage.CLIPBOARD)
+        storageExecutor.execute {
+            val items = historyRepository.list(type, limit = 30)
+            mainHandler.post {
+                keyboardView?.updateHistoryItems(type, items)
+                keyboardView?.refreshLayout()
+            }
+        }
+    }
+
+    override fun onToggleHistoryPin(id: String, type: HistoryEntryType) {
+        storageExecutor.execute {
+            historyRepository.togglePin(id)
+            val items = historyRepository.list(type, limit = 30)
+            mainHandler.post { keyboardView?.updateHistoryItems(type, items) }
+        }
+    }
+
+    override fun onDeleteHistoryItem(id: String, type: HistoryEntryType) {
+        storageExecutor.execute {
+            historyRepository.delete(id)
+            val items = historyRepository.list(type, limit = 30)
+            mainHandler.post { keyboardView?.updateHistoryItems(type, items) }
+        }
+    }
+
+    override fun onClearHistoryType(type: HistoryEntryType) {
+        storageExecutor.execute {
+            historyRepository.clearType(type)
+            val items = historyRepository.list(type, limit = 30)
+            mainHandler.post { keyboardView?.updateHistoryItems(type, items) }
+        }
+    }
+
     private fun loadDictionariesAsync() {
         spellExecutor.execute {
             runCatching {
@@ -337,9 +427,25 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                         spellEngine.loadFromStreams(unigrams, bigrams)
                     }
                 }
+                if (historyRepository.settings.isNgramLearningEnabled()) {
+                    val snapshot = ngramPersistence.load()
+                    spellEngine.importPersonalNgrams(snapshot.unigrams, snapshot.bigrams)
+                }
                 dictionariesLoaded = true
                 mainHandler.post { refreshSuggestionsAsync() }
             }
+        }
+    }
+
+    private fun savePersonalNgramsAndPruneAsync() {
+        storageExecutor.execute {
+            if (historyRepository.settings.isNgramLearningEnabled()) {
+                val (unigrams, bigrams) = spellEngine.exportPersonalNgrams()
+                if (unigrams.isNotEmpty() || bigrams.isNotEmpty()) {
+                    ngramPersistence.save(NgramSnapshot(unigrams, bigrams))
+                }
+            }
+            historyRepository.pruneExpired()
         }
     }
 

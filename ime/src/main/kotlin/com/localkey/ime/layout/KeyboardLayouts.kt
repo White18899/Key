@@ -4,7 +4,8 @@ enum class KeyboardPage {
     QWERTY,
     SYMBOLS_1,
     SYMBOLS_2,
-    EMOJI
+    EMOJI,
+    CLIPBOARD
 }
 
 enum class ShiftState {

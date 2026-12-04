@@ -27,6 +27,8 @@ import com.localkey.ime.layout.KeyboardLayouts
 import com.localkey.ime.layout.KeyboardPage
 import com.localkey.ime.layout.ShiftState
 import com.localkey.ime.spell.SuggestionCandidate
+import com.localkey.storage.history.DecodedHistoryItem
+import com.localkey.storage.history.HistoryEntryType
 import kotlin.math.abs
 
 interface KeyboardCallbacks {
@@ -46,6 +48,10 @@ interface KeyboardCallbacks {
     fun onActionMic()
     fun onActionSpeak()
     fun onToggleIncognito()
+    fun onOpenHistory(type: HistoryEntryType)
+    fun onToggleHistoryPin(id: String, type: HistoryEntryType)
+    fun onDeleteHistoryItem(id: String, type: HistoryEntryType)
+    fun onClearHistoryType(type: HistoryEntryType)
 }
 
 /**
@@ -69,6 +75,8 @@ class LocalKeyKeyboardView(
 
     private var showAiToolbar = false
     private var activeEmojiCategoryId = KeyboardLayouts.emojiCategories.first().id
+    private var activeHistoryType: HistoryEntryType = HistoryEntryType.CLIPBOARD
+    private var historyItems: List<DecodedHistoryItem> = emptyList()
     private var currentSuggestions: List<SuggestionCandidate> = emptyList()
     private var activeLlmLabel: String = "0.6B"
     private var isIncognito: Boolean = false
@@ -134,7 +142,16 @@ class LocalKeyKeyboardView(
 
     fun refreshLayout() {
         dismissAlternatesPopup()
+        renderTopStrip()
         renderKeyboardBody()
+    }
+
+    fun updateHistoryItems(type: HistoryEntryType, items: List<DecodedHistoryItem>) {
+        activeHistoryType = type
+        historyItems = items
+        if (controller.currentPage == KeyboardPage.CLIPBOARD) {
+            renderKeyboardBody()
+        }
     }
 
     private fun renderTopStrip() {
@@ -146,7 +163,19 @@ class LocalKeyKeyboardView(
         }
         topStripContainer.addView(
             modeSwitch,
-            LayoutParams(dp(44), dp(34)).apply { setMargins(dp(2), 0, dp(4), 0) }
+            LayoutParams(dp(40), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+        )
+
+        val clipBtn = pillButton("Clip", accent = controller.currentPage == KeyboardPage.CLIPBOARD) {
+            if (controller.currentPage == KeyboardPage.CLIPBOARD) {
+                callbacks.onSwitchPage(KeyboardPage.QWERTY)
+            } else {
+                callbacks.onOpenHistory(activeHistoryType)
+            }
+        }
+        topStripContainer.addView(
+            clipBtn,
+            LayoutParams(dp(42), dp(34)).apply { setMargins(dp(2), 0, dp(4), 0) }
         )
 
         if (showAiToolbar) {
@@ -194,6 +223,7 @@ class LocalKeyKeyboardView(
             KeyboardPage.SYMBOLS_1 -> keyboardBody.addView(buildRowsView(KeyboardLayouts.symbols1Rows, isQwerty = false))
             KeyboardPage.SYMBOLS_2 -> keyboardBody.addView(buildRowsView(KeyboardLayouts.symbols2Rows, isQwerty = false))
             KeyboardPage.EMOJI -> keyboardBody.addView(buildEmojiSheet())
+            KeyboardPage.CLIPBOARD -> keyboardBody.addView(buildClipboardSheet())
         }
     }
 
@@ -539,6 +569,104 @@ class LocalKeyKeyboardView(
 
         val scroll = ScrollView(context).apply {
             addView(grid)
+        }
+        root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(170)))
+        return root
+    }
+
+    private fun buildClipboardSheet(): LinearLayout {
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+
+        val tabs = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(4))
+        }
+        tabs.addView(
+            pillButton("ABC", accent = false) { callbacks.onSwitchPage(KeyboardPage.QWERTY) },
+            LayoutParams(dp(50), dp(34)).apply { setMargins(dp(2), 0, dp(3), 0) }
+        )
+
+        val typeTabs = listOf(
+            HistoryEntryType.CLIPBOARD to "Clip",
+            HistoryEntryType.VTT to "Voice",
+            HistoryEntryType.AI_EDIT to "AI",
+            HistoryEntryType.TYPED to "Draft"
+        )
+        typeTabs.forEach { (type, label) ->
+            tabs.addView(
+                pillButton(label, accent = type == activeHistoryType) {
+                    callbacks.onOpenHistory(type)
+                },
+                LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
+            )
+        }
+
+        tabs.addView(
+            pillButton("Clear", accent = false) {
+                callbacks.onClearHistoryType(activeHistoryType)
+            },
+            LayoutParams(dp(48), dp(34)).apply { setMargins(dp(3), 0, dp(2), 0) }
+        )
+        root.addView(tabs)
+
+        val listContainer = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(4))
+        }
+
+        if (historyItems.isEmpty()) {
+            val emptyLabel = TextView(context).apply {
+                text = "No ${activeHistoryType.name.lowercase()} items stored locally."
+                setTextColor(COLOR_MUTED)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(36), dp(12), dp(36))
+            }
+            listContainer.addView(emptyLabel)
+        } else {
+            historyItems.forEach { item ->
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = roundedDrawable(COLOR_KEY, dp(8).toFloat())
+                    setPadding(dp(8), dp(6), dp(6), dp(6))
+                }
+                val textView = TextView(context).apply {
+                    text = "${item.text}  (${item.compressedBytes}B)"
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    maxLines = 2
+                    setOnClickListener {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        callbacks.onCommitChar(item.text)
+                    }
+                }
+                row.addView(textView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+                val pinBtn = pillButton(if (item.isPinned) "Pinned" else "Pin", accent = item.isPinned) {
+                    callbacks.onToggleHistoryPin(item.id, item.entryType)
+                }
+                row.addView(pinBtn, LayoutParams(dp(54), dp(30)).apply { setMargins(dp(4), 0, dp(2), 0) })
+
+                val delBtn = pillButton("✕", accent = false) {
+                    callbacks.onDeleteHistoryItem(item.id, item.entryType)
+                }
+                row.addView(delBtn, LayoutParams(dp(34), dp(30)).apply { setMargins(dp(2), 0, 0, 0) })
+
+                listContainer.addView(
+                    row,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        setMargins(0, dp(3), 0, dp(3))
+                    }
+                )
+            }
+        }
+
+        val scroll = ScrollView(context).apply {
+            addView(listContainer)
         }
         root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(170)))
         return root

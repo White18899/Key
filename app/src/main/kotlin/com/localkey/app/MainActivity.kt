@@ -22,19 +22,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.localkey.ai.LlmProfile
 import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
+import com.localkey.storage.history.HistoryEntryType
+import com.localkey.storage.history.LocalHistoryRepository
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -56,7 +61,9 @@ private fun LocalKeyHomeScreen() {
     var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_0_6B) }
     var selectedVoice by remember { mutableStateOf("af_heart") }
     val ttsCleaner = remember { TtsCacheCleaner(File(context.cacheDir, "tts")) }
+    val historyRepo = remember { LocalHistoryRepository.getInstance(context) }
     var cacheBytes by remember { mutableStateOf(ttsCleaner.currentSizeBytes()) }
+    var historyRefreshTick by remember { mutableIntStateOf(0) }
 
     Scaffold { padding ->
         Column(
@@ -129,7 +136,78 @@ private fun LocalKeyHomeScreen() {
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("4. Native & Storage Diagnostics", style = MaterialTheme.typography.titleMedium)
+                    Text("4. Compressed & Encrypted Local History", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "GZIP + Keystore AES-256-GCM • Excluded from passwords & incognito",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    HistoryEntryType.entries.forEach { type ->
+                        val enabled = remember(historyRefreshTick) {
+                            historyRepo.settings.isTypeEnabled(type)
+                        }
+                        val count = remember(historyRefreshTick) {
+                            historyRepo.count(type)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${type.name} ($count items)", style = MaterialTheme.typography.bodyMedium)
+                                Text("Max ${type.maxRows} rows", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Switch(
+                                checked = enabled,
+                                onCheckedChange = { checked ->
+                                    historyRepo.settings.setTypeEnabled(type, checked)
+                                    historyRefreshTick++
+                                }
+                            )
+                        }
+                    }
+
+                    val ngramEnabled = remember(historyRefreshTick) {
+                        historyRepo.settings.isNgramLearningEnabled()
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Personal N-gram Learning", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = ngramEnabled,
+                            onCheckedChange = { checked ->
+                                historyRepo.settings.setNgramLearningEnabled(checked)
+                                historyRefreshTick++
+                            }
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            historyRepo.pruneExpired()
+                            historyRefreshTick++
+                        }) {
+                            Text("Prune Expired")
+                        }
+                        Button(onClick = {
+                            historyRepo.panicWipeAll()
+                            File(context.filesDir, "ngram_stats.bin").delete()
+                            cacheBytes = ttsCleaner.currentSizeBytes()
+                            historyRefreshTick++
+                        }) {
+                            Text("Panic Wipe All")
+                        }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("5. Native & Storage Diagnostics", style = MaterialTheme.typography.titleMedium)
                     Text("Native bridge: ${NativeEngineBridge.getRuntimeStatus()}", style = MaterialTheme.typography.bodySmall)
                     Text("TTS replay cache: $cacheBytes bytes", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = {

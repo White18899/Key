@@ -55,6 +55,18 @@ class PersonalNgramStore(
             .toList()
     }
 
+    fun exportSnapshot(): Pair<Map<String, Int>, Map<String, Int>> =
+        unigrams.toMap() to bigrams.toMap()
+
+    fun importSnapshot(savedUnigrams: Map<String, Int>, savedBigrams: Map<String, Int>) {
+        savedUnigrams.forEach { (k, v) ->
+            if (unigrams.size < maxUnigrams) unigrams.putIfAbsent(k, v)
+        }
+        savedBigrams.forEach { (k, v) ->
+            if (bigrams.size < maxBigrams) bigrams.putIfAbsent(k, v)
+        }
+    }
+
     fun clear() {
         unigrams.clear()
         bigrams.clear()
