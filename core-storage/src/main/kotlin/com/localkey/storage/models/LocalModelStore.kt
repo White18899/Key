@@ -1,0 +1,162 @@
+package com.localkey.storage.models
+
+import android.content.Context
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+
+data class ModelFileEntry(
+    val relativePath: String,
+    val sizeBytes: Long
+)
+
+data class ModelPackManifest(
+    val id: String,
+    val category: String,
+    val displayName: String,
+    val version: String,
+    val license: String,
+    val sha256: String,
+    val minRamMb: Int,
+    val estimatedRamMb: Int,
+    val files: List<ModelFileEntry>
+) {
+    fun toJsonString(): String = buildString {
+        append("{\n")
+        append("  \"id\": \"").append(escapeJson(id)).append("\",\n")
+        append("  \"category\": \"").append(escapeJson(category)).append("\",\n")
+        append("  \"displayName\": \"").append(escapeJson(displayName)).append("\",\n")
+        append("  \"version\": \"").append(escapeJson(version)).append("\",\n")
+        append("  \"license\": \"").append(escapeJson(license)).append("\",\n")
+        append("  \"sha256\": \"").append(escapeJson(sha256)).append("\",\n")
+        append("  \"minRamMb\": ").append(minRamMb).append(",\n")
+        append("  \"estimatedRamMb\": ").append(estimatedRamMb).append(",\n")
+        append("  \"files\": [\n")
+        files.forEachIndexed { index, f ->
+            append("    {\"path\": \"").append(escapeJson(f.relativePath))
+                .append("\", \"sizeBytes\": ").append(f.sizeBytes).append("}")
+            if (index < files.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ]\n")
+        append("}")
+    }
+
+    companion object {
+        private fun escapeJson(value: String): String =
+            value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+        fun fromJsonString(raw: String): ModelPackManifest {
+            fun strField(name: String, default: String = ""): String {
+                val match = Regex("\"$name\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").find(raw)
+                return match?.groupValues?.get(1)
+                    ?.replace("\\\"", "\"")
+                    ?.replace("\\\\", "\\")
+                    ?: default
+            }
+
+            fun intField(name: String, default: Int): Int {
+                val match = Regex("\"$name\"\\s*:\\s*(\\d+)").find(raw)
+                return match?.groupValues?.get(1)?.toIntOrNull() ?: default
+            }
+
+            val fileMatches = Regex(
+                "\\{\\s*\"path\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"\\s*,\\s*\"sizeBytes\"\\s*:\\s*(\\d+)\\s*\\}"
+            ).findAll(raw)
+            val files = fileMatches.map { m ->
+                ModelFileEntry(
+                    relativePath = m.groupValues[1].replace("\\\"", "\"").replace("\\\\", "\\"),
+                    sizeBytes = m.groupValues[2].toLongOrNull() ?: 0L
+                )
+            }.toList()
+
+            return ModelPackManifest(
+                id = strField("id"),
+                category = strField("category"),
+                displayName = strField("displayName"),
+                version = strField("version", "1.0.0"),
+                license = strField("license", "Apache-2.0"),
+                sha256 = strField("sha256", ""),
+                minRamMb = intField("minRamMb", 4096),
+                estimatedRamMb = intField("estimatedRamMb", 512),
+                files = files
+            )
+        }
+    }
+}
+
+/**
+ * Manages locally imported `.gguf` and `.onnx` model packs under filesDir/models/.
+ */
+class LocalModelStore(
+    private val modelsRootDir: File
+) {
+    fun packDir(packId: String): File = File(modelsRootDir, packId)
+
+    fun primaryFileFor(packId: String, extension: String): File? {
+        val dir = packDir(packId)
+        if (!dir.exists()) return null
+        return dir.listFiles()?.firstOrNull {
+            it.isFile && it.name.endsWith(extension, ignoreCase = true)
+        }
+    }
+
+    fun isPackInstalled(packId: String, expectedExtension: String): Boolean =
+        primaryFileFor(packId, expectedExtension)?.let { it.length() > 0L } == true
+
+    fun importSingleModelFile(
+        packId: String,
+        category: String,
+        displayName: String,
+        fileName: String,
+        inputStream: InputStream
+    ): ModelPackManifest {
+        val dir = packDir(packId).apply { mkdirs() }
+        val safeName = File(fileName).name
+        val destFile = File(dir, safeName)
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        destFile.outputStream().use { out ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val read = inputStream.read(buf)
+                if (read <= 0) break
+                digest.update(buf, 0, read)
+                out.write(buf, 0, read)
+            }
+        }
+
+        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        val manifest = ModelPackManifest(
+            id = packId,
+            category = category,
+            displayName = displayName,
+            version = "1.0.0",
+            license = "Apache-2.0",
+            sha256 = sha256,
+            minRamMb = if (packId.contains("1.7b")) 6144 else 4096,
+            estimatedRamMb = if (packId.contains("1.7b")) 1450 else 750,
+            files = listOf(ModelFileEntry(safeName, destFile.length()))
+        )
+        File(dir, MANIFEST_FILE).writeText(manifest.toJsonString())
+        return manifest
+    }
+
+    fun readManifest(packId: String): ModelPackManifest? {
+        val file = File(packDir(packId), MANIFEST_FILE)
+        if (!file.exists()) return null
+        return runCatching { ModelPackManifest.fromJsonString(file.readText()) }.getOrNull()
+    }
+
+    fun deletePack(packId: String): Boolean {
+        val dir = packDir(packId)
+        return if (dir.exists()) dir.deleteRecursively() else false
+    }
+
+    companion object {
+        private const val MANIFEST_FILE = "model_manifest.json"
+
+        fun forContext(context: Context): LocalModelStore =
+            LocalModelStore(File(context.applicationContext.filesDir, "models"))
+    }
+}

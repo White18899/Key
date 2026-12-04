@@ -9,4 +9,4 @@ local.properties
 .cxx/
 *.keystore
 !debug.keystore
-models/
+/models/
