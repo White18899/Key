@@ -4,43 +4,50 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.graphics.Color
-import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
 import android.os.IBinder
-import android.util.TypedValue
-import android.view.Gravity
+import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
 import com.localkey.ai.ILocalAiService
 import com.localkey.ai.ITextAiCallback
 import com.localkey.ai.ITtsCallback
 import com.localkey.ai.LlmProfile
+import com.localkey.ime.layout.KeyboardInputController
+import com.localkey.ime.layout.KeyboardPage
 import com.localkey.ime.security.InputSecurityGuard
+import com.localkey.ime.spell.SuggestionCandidate
+import com.localkey.ime.spell.SymSpellEngine
+import com.localkey.ime.ui.KeyboardCallbacks
+import com.localkey.ime.ui.LocalKeyKeyboardView
+import java.util.concurrent.Executors
 
 /**
  * Main InputMethodService running in the lean IME process.
- * Heavy AI execution is delegated over AIDL to `:ai` (LocalAiService).
+ * Executes SymSpell+KenLM suggestions on a pinned worker thread (<5 ms)
+ * and delegates heavy LLM/STT/TTS execution over AIDL to `:ai` (LocalAiService).
  */
-class LocalKeyImeService : InputMethodService() {
+class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
+    private val controller = KeyboardInputController()
+    private val spellEngine = SymSpellEngine()
+    private val spellExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var dictionariesLoaded = false
+
+    private var keyboardView: LocalKeyKeyboardView? = null
     private var aiService: ILocalAiService? = null
     private var isBound = false
     private var manualIncognito = false
-    private var isShift = false
-    private var statusBanner: TextView? = null
-    private var modelToggleBtn: Button? = null
-    private var incognitoBtn: Button? = null
 
     private val aiConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             aiService = ILocalAiService.Stub.asInterface(service)
-            updateToolbarStatus()
+            refreshStatusBanner()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -50,58 +57,311 @@ class LocalKeyImeService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        loadDictionariesAsync()
         bindAiService()
     }
 
     override fun onCreateInputView(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#181A20"))
-            setPadding(dp(6), dp(6), dp(6), dp(10))
-        }
-
-        statusBanner = TextView(this).apply {
-            setTextColor(Color.parseColor("#A7B0C0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(dp(6), dp(2), dp(6), dp(4))
-            text = "LocalKey Offline AI Ready"
-        }
-        root.addView(statusBanner)
-
-        root.addView(buildAiToolbar())
-
-        val rows = listOf(
-            listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
-            listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
-            listOf("SHIFT", "z", "x", "c", "v", "b", "n", "m", "DEL"),
-            listOf("123", "SPACE", ".", "ENTER")
-        )
-
-        rows.forEach { rowKeys ->
-            root.addView(buildKeyRow(rowKeys))
-        }
-
-        updateToolbarStatus()
-        return root
+        val view = LocalKeyKeyboardView(this, controller, this)
+        keyboardView = view
+        refreshStatusBanner()
+        refreshSuggestionsAsync()
+        return view
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        updateToolbarStatus()
+        val before = currentInputConnection?.getTextBeforeCursor(128, 0)?.toString()
+        controller.onContextStart(before)
+        keyboardView?.refreshLayout()
+        refreshStatusBanner()
+        refreshSuggestionsAsync()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        // Signal `:ai` to enforce TTS cache limits when keyboard hides.
+        controller.clearPendingUndo()
         runCatching { aiService?.stopSpeaking() }
     }
 
     override fun onDestroy() {
+        spellExecutor.shutdownNow()
         if (isBound) {
             runCatching { unbindService(aiConnection) }
             isBound = false
         }
         super.onDestroy()
+    }
+
+    // --- KeyboardCallbacks ---
+
+    override fun onCommitChar(text: String) {
+        val ic = currentInputConnection ?: return
+        ic.commitText(text, 1)
+        controller.onCharacterCommitted()
+        if (controller.currentPage == KeyboardPage.QWERTY) {
+            keyboardView?.refreshLayout()
+        }
+        keyboardView?.showSuggestionStrip()
+        refreshSuggestionsAsync()
+    }
+
+    override fun onBackspace() {
+        val ic = currentInputConnection ?: return
+        val undo = controller.consumeAutoCorrectUndo()
+        if (undo != null) {
+            val before = ic.getTextBeforeCursor(undo.correctedWordWithTrailing.length, 0)?.toString()
+            if (before == undo.correctedWordWithTrailing) {
+                ic.deleteSurroundingText(undo.correctedWordWithTrailing.length, 0)
+                ic.commitText(undo.originalWord, 1)
+                refreshSuggestionsAsync()
+                return
+            }
+        }
+        ic.deleteSurroundingText(1, 0)
+        refreshSuggestionsAsync()
+    }
+
+    override fun onBackspaceWord() {
+        val ic = currentInputConnection ?: return
+        controller.clearPendingUndo()
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        val deleteCount = KeyboardInputController.previousWordDeleteCount(before)
+        if (deleteCount > 0) {
+            ic.deleteSurroundingText(deleteCount, 0)
+        }
+        refreshSuggestionsAsync()
+    }
+
+    override fun onSpaceTap() {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val wordCtx = KeyboardInputController.extractWordContext(before)
+        val allowLearning = !isSensitiveContext()
+
+        if (wordCtx.currentWord.isNotEmpty() && dictionariesLoaded && allowLearning) {
+            val correction = spellEngine.bestAutoCorrection(wordCtx.currentWord, wordCtx.previousWord)
+            if (correction != null && correction != wordCtx.currentWord) {
+                ic.deleteSurroundingText(wordCtx.currentWord.length, 0)
+                val replacementWithSpace = "$correction "
+                ic.commitText(replacementWithSpace, 1)
+                controller.recordAutoCorrect(wordCtx.currentWord, replacementWithSpace)
+                spellEngine.recordCommittedWord(wordCtx.previousWord, correction, allowLearning = true)
+                refreshSuggestionsAsync()
+                return
+            }
+        }
+
+        if (wordCtx.currentWord.isNotEmpty()) {
+            spellEngine.recordCommittedWord(wordCtx.previousWord, wordCtx.currentWord, allowLearning)
+        }
+        controller.clearPendingUndo()
+        ic.commitText(" ", 1)
+        refreshSuggestionsAsync()
+    }
+
+    override fun onMoveCursor(steps: Int) {
+        controller.clearPendingUndo()
+        val keyCode = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+        repeat(kotlin.math.abs(steps).coerceAtMost(8)) {
+            sendDownUpKeyEvents(keyCode)
+        }
+    }
+
+    override fun onEnter() {
+        controller.clearPendingUndo()
+        val ic = currentInputConnection ?: return
+        val editorInfo = currentInputEditorInfo
+        val action = editorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
+            ?: EditorInfo.IME_ACTION_NONE
+        if (editorInfo != null &&
+            action != EditorInfo.IME_ACTION_NONE &&
+            action != EditorInfo.IME_ACTION_UNSPECIFIED &&
+            (editorInfo.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0
+        ) {
+            ic.performEditorAction(action)
+        } else {
+            ic.commitText("\n", 1)
+        }
+        controller.onContextStart("\n")
+        keyboardView?.refreshLayout()
+        refreshSuggestionsAsync()
+    }
+
+    override fun onShiftTap() {
+        controller.onShiftTap()
+        keyboardView?.refreshLayout()
+    }
+
+    override fun onSwitchPage(page: KeyboardPage) {
+        controller.setPage(page)
+        keyboardView?.refreshLayout()
+    }
+
+    override fun onSuggestionPicked(candidate: SuggestionCandidate) {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val wordCtx = KeyboardInputController.extractWordContext(before)
+
+        if (wordCtx.currentWord.isNotEmpty()) {
+            ic.deleteSurroundingText(wordCtx.currentWord.length, 0)
+        }
+        val committed = "${candidate.text} "
+        ic.commitText(committed, 1)
+        spellEngine.recordCommittedWord(wordCtx.previousWord, candidate.text, !isSensitiveContext())
+        controller.onCharacterCommitted()
+        keyboardView?.refreshLayout()
+        refreshSuggestionsAsync()
+    }
+
+    override fun onToggleLlmProfile() {
+        val current = runCatching { aiService?.activeLlmProfile }.getOrNull()
+        val next = if (current == LlmProfile.QUALITY_1_7B.id) {
+            LlmProfile.FAST_0_6B.id
+        } else {
+            LlmProfile.QUALITY_1_7B.id
+        }
+        runCatching { aiService?.setLlmProfile(next) }
+        refreshStatusBanner()
+    }
+
+    override fun onActionFixGrammar() {
+        if (isSensitiveContext()) {
+            refreshStatusBanner("AI disabled in password / incognito field")
+            return
+        }
+        val draft = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
+        if (draft.isBlank()) {
+            refreshStatusBanner("Type text first to fix grammar")
+            return
+        }
+        aiService?.fixGrammar(draft, object : ITextAiCallback.Stub() {
+            override fun onTokenChunk(token: String?) {}
+            override fun onCompleted(fullText: String?) {
+                mainHandler.post {
+                    refreshStatusBanner("Grammar: ${fullText?.take(46).orEmpty()}")
+                }
+            }
+            override fun onError(code: Int, message: String?) {
+                mainHandler.post { refreshStatusBanner("AI error: $message") }
+            }
+        })
+    }
+
+    override fun onActionSuggestReplies() {
+        if (isSensitiveContext()) {
+            refreshStatusBanner("AI disabled in password / incognito field")
+            return
+        }
+        aiService?.suggestReplies("Hey, free later?", "", object : ITextAiCallback.Stub() {
+            override fun onTokenChunk(token: String?) {}
+            override fun onCompleted(fullText: String?) {
+                val chips = fullText?.lineSequence()
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.take(3)
+                    ?.map { SuggestionCandidate(it, 0, 10.0, isCorrection = false) }
+                    ?.toList()
+                    .orEmpty()
+                mainHandler.post {
+                    if (chips.isNotEmpty()) {
+                        keyboardView?.showSuggestionStrip()
+                        keyboardView?.updateSuggestions(chips)
+                    }
+                    refreshStatusBanner("Reply chips ready")
+                }
+            }
+            override fun onError(code: Int, message: String?) {
+                mainHandler.post { refreshStatusBanner("AI error: $message") }
+            }
+        })
+    }
+
+    override fun onActionRewriteTone() {
+        if (isSensitiveContext()) {
+            refreshStatusBanner("AI disabled in password / incognito field")
+            return
+        }
+        val draft = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
+        if (draft.isBlank()) {
+            refreshStatusBanner("Type text first to rewrite tone")
+            return
+        }
+        aiService?.rewriteTone(draft, "concise", object : ITextAiCallback.Stub() {
+            override fun onTokenChunk(token: String?) {}
+            override fun onCompleted(fullText: String?) {
+                mainHandler.post { refreshStatusBanner("Tone (concise): ${fullText?.take(42).orEmpty()}") }
+            }
+            override fun onError(code: Int, message: String?) {
+                mainHandler.post { refreshStatusBanner("AI error: $message") }
+            }
+        })
+    }
+
+    override fun onActionMic() {
+        refreshStatusBanner("Mic / VTT connects in Phase 4 (Zipformer + Whisper)")
+    }
+
+    override fun onActionSpeak() {
+        val draft = currentInputConnection?.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+        if (draft.isBlank()) {
+            refreshStatusBanner("Type text to read aloud (Kokoro af_heart)")
+            return
+        }
+        aiService?.speakText(draft, "af_heart", object : ITtsCallback.Stub() {
+            override fun onPlaybackStarted() {
+                mainHandler.post { refreshStatusBanner("Speaking via Kokoro (af_heart)...") }
+            }
+            override fun onPlaybackFinished() {
+                mainHandler.post { refreshStatusBanner("TTS finished (zero-disk stream)") }
+            }
+            override fun onError(code: Int, message: String?) {
+                mainHandler.post { refreshStatusBanner("TTS error: $message") }
+            }
+        })
+    }
+
+    override fun onToggleIncognito() {
+        manualIncognito = !manualIncognito
+        if (manualIncognito) {
+            controller.clearPendingUndo()
+        }
+        refreshStatusBanner()
+    }
+
+    private fun loadDictionariesAsync() {
+        spellExecutor.execute {
+            runCatching {
+                assets.open("dicts/en_freq.txt").use { unigrams ->
+                    assets.open("dicts/en_bigrams.txt").use { bigrams ->
+                        spellEngine.loadFromStreams(unigrams, bigrams)
+                    }
+                }
+                dictionariesLoaded = true
+                mainHandler.post { refreshSuggestionsAsync() }
+            }
+        }
+    }
+
+    private fun refreshSuggestionsAsync() {
+        if (!dictionariesLoaded) return
+        val before = currentInputConnection?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val sensitive = isSensitiveContext()
+        if (sensitive) {
+            keyboardView?.updateSuggestions(emptyList())
+            return
+        }
+        val wordCtx = KeyboardInputController.extractWordContext(before)
+        spellExecutor.execute {
+            val candidates = spellEngine.suggest(
+                currentWord = wordCtx.currentWord,
+                previousWord = wordCtx.previousWord,
+                limit = 3
+            )
+            mainHandler.post {
+                keyboardView?.updateSuggestions(candidates)
+            }
+        }
     }
 
     private fun bindAiService() {
@@ -113,201 +373,18 @@ class LocalKeyImeService : InputMethodService() {
         }.getOrDefault(false)
     }
 
-    private fun buildAiToolbar(): LinearLayout {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(6))
-        }
-
-        modelToggleBtn = toolbarButton("0.6B") {
-            val current = runCatching { aiService?.activeLlmProfile }.getOrNull()
-            val next = if (current == LlmProfile.QUALITY_1_7B.id) {
-                LlmProfile.FAST_0_6B.id
-            } else {
-                LlmProfile.QUALITY_1_7B.id
-            }
-            runCatching { aiService?.setLlmProfile(next) }
-            updateToolbarStatus()
-        }
-
-        val grammarBtn = toolbarButton("Fix") { triggerGrammarFix() }
-        val replyBtn = toolbarButton("Reply") { triggerReplySuggestions() }
-        val speakBtn = toolbarButton("TTS") { triggerTtsSpeak() }
-
-        incognitoBtn = toolbarButton("Priv") {
-            manualIncognito = !manualIncognito
-            updateToolbarStatus()
-        }
-
-        listOfNotNull(modelToggleBtn, grammarBtn, replyBtn, speakBtn, incognitoBtn).forEach { btn ->
-            bar.addView(
-                btn,
-                LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                    setMargins(dp(2), 0, dp(2), 0)
-                }
-            )
-        }
-        return bar
-    }
-
-    private fun buildKeyRow(keys: List<String>): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(3), 0, dp(3))
-        }
-
-        keys.forEach { key ->
-            val weight = when (key) {
-                "SPACE" -> 4.2f
-                "SHIFT", "DEL", "ENTER" -> 1.5f
-                else -> 1f
-            }
-            val btn = Button(this).apply {
-                text = when (key) {
-                    "SPACE" -> "Space"
-                    "SHIFT" -> "⇧"
-                    "DEL" -> "⌫"
-                    "ENTER" -> "↵"
-                    else -> if (isShift) key.uppercase() else key
-                }
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                setBackgroundColor(Color.parseColor("#2A2E39"))
-                setPadding(0, 0, 0, 0)
-                setOnClickListener { handleKeyPress(key) }
-            }
-            row.addView(
-                btn,
-                LinearLayout.LayoutParams(0, dp(46), weight).apply {
-                    setMargins(dp(2), 0, dp(2), 0)
-                }
-            )
-        }
-        return row
-    }
-
-    private fun handleKeyPress(key: String) {
-        val ic = currentInputConnection ?: return
-        when (key) {
-            "SHIFT" -> {
-                isShift = !isShift
-                setInputView(onCreateInputView())
-            }
-            "DEL" -> ic.deleteSurroundingText(1, 0)
-            "SPACE" -> ic.commitText(" ", 1)
-            "ENTER" -> ic.commitText("\n", 1)
-            "123" -> Toast.makeText(this, "Numeric layout coming in Phase 1", Toast.LENGTH_SHORT).show()
-            else -> {
-                val output = if (isShift) key.uppercase() else key
-                ic.commitText(output, 1)
-                if (isShift) {
-                    isShift = false
-                    setInputView(onCreateInputView())
-                }
-            }
-        }
-    }
-
-    private fun triggerGrammarFix() {
-        if (isSensitiveContext()) {
-            statusBanner?.text = "AI disabled in password / incognito field"
-            return
-        }
-        val ic = currentInputConnection ?: return
-        val draft = ic.getTextBeforeCursor(512, 0)?.toString().orEmpty()
-        if (draft.isBlank()) {
-            statusBanner?.text = "Type some text first to fix grammar"
-            return
-        }
-        aiService?.fixGrammar(draft, object : ITextAiCallback.Stub() {
-            override fun onTokenChunk(token: String?) {}
-            override fun onCompleted(fullText: String?) {
-                statusBanner?.post {
-                    statusBanner?.text = "Grammar ready: ${fullText?.take(48).orEmpty()}"
-                }
-            }
-            override fun onError(code: Int, message: String?) {
-                statusBanner?.post { statusBanner?.text = "AI error: $message" }
-            }
-        })
-    }
-
-    private fun triggerReplySuggestions() {
-        if (isSensitiveContext()) {
-            statusBanner?.text = "AI disabled in password / incognito field"
-            return
-        }
-        aiService?.suggestReplies("Hey, free later?", "", object : ITextAiCallback.Stub() {
-            override fun onTokenChunk(token: String?) {}
-            override fun onCompleted(fullText: String?) {
-                val first = fullText?.lineSequence()?.firstOrNull().orEmpty()
-                statusBanner?.post { statusBanner?.text = "Reply chip: $first" }
-            }
-            override fun onError(code: Int, message: String?) {
-                statusBanner?.post { statusBanner?.text = "AI error: $message" }
-            }
-        })
-    }
-
-    private fun triggerTtsSpeak() {
-        val draft = currentInputConnection?.getTextBeforeCursor(256, 0)?.toString().orEmpty()
-        if (draft.isBlank()) {
-            statusBanner?.text = "Type text to read aloud (Kokoro af_heart)"
-            return
-        }
-        aiService?.speakText(draft, "af_heart", object : ITtsCallback.Stub() {
-            override fun onPlaybackStarted() {
-                statusBanner?.post { statusBanner?.text = "Speaking via Kokoro (af_heart)..." }
-            }
-            override fun onPlaybackFinished() {
-                statusBanner?.post { statusBanner?.text = "TTS finished (zero-disk stream)" }
-            }
-            override fun onError(code: Int, message: String?) {
-                statusBanner?.post { statusBanner?.text = "TTS error: $message" }
-            }
-        })
-    }
-
     private fun isSensitiveContext(): Boolean =
         InputSecurityGuard.isSensitiveInput(currentInputEditorInfo, manualIncognito)
 
-    private fun updateToolbarStatus() {
+    private fun refreshStatusBanner(overrideMessage: String? = null) {
         val profile = runCatching { aiService?.activeLlmProfile }.getOrNull() ?: LlmProfile.FAST_0_6B.id
-        modelToggleBtn?.text = if (profile == LlmProfile.QUALITY_1_7B.id) "1.7B" else "0.6B"
+        val llmLabel = if (profile == LlmProfile.QUALITY_1_7B.id) "1.7B" else "0.6B"
         val sensitive = isSensitiveContext()
-        incognitoBtn?.setBackgroundColor(
-            if (manualIncognito) Color.parseColor("#6B3FA0") else Color.parseColor("#232834")
-        )
-        statusBanner?.text = when {
-            sensitive -> "Incognito / Sensitive field — history & AI paused"
-            aiService != null -> "Offline AI Ready ($profile)"
+        val text = overrideMessage ?: when {
+            sensitive -> "Incognito / Sensitive field — learning & AI paused"
+            aiService != null -> "Offline AI Ready ($llmLabel)"
             else -> "Connecting to :ai service..."
         }
+        keyboardView?.updateStatus(text, llmLabel, manualIncognito)
     }
-
-    private fun toolbarButton(label: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            isAllCaps = false
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setBackgroundColor(Color.parseColor("#232834"))
-            setPadding(dp(4), 0, dp(4), 0)
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            setOnClickListener { onClick() }
-        }
-
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
 }

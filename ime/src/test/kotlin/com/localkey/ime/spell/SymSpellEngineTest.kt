@@ -1,0 +1,85 @@
+package com.localkey.ime.spell
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.ByteArrayInputStream
+
+class SymSpellEngineTest {
+
+    private lateinit var engine: SymSpellEngine
+
+    @Before
+    fun setup() {
+        val unigrams = """
+            the 5000000
+            hello 430000
+            receive 280000
+            keyboard 290000
+            you 1280000
+            your 560000
+            good 550000
+            morning 390000
+            sounds 330000
+            thanks 520000
+            thank 450000
+            localkey 5000
+        """.trimIndent()
+
+        val bigrams = """
+            thank you 500000
+            good morning 330000
+            sounds good 320000
+        """.trimIndent()
+
+        engine = SymSpellEngine()
+        engine.loadFromStreams(
+            ByteArrayInputStream(unigrams.toByteArray()),
+            ByteArrayInputStream(bigrams.toByteArray())
+        )
+    }
+
+    @Test
+    fun correctsCommonTyposAndTranspositions() {
+        assertEquals("the", engine.bestAutoCorrection("teh", null))
+        assertEquals("hello", engine.bestAutoCorrection("helo", null))
+        assertEquals("receive", engine.bestAutoCorrection("recieve", null))
+        assertEquals("keyboard", engine.bestAutoCorrection("keybord", null))
+    }
+
+    @Test
+    fun preservesCapitalizationOnCorrection() {
+        assertEquals("Hello", engine.bestAutoCorrection("Helo", null))
+        assertEquals("HELLO", engine.bestAutoCorrection("HELO", null))
+    }
+
+    @Test
+    fun predictsNextWordFromBigrams() {
+        val nextAfterThank = engine.predictNextWords("thank", limit = 3)
+        assertEquals("you", nextAfterThank.first().text)
+
+        val nextAfterSounds = engine.predictNextWords("sounds", limit = 3)
+        assertEquals("good", nextAfterSounds.first().text)
+    }
+
+    @Test
+    fun completesPrefixesFast() {
+        val suggestions = engine.suggest("keyb", previousWord = null, limit = 3)
+        assertTrue(suggestions.any { it.text == "keyboard" })
+    }
+
+    @Test
+    fun respectsAllowLearningFlagForPersonalNgrams() {
+        engine.recordCommittedWord("hello", "worldwide", allowLearning = false)
+        assertNull(engine.bestAutoCorrection("hello", null))
+
+        engine.recordCommittedWord("hello", "localkey", allowLearning = true)
+        engine.recordCommittedWord("hello", "localkey", allowLearning = true)
+        val next = engine.predictNextWords("hello", limit = 1)
+        assertNotNull(next.firstOrNull())
+        assertEquals("localkey", next.first().text)
+    }
+}
