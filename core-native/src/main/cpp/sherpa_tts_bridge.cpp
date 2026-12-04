@@ -19,7 +19,7 @@ bool SherpaTtsBridge::initKokoro(
     const std::string& lexiconPaths
 ) {
     std::lock_guard<std::mutex> lock(mutex_);
-    const std::string key = "kokoro:" + modelPath + "|" + voicesPath;
+    const std::string key = "kokoro:" + modelPath + "|" + voicesPath + "|" + lexiconPaths;
     if (tts_ && activeKey_ == key) {
         return true;
     }

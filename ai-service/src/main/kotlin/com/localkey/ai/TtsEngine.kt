@@ -38,6 +38,7 @@ class TtsEngine(
     private val osTtsReady = AtomicBoolean(false)
     private var osTts: TextToSpeech? = null
     private var initializedBackendKey: String? = null
+    private val kokoroOovLexicon = KokoroOovLexicon()
 
     fun isPackInstalled(packId: String): Boolean =
         modelStore.isPackInstalled(packId, ".onnx")
@@ -105,7 +106,7 @@ class TtsEngine(
             it.name.equals("tokens.txt", true)
         }
         val espeakDir = File(modelStore.packDir(TtsVoiceCatalog.PACK_KOKORO_EN), "espeak-ng-data")
-        val lexicons = listOf(
+        val baseLexiconFiles = listOf(
             "lexicon-en-us.txt",
             "lexicon-us-en.txt",
             "lexicon-en-gb.txt",
@@ -114,19 +115,30 @@ class TtsEngine(
         )
             .mapNotNull { name -> modelStore.findFileMatching(TtsVoiceCatalog.PACK_KOKORO_EN) { it.name.equals(name, true) } }
             .distinctBy { it.absolutePath }
-            .joinToString(",") { it.absolutePath }
 
         if (model == null || voices == null || tokens == null) {
             listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, "Kokoro-82M pack not imported")
             return
         }
-        if (lexicons.isEmpty()) {
+        if (baseLexiconFiles.isEmpty()) {
             listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, "Kokoro lexicon-en-us.txt missing in kokoro-en")
             return
         }
 
+        val customLexiconFile = File(modelStore.packDir(TtsVoiceCatalog.PACK_KOKORO_EN), "lexicon-custom.txt")
+        val addedNewOovWords = kokoroOovLexicon.ensureWords(text, baseLexiconFiles, customLexiconFile)
+        val allLexiconFiles = if (customLexiconFile.exists() && customLexiconFile.length() > 0L) {
+            baseLexiconFiles + customLexiconFile
+        } else {
+            baseLexiconFiles
+        }
+        val lexicons = allLexiconFiles.joinToString(",") { it.absolutePath }
+
         val key = "kokoro:${model.absolutePath}"
-        if (initializedBackendKey != key) {
+        if (initializedBackendKey != key || addedNewOovWords) {
+            if (addedNewOovWords && initializedBackendKey == key) {
+                NativeEngineBridge.unloadTtsModels()
+            }
             val ok = NativeEngineBridge.initKokoroTts(
                 modelPath = model.absolutePath,
                 voicesPath = voices.absolutePath,
@@ -135,6 +147,7 @@ class TtsEngine(
                 lexiconPaths = lexicons
             )
             if (!ok) {
+                initializedBackendKey = null
                 listener.onError(LocalAiService.ERR_EXECUTION, "Failed to initialize Kokoro-82M")
                 return
             }
