@@ -25,6 +25,7 @@ dependencies {
     implementation(project(":ai-service"))
     implementation(project(":core-storage"))
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.recyclerview)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
 }

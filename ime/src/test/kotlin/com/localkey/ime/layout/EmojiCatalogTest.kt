@@ -1,0 +1,24 @@
+package com.localkey.ime.layout
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EmojiCatalogTest {
+
+    @Test
+    fun catalogHasComprehensiveEmojisAndKeywordSearchWorks() {
+        assertTrue("Expected >= 400 emojis", EmojiCatalog.totalCount() >= 400)
+
+        val fireResults = EmojiCatalog.search("fire")
+        assertTrue(fireResults.contains("🔥"))
+
+        val laughResults = EmojiCatalog.search("laugh")
+        assertTrue(laughResults.contains("😂"))
+
+        val indiaResults = EmojiCatalog.search("india")
+        assertTrue(indiaResults.contains("🇮🇳"))
+
+        val ramKbResults = EmojiCatalog.search("keyboard")
+        assertTrue(ramKbResults.contains("⌨️"))
+    }
+}

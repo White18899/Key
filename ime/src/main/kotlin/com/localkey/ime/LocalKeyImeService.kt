@@ -22,16 +22,19 @@ import com.localkey.ai.LlmProfile
 import com.localkey.ai.SttMode
 import com.localkey.ime.ai.PendingAiEdit
 import com.localkey.ime.clipboard.ClipboardWatcher
+import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.KeyboardInputController
 import com.localkey.ime.layout.KeyboardPage
 import com.localkey.ime.security.InputSecurityGuard
 import com.localkey.ime.spell.SuggestionCandidate
 import com.localkey.ime.spell.SymSpellEngine
 import com.localkey.ime.ui.KeyboardCallbacks
+import com.localkey.ime.ui.KeyboardThemePalette
 import com.localkey.ime.ui.LocalKeyKeyboardView
 import com.localkey.storage.crypto.AndroidKeystoreCipherProvider
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
+import com.localkey.storage.ime.ImePreferences
 import com.localkey.storage.ngram.EncryptedNgramPersistence
 import com.localkey.storage.ngram.NgramSnapshot
 import com.localkey.storage.tts.TtsPreferences
@@ -54,6 +57,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private lateinit var historyRepository: LocalHistoryRepository
     private lateinit var ngramPersistence: EncryptedNgramPersistence
     private lateinit var ttsPreferences: TtsPreferences
+    private lateinit var imePreferences: ImePreferences
     private var clipboardWatcher: ClipboardWatcher? = null
 
     @Volatile
@@ -90,6 +94,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         super.onCreate()
         historyRepository = LocalHistoryRepository.getInstance(this)
         ttsPreferences = TtsPreferences(this)
+        imePreferences = ImePreferences(this)
         ngramPersistence = EncryptedNgramPersistence(
             File(filesDir, "ngram_stats.bin"),
             AndroidKeystoreCipherProvider()
@@ -108,6 +113,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onCreateInputView(): View {
         val view = LocalKeyKeyboardView(this, controller, this)
         keyboardView = view
+        applyVisualPreferences(currentInputEditorInfo)
         refreshStatusBanner()
         refreshSuggestionsAsync()
         return view
@@ -117,7 +123,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         super.onStartInputView(info, restarting)
         val before = currentInputConnection?.getTextBeforeCursor(128, 0)?.toString()
         controller.onContextStart(before)
-        keyboardView?.refreshLayout()
+        applyVisualPreferences(info)
         refreshStatusBanner()
         refreshSuggestionsAsync()
     }
@@ -125,6 +131,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         controller.clearPendingUndo()
+        keyboardView?.exitEmojiSearch()
+        keyboardView?.hideTransientBanner()
         if (isMicListening) {
             isMicListening = false
             runCatching { aiService?.stopListening() }
@@ -149,6 +157,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     // --- KeyboardCallbacks ---
 
     override fun onCommitChar(text: String) {
+        if (keyboardView?.isEmojiSearchActive() == true) {
+            keyboardView?.handleEmojiSearchChar(text)
+            return
+        }
         val ic = currentInputConnection ?: return
         ic.commitText(text, 1)
         controller.onCharacterCommitted()
@@ -159,7 +171,20 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         refreshSuggestionsAsync()
     }
 
+    override fun onCommitEmoji(emoji: String) {
+        val ic = currentInputConnection ?: return
+        ic.commitText(emoji, 1)
+        if (!isSensitiveContext()) {
+            imePreferences.recordRecentEmoji(emoji)
+            applyVisualPreferences(currentInputEditorInfo)
+        }
+    }
+
     override fun onBackspace() {
+        if (keyboardView?.isEmojiSearchActive() == true) {
+            keyboardView?.handleEmojiSearchBackspace()
+            return
+        }
         val ic = currentInputConnection ?: return
         val undo = controller.consumeAutoCorrectUndo()
         if (undo != null) {
@@ -350,7 +375,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                         if (chips.isNotEmpty()) {
                             keyboardView?.clearAiPreview()
                             keyboardView?.showSuggestionStrip()
-                            keyboardView?.updateSuggestions(chips)
+                            keyboardView?.updateSuggestions(chips, typingActive = true)
                             refreshStatusBanner("Reply chips ready")
                         }
                     }
@@ -584,7 +609,17 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         if (manualIncognito) {
             controller.clearPendingUndo()
         }
-        refreshStatusBanner()
+        refreshStatusBanner(if (manualIncognito) "Incognito ON — history & learning paused" else "Incognito OFF")
+    }
+
+    override fun onOpenSettings() {
+        runCatching {
+            val intent = Intent().apply {
+                component = ComponentName(packageName, "com.localkey.app.MainActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }
     }
 
     override fun onOpenHistory(type: HistoryEntryType) {
@@ -657,10 +692,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val before = currentInputConnection?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
         val sensitive = isSensitiveContext()
         if (sensitive) {
-            keyboardView?.updateSuggestions(emptyList())
+            keyboardView?.updateSuggestions(emptyList(), typingActive = false)
             return
         }
         val wordCtx = KeyboardInputController.extractWordContext(before)
+        val typingActive = before.isNotEmpty()
         spellExecutor.execute {
             val candidates = spellEngine.suggest(
                 currentWord = wordCtx.currentWord,
@@ -668,7 +704,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 limit = 3
             )
             mainHandler.post {
-                keyboardView?.updateSuggestions(candidates)
+                keyboardView?.updateSuggestions(candidates, typingActive = typingActive)
             }
         }
     }
@@ -685,15 +721,30 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private fun isSensitiveContext(): Boolean =
         InputSecurityGuard.isSensitiveInput(currentInputEditorInfo, manualIncognito)
 
+    private fun applyVisualPreferences(editorInfo: EditorInfo?) {
+        val theme = imePreferences.getTheme()
+        val palette = KeyboardThemePalette.forTheme(theme)
+        runCatching {
+            @Suppress("DEPRECATION")
+            window?.window?.navigationBarColor = palette.background
+        }
+        keyboardView?.applyConfig(
+            theme = theme,
+            numberRowEnabled = imePreferences.isNumberRowEnabled(),
+            action = EnterAction.fromEditorInfo(editorInfo),
+            recents = imePreferences.getRecentEmojis()
+        )
+    }
+
     private fun refreshStatusBanner(overrideMessage: String? = null) {
         val profile = runCatching { aiService?.activeLlmProfile }.getOrNull() ?: LlmProfile.FAST_0_6B.id
         val llmLabel = if (profile == LlmProfile.QUALITY_1_7B.id) "1.7B" else "0.6B"
         val sensitive = isSensitiveContext()
-        val text = overrideMessage ?: when {
-            sensitive -> "Incognito / Sensitive field — learning & AI paused"
-            aiService != null -> "Offline AI Ready ($llmLabel)"
-            else -> "Connecting to :ai service..."
+        val transient = overrideMessage ?: if (sensitive) {
+            "Incognito / Sensitive field — learning & AI paused"
+        } else {
+            null
         }
-        keyboardView?.updateStatus(text, llmLabel, manualIncognito)
+        keyboardView?.updateStatus(llmLabel, manualIncognito, transient)
     }
 }

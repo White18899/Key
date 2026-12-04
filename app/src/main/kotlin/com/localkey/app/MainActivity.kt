@@ -46,6 +46,8 @@ import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
+import com.localkey.storage.ime.ImePreferences
+import com.localkey.storage.ime.KeyboardTheme
 import com.localkey.storage.models.LocalModelStore
 import com.localkey.storage.tts.TtsPreferences
 import kotlinx.coroutines.Dispatchers
@@ -71,9 +73,12 @@ private fun LocalKeyHomeScreen() {
     val context = LocalContext.current
     val ttsCleaner = remember { TtsCacheCleaner(File(context.cacheDir, "tts")) }
     val ttsPrefs = remember { TtsPreferences(context) }
+    val imePrefs = remember { ImePreferences(context) }
     val historyRepo = remember { LocalHistoryRepository.getInstance(context) }
     val modelStore = remember { LocalModelStore.forContext(context) }
     val coroutineScope = rememberCoroutineScope()
+    var selectedTheme by remember { mutableStateOf(imePrefs.getTheme()) }
+    var numberRowEnabled by remember { mutableStateOf(imePrefs.isNumberRowEnabled()) }
     var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_0_6B) }
     var selectedVoice by remember { mutableStateOf(ttsPrefs.getSelectedVoiceId()) }
     var replayCacheEnabled by remember { mutableStateOf(ttsPrefs.isReplayCacheEnabled()) }
@@ -206,6 +211,51 @@ private fun LocalKeyHomeScreen() {
                         }) {
                             Text("Switch Keyboard")
                         }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("1b. Keyboard Appearance & Layout", style = MaterialTheme.typography.titleMedium)
+                    Text("Theme: ${selectedTheme.displayName}", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KeyboardTheme.entries.forEach { theme ->
+                            val isSelected = theme == selectedTheme
+                            val shortName = when (theme) {
+                                KeyboardTheme.MATERIAL_OBSIDIAN -> "Obsidian"
+                                KeyboardTheme.AMOLED_BLACK -> "AMOLED"
+                                KeyboardTheme.MINIMAL_BORDERLESS -> "Borderless"
+                            }
+                            if (isSelected) {
+                                Button(onClick = {
+                                    selectedTheme = theme
+                                    imePrefs.setTheme(theme)
+                                }) { Text(shortName) }
+                            } else {
+                                OutlinedButton(onClick = {
+                                    selectedTheme = theme
+                                    imePrefs.setTheme(theme)
+                                }) { Text(shortName) }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("5th Number Row (1–0)", style = MaterialTheme.typography.bodyMedium)
+                            Text("Dedicated number row above Q–P", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(
+                            checked = numberRowEnabled,
+                            onCheckedChange = { checked ->
+                                numberRowEnabled = checked
+                                imePrefs.setNumberRowEnabled(checked)
+                            }
+                        )
                     }
                 }
             }
