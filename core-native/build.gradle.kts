@@ -41,7 +41,12 @@ android {
         if (nativeBuildEnabled) {
             externalNativeBuild {
                 cmake {
-                    arguments += listOf("-DANDROID_STL=c++_shared")
+                    arguments += listOf(
+                        "-DANDROID_STL=c++_shared",
+                        "-DCMAKE_C_FLAGS_DEBUG=-O3 -DNDEBUG",
+                        "-DCMAKE_CXX_FLAGS_DEBUG=-O3 -DNDEBUG",
+                        "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"
+                    )
                 }
             }
         }

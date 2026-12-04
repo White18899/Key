@@ -36,6 +36,7 @@ class TextAiEngine(
         onComplete: (TextInferenceOutput) -> Unit,
         onError: (String) -> Unit
     ) {
+        NativeEngineBridge.cancelLlmGeneration()
         currentTask?.cancel(false)
         currentTask = executor.submit {
             runCatching {
@@ -70,7 +71,7 @@ class TextAiEngine(
                 if (loadedModelPath != ggufFile.absolutePath || !NativeEngineBridge.isLlmLoaded()) {
                     val loaded = NativeEngineBridge.loadLlmModel(
                         modelPath = ggufFile.absolutePath,
-                        nCtx = 1024,
+                        nCtx = 512,
                         nThreads = 4
                     )
                     if (!loaded) {
