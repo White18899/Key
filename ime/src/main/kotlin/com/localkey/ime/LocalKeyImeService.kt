@@ -34,6 +34,7 @@ import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
 import com.localkey.storage.ngram.EncryptedNgramPersistence
 import com.localkey.storage.ngram.NgramSnapshot
+import com.localkey.storage.tts.TtsPreferences
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -52,6 +53,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     private lateinit var historyRepository: LocalHistoryRepository
     private lateinit var ngramPersistence: EncryptedNgramPersistence
+    private lateinit var ttsPreferences: TtsPreferences
     private var clipboardWatcher: ClipboardWatcher? = null
 
     @Volatile
@@ -87,6 +89,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onCreate() {
         super.onCreate()
         historyRepository = LocalHistoryRepository.getInstance(this)
+        ttsPreferences = TtsPreferences(this)
         ngramPersistence = EncryptedNgramPersistence(
             File(filesDir, "ngram_stats.bin"),
             AndroidKeystoreCipherProvider()
@@ -556,20 +559,22 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onActionSpeak() {
-        val draft = currentInputConnection?.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+        val voiceId = ttsPreferences.getSelectedVoiceId()
+        val draft = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
         if (draft.isBlank()) {
-            refreshStatusBanner("Type text to read aloud (Kokoro af_heart)")
+            refreshStatusBanner("Type text to read aloud ($voiceId)")
             return
         }
-        aiService?.speakText(draft, "af_heart", object : ITtsCallback.Stub() {
+        aiService?.speakText(draft, voiceId, object : ITtsCallback.Stub() {
             override fun onPlaybackStarted() {
-                mainHandler.post { refreshStatusBanner("Speaking via Kokoro (af_heart)...") }
+                mainHandler.post { refreshStatusBanner("Speaking ($voiceId)...") }
             }
             override fun onPlaybackFinished() {
-                mainHandler.post { refreshStatusBanner("TTS finished (zero-disk stream)") }
+                val mode = if (ttsPreferences.isReplayCacheEnabled()) "replay cache" else "zero-disk stream"
+                mainHandler.post { refreshStatusBanner("TTS finished ($mode)") }
             }
             override fun onError(code: Int, message: String?) {
-                mainHandler.post { refreshStatusBanner("TTS error: $message") }
+                mainHandler.post { refreshStatusBanner(message ?: "TTS unavailable") }
             }
         })
     }

@@ -1,9 +1,11 @@
 package com.localkey.ai
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -11,6 +13,7 @@ import android.os.PowerManager
 import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
 import com.localkey.storage.models.LocalModelStore
+import com.localkey.storage.tts.TtsPreferences
 import java.io.File
 
 /**
@@ -23,7 +26,20 @@ class LocalAiService : Service() {
     private lateinit var modelStore: LocalModelStore
     private lateinit var textAiEngine: TextAiEngine
     private lateinit var sttEngine: SttEngine
+    private lateinit var ttsEngine: TtsEngine
+    private lateinit var ttsPreferences: TtsPreferences
     private lateinit var ttsCacheCleaner: TtsCacheCleaner
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                ttsEngine.stop()
+                ttsCacheCleaner.clearAll()
+                lifecycleManager.unloadSlot(ManagedModelSlot.KOKORO_82M_EN)
+                lifecycleManager.unloadSlot(ManagedModelSlot.PIPER_HI_IN)
+            }
+        }
+    }
 
     private val idleCheckRunnable = object : Runnable {
         override fun run() {
@@ -171,22 +187,33 @@ class LocalAiService : Service() {
             sttEngine.isPackInstalled(packId)
 
         override fun speakText(text: String, voiceId: String, callback: ITtsCallback) {
-            val slot = if (voiceId.startsWith("hi_")) {
-                ManagedModelSlot.PIPER_HI_IN
-            } else {
-                ManagedModelSlot.KOKORO_82M_EN
-            }
-            lifecycleManager.acquireSlot(slot)
-            scheduleNextIdleCheck()
-            callback.onPlaybackStarted()
-            ttsCacheCleaner.enforceLimits()
-            callback.onPlaybackFinished()
+            val resolvedVoice = voiceId.ifBlank { ttsPreferences.getSelectedVoiceId() }
+            ttsEngine.speak(
+                rawText = text,
+                voiceId = resolvedVoice,
+                listener = object : TtsEventsListener {
+                    override fun onPlaybackStarted() {
+                        runCatching { callback.onPlaybackStarted() }
+                    }
+                    override fun onPlaybackFinished() {
+                        mainHandler.post { scheduleNextIdleCheck() }
+                        runCatching { callback.onPlaybackFinished() }
+                    }
+                    override fun onError(code: Int, message: String) {
+                        mainHandler.post { scheduleNextIdleCheck() }
+                        runCatching { callback.onError(code, message) }
+                    }
+                }
+            )
         }
 
         override fun stopSpeaking() {
-            ttsCacheCleaner.enforceLimits()
+            ttsEngine.stop()
             scheduleNextIdleCheck()
         }
+
+        override fun isTtsPackInstalled(packId: String): Boolean =
+            ttsEngine.isPackInstalled(packId)
 
         override fun unloadAllModels() {
             lifecycleManager.unloadAll()
@@ -202,13 +229,17 @@ class LocalAiService : Service() {
             when (slot) {
                 ManagedModelSlot.QWEN3_0_6B, ManagedModelSlot.QWEN3_1_7B -> textAiEngine.unloadNative()
                 ManagedModelSlot.ZIPFORMER_STREAMING, ManagedModelSlot.WHISPER_SMALL -> sttEngine.unloadNative()
-                else -> {}
+                ManagedModelSlot.KOKORO_82M_EN, ManagedModelSlot.PIPER_HI_IN -> ttsEngine.unloadNative()
             }
         }
-        textAiEngine = TextAiEngine(modelStore, lifecycleManager)
-        sttEngine = SttEngine(modelStore, lifecycleManager)
+        ttsPreferences = TtsPreferences(this)
         ttsCacheCleaner = TtsCacheCleaner(File(cacheDir, "tts"))
         ttsCacheCleaner.enforceLimits()
+        textAiEngine = TextAiEngine(modelStore, lifecycleManager)
+        sttEngine = SttEngine(modelStore, lifecycleManager)
+        ttsEngine = TtsEngine(this, modelStore, lifecycleManager, ttsCacheCleaner, ttsPreferences)
+
+        registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -225,9 +256,11 @@ class LocalAiService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOffReceiver) }
         mainHandler.removeCallbacks(idleCheckRunnable)
         textAiEngine.shutdown()
         sttEngine.shutdown()
+        ttsEngine.shutdown()
         lifecycleManager.unloadAll()
         ttsCacheCleaner.clearAll()
         super.onDestroy()

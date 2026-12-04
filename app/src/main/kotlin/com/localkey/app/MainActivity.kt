@@ -46,6 +46,7 @@ import com.localkey.storage.cache.TtsCacheCleaner
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
 import com.localkey.storage.models.LocalModelStore
+import com.localkey.storage.tts.TtsPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,18 +68,46 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LocalKeyHomeScreen() {
     val context = LocalContext.current
-    var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_0_6B) }
-    var selectedVoice by remember { mutableStateOf("af_heart") }
     val ttsCleaner = remember { TtsCacheCleaner(File(context.cacheDir, "tts")) }
+    val ttsPrefs = remember { TtsPreferences(context) }
     val historyRepo = remember { LocalHistoryRepository.getInstance(context) }
     val modelStore = remember { LocalModelStore.forContext(context) }
     val coroutineScope = rememberCoroutineScope()
+    var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_0_6B) }
+    var selectedVoice by remember { mutableStateOf(ttsPrefs.getSelectedVoiceId()) }
+    var replayCacheEnabled by remember { mutableStateOf(ttsPrefs.isReplayCacheEnabled()) }
     var cacheBytes by remember { mutableStateOf(ttsCleaner.currentSizeBytes()) }
     var historyRefreshTick by remember { mutableIntStateOf(0) }
     var modelRefreshTick by remember { mutableIntStateOf(0) }
     var pendingImportProfile by remember { mutableStateOf<LlmProfile?>(null) }
     var pendingSttPack by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+    var pendingTtsPack by remember { mutableStateOf<Pair<String, String>?>(null) }
     var importStatus by remember { mutableStateOf("") }
+
+    val ttsPackPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val (packId, displayName) = pendingTtsPack ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        importStatus = "Importing $displayName..."
+        coroutineScope.launch {
+            val resultMsg = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val manifest = modelStore.importZipPack(
+                            packId = packId,
+                            category = "tts",
+                            displayName = displayName,
+                            inputStream = stream
+                        )
+                        "Imported ${manifest.displayName} (${manifest.files.size} file(s))"
+                    } ?: "Failed to open selected archive"
+                }.getOrElse { "Import error: ${it.message}" }
+            }
+            importStatus = resultMsg
+            modelRefreshTick++
+        }
+    }
 
     val sttPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -282,19 +311,81 @@ private fun LocalKeyHomeScreen() {
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("3. TTS Voice Profile (Option A Router)", style = MaterialTheme.typography.titleMedium)
+                    Text("3. TTS Voice Profile & Packs (Option A Router)", style = MaterialTheme.typography.titleMedium)
                     Text("Selected voice: $selectedVoice")
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("af_heart", "af_bella", "bf_emma", "bm_george").forEach { id ->
-                            OutlinedButton(onClick = { selectedVoice = id }) {
+                            OutlinedButton(onClick = {
+                                selectedVoice = id
+                                ttsPrefs.setSelectedVoiceId(id)
+                            }) {
                                 Text(id)
                             }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("hi_priyamvada", "ja_fallback").forEach { id ->
-                            OutlinedButton(onClick = { selectedVoice = id }) {
+                        listOf("hi_priyamvada", "ja_vits", "ja_fallback").forEach { id ->
+                            OutlinedButton(onClick = {
+                                selectedVoice = id
+                                ttsPrefs.setSelectedVoiceId(id)
+                            }) {
                                 Text(id)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Keep Short-Lived Replay Cache", style = MaterialTheme.typography.bodyMedium)
+                            Text("Off = zero-disk PCM streaming; On = 25 MB / 15m TTL", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(
+                            checked = replayCacheEnabled,
+                            onCheckedChange = { checked ->
+                                replayCacheEnabled = checked
+                                ttsPrefs.setReplayCacheEnabled(checked)
+                                if (!checked) {
+                                    ttsCleaner.clearAll()
+                                    cacheBytes = ttsCleaner.currentSizeBytes()
+                                }
+                            }
+                        )
+                    }
+                    listOf(
+                        "kokoro-en" to "Kokoro-82M English (.zip)",
+                        "piper-hi" to "Piper Hindi Priyamvada (.zip)",
+                        "vits-ja" to "Japanese VITS Optional (.zip)"
+                    ).forEach { (packId, label) ->
+                        val installed = remember(modelRefreshTick) {
+                            modelStore.isPackInstalled(packId, ".onnx")
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium)
+                                Text(if (installed) "Installed" else "Not imported", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = {
+                                    pendingTtsPack = packId to label
+                                    ttsPackPickerLauncher.launch(arrayOf("*/*"))
+                                }) {
+                                    Text("Import")
+                                }
+                                if (installed) {
+                                    OutlinedButton(onClick = {
+                                        modelStore.deletePack(packId)
+                                        modelRefreshTick++
+                                    }) {
+                                        Text("Del")
+                                    }
+                                }
                             }
                         }
                     }

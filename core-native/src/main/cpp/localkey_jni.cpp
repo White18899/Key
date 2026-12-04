@@ -3,11 +3,13 @@
 #include <vector>
 #include "llama_bridge.hpp"
 #include "sherpa_stt_bridge.hpp"
+#include "sherpa_tts_bridge.hpp"
 #include "symspell_engine.hpp"
 
 namespace {
 localkey::LlamaBridge gLlamaBridge;
 localkey::SherpaSttBridge gSttBridge;
+localkey::SherpaTtsBridge gTtsBridge;
 
 std::string jstr(JNIEnv* env, jstring s) {
     if (!s) return "";
@@ -213,4 +215,69 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeUnloadStt(
     jobject /* this */
 ) {
     gSttBridge.unloadAll();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeInitKokoroTts(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring modelPath,
+    jstring voicesPath,
+    jstring tokensPath,
+    jstring dataDir,
+    jstring lexiconPaths
+) {
+    return gTtsBridge.initKokoro(
+        jstr(env, modelPath),
+        jstr(env, voicesPath),
+        jstr(env, tokensPath),
+        jstr(env, dataDir),
+        jstr(env, lexiconPaths)
+    ) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeInitPiperTts(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring modelPath,
+    jstring tokensPath,
+    jstring dataDir,
+    jstring lexiconPath
+) {
+    return gTtsBridge.initPiperVits(
+        jstr(env, modelPath),
+        jstr(env, tokensPath),
+        jstr(env, dataDir),
+        jstr(env, lexiconPath)
+    ) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeSynthesizeTts(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring text,
+    jint speakerId,
+    jfloat speed,
+    jintArray outSampleRate
+) {
+    localkey::SynthesizedAudio audio = gTtsBridge.generate(jstr(env, text), speakerId, speed);
+    if (outSampleRate && env->GetArrayLength(outSampleRate) > 0) {
+        jint rate = audio.sampleRate;
+        env->SetIntArrayRegion(outSampleRate, 0, 1, &rate);
+    }
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(audio.samples.size()));
+    if (result && !audio.samples.empty()) {
+        env->SetFloatArrayRegion(result, 0, static_cast<jsize>(audio.samples.size()), audio.samples.data());
+    }
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeUnloadTts(
+    JNIEnv* /* env */,
+    jobject /* this */
+) {
+    gTtsBridge.unload();
 }

@@ -24,6 +24,7 @@ interface ILocalAiService {
 
     void speakText(String text, String voiceId, ITtsCallback callback);
     void stopSpeaking();
+    boolean isTtsPackInstalled(String packId);
 
     void unloadAllModels();
 }

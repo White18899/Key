@@ -29,6 +29,7 @@ add_library(
     localkey_jni.cpp
     llama_bridge.cpp
     sherpa_stt_bridge.cpp
+    sherpa_tts_bridge.cpp
 )
 
 target_compile_options(localkey_native PRIVATE -O3 -fvisibility=hidden)

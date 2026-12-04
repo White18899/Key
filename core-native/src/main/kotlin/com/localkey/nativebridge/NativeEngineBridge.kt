@@ -116,6 +116,50 @@ object NativeEngineBridge {
         runCatching { nativeUnloadStt() }
     }
 
+    // --- TTS (sherpa-onnx Kokoro + Piper VITS) ---
+
+    data class TtsSynthesisResult(val samples: FloatArray, val sampleRate: Int)
+
+    fun initKokoroTts(
+        modelPath: String,
+        voicesPath: String,
+        tokensPath: String,
+        dataDir: String,
+        lexiconPaths: String
+    ): Boolean {
+        if (!isNativeLoaded) return false
+        return runCatching {
+            nativeInitKokoroTts(modelPath, voicesPath, tokensPath, dataDir, lexiconPaths)
+        }.getOrDefault(false)
+    }
+
+    fun initPiperTts(
+        modelPath: String,
+        tokensPath: String,
+        dataDir: String,
+        lexiconPath: String = ""
+    ): Boolean {
+        if (!isNativeLoaded) return false
+        return runCatching {
+            nativeInitPiperTts(modelPath, tokensPath, dataDir, lexiconPath)
+        }.getOrDefault(false)
+    }
+
+    fun synthesizeTts(text: String, speakerId: Int, speed: Float = 1.0f): TtsSynthesisResult? {
+        if (!isNativeLoaded) return null
+        val rateOut = IntArray(1) { 24000 }
+        val samples = runCatching {
+            nativeSynthesizeTts(text, speakerId, speed, rateOut)
+        }.getOrNull() ?: return null
+        if (samples.isEmpty()) return null
+        return TtsSynthesisResult(samples, rateOut[0])
+    }
+
+    fun unloadTtsModels() {
+        if (!isNativeLoaded) return
+        runCatching { nativeUnloadTts() }
+    }
+
     private external fun nativeRuntimeInfo(): String
     private external fun nativeLoadLlm(modelPath: String, nCtx: Int, nThreads: Int): Boolean
     private external fun nativeUnloadLlm()
@@ -147,4 +191,25 @@ object NativeEngineBridge {
         language: String
     ): String
     private external fun nativeUnloadStt()
+
+    private external fun nativeInitKokoroTts(
+        modelPath: String,
+        voicesPath: String,
+        tokensPath: String,
+        dataDir: String,
+        lexiconPaths: String
+    ): Boolean
+    private external fun nativeInitPiperTts(
+        modelPath: String,
+        tokensPath: String,
+        dataDir: String,
+        lexiconPath: String
+    ): Boolean
+    private external fun nativeSynthesizeTts(
+        text: String,
+        speakerId: Int,
+        speed: Float,
+        outSampleRate: IntArray
+    ): FloatArray
+    private external fun nativeUnloadTts()
 }
