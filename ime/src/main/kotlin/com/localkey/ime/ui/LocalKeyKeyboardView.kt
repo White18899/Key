@@ -11,16 +11,13 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.Space
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -29,18 +26,14 @@ import com.localkey.ime.ai.PendingAiEdit
 import com.localkey.ime.ai.TextDiffUtil
 import com.localkey.ime.layout.EmojiCatalog
 import com.localkey.ime.layout.EnterAction
-import com.localkey.ime.layout.KeyRole
 import com.localkey.ime.layout.KeyRowSpec
-import com.localkey.ime.layout.KeySpec
 import com.localkey.ime.layout.KeyboardInputController
 import com.localkey.ime.layout.KeyboardLayouts
 import com.localkey.ime.layout.KeyboardPage
-import com.localkey.ime.layout.ShiftState
 import com.localkey.ime.spell.SuggestionCandidate
 import com.localkey.storage.history.DecodedHistoryItem
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.ime.KeyboardTheme
-import kotlin.math.abs
 
 interface KeyboardCallbacks {
     fun onCommitChar(text: String)
@@ -88,8 +81,8 @@ class LocalKeyKeyboardView(
 ) : LinearLayout(context) {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val keyTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var activeGrid: MultiTouchKeyboardGrid? = null
 
     private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.MATERIAL_OBSIDIAN)
     private var showNumberRow = true
@@ -128,11 +121,11 @@ class LocalKeyKeyboardView(
     init {
         orientation = VERTICAL
         setBackgroundColor(palette.background)
-        applyBottomInsetPadding(minBottomPx = dp(24))
+        applyBottomInsetPadding(minBottomPx = dp(48))
 
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-            applyBottomInsetPadding(maxOf(navBottom + dp(6), dp(24)))
+            applyBottomInsetPadding(maxOf(navBottom + dp(12), dp(48)))
             insets
         }
 
@@ -186,6 +179,11 @@ class LocalKeyKeyboardView(
         renderKeyboardBody()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        ViewCompat.requestApplyInsets(this)
+    }
+
     fun applyConfig(
         theme: KeyboardTheme,
         numberRowEnabled: Boolean,
@@ -202,6 +200,14 @@ class LocalKeyKeyboardView(
         emojiSearchBar.setBackgroundColor(palette.topBarBg)
         renderTopStrip()
         renderKeyboardBody()
+    }
+
+    fun updateRecentEmojis(recents: List<String>) {
+        recentEmojis = recents
+    }
+
+    fun syncShiftVisuals() {
+        activeGrid?.syncShiftVisuals()
     }
 
     fun updateStatus(llmLabel: String, incognito: Boolean, transientMessage: String? = null) {
@@ -517,16 +523,11 @@ class LocalKeyKeyboardView(
 
     private fun renderKeyboardBody() {
         keyboardBody.removeAllViews()
+        activeGrid = null
         when (controller.currentPage) {
-            KeyboardPage.QWERTY -> keyboardBody.addView(
-                buildRowsView(KeyboardLayouts.qwertyRows(showNumberRow), isQwerty = true)
-            )
-            KeyboardPage.SYMBOLS_1 -> keyboardBody.addView(
-                buildRowsView(KeyboardLayouts.symbols1Rows, isQwerty = false)
-            )
-            KeyboardPage.SYMBOLS_2 -> keyboardBody.addView(
-                buildRowsView(KeyboardLayouts.symbols2Rows, isQwerty = false)
-            )
+            KeyboardPage.QWERTY -> mountGrid(KeyboardLayouts.qwertyRows(showNumberRow), isQwerty = true)
+            KeyboardPage.SYMBOLS_1 -> mountGrid(KeyboardLayouts.symbols1Rows, isQwerty = false)
+            KeyboardPage.SYMBOLS_2 -> mountGrid(KeyboardLayouts.symbols2Rows, isQwerty = false)
             KeyboardPage.EMOJI -> {
                 exitEmojiSearch()
                 keyboardBody.addView(
@@ -551,295 +552,23 @@ class LocalKeyKeyboardView(
         }
     }
 
-    private fun buildRowsView(rows: List<KeyRowSpec>, isQwerty: Boolean): LinearLayout {
-        val column = LinearLayout(context).apply { orientation = VERTICAL }
-        val keyHeightDp = if (rows.size >= 5) 43 else 49
-
-        rows.forEachIndexed { rowIndex, rowSpec ->
-            val rowLayout = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            if (rowSpec.horizontalInsetWeight > 0f) {
-                rowLayout.addView(Space(context), LayoutParams(0, 1, rowSpec.horizontalInsetWeight))
-            }
-
-            val isNumberRow = rows.size >= 5 && rowIndex == 0
-            val heightDp = if (isNumberRow) 38 else keyHeightDp
-
-            rowSpec.keys.forEach { key ->
-                val keyView = buildKeyView(key, isQwerty, isNumberRow)
-                rowLayout.addView(
-                    keyView,
-                    LayoutParams(0, dp(heightDp), key.weight).apply {
-                        setMargins(dp(3), 0, dp(3), 0)
-                    }
-                )
-            }
-
-            if (rowSpec.horizontalInsetWeight > 0f) {
-                rowLayout.addView(Space(context), LayoutParams(0, 1, rowSpec.horizontalInsetWeight))
-            }
-            column.addView(rowLayout)
-        }
-        return column
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun buildKeyView(key: KeySpec, isQwerty: Boolean, isNumberRow: Boolean): View {
-        val container = FrameLayout(context)
-        val isModifier = key.role != KeyRole.CHAR && key.role != KeyRole.SPACE &&
-            key.role != KeyRole.COMMA && key.role != KeyRole.PERIOD
-        val isEnter = key.role == KeyRole.ENTER
-        val isShiftActive = key.role == KeyRole.SHIFT && controller.shiftState != ShiftState.OFF
-
-        container.background = palette.keyDrawable(
-            isModifier = isModifier,
-            isAccent = isEnter || (key.role == KeyRole.SHIFT && controller.shiftState == ShiftState.CAPS_LOCK),
-            radiusPx = dp(8).toFloat(),
-            lipPx = dp(2),
-            pillCorners = isEnter
+    private fun mountGrid(rows: List<KeyRowSpec>, isQwerty: Boolean) {
+        val grid = MultiTouchKeyboardGrid(
+            context = context,
+            rows = rows,
+            isQwerty = isQwerty,
+            controller = controller,
+            palette = palette,
+            enterAction = enterAction,
+            keyTypeface = keyTypeface,
+            callbacks = callbacks,
+            onShowKeyPreview = { anchor, glyph -> showKeyPreview(anchor, glyph) },
+            onDismissKeyPreview = { dismissKeyPreview() },
+            onShowAlternates = { anchor, alts -> showAlternatesPopup(anchor, alts) },
+            onDismissAlternates = { dismissAlternatesPopup() }
         )
-
-        if (isShiftActive && controller.shiftState == ShiftState.SINGLE) {
-            container.background = palette.keyDrawable(
-                isModifier = true,
-                isAccent = false,
-                radiusPx = dp(8).toFloat(),
-                lipPx = dp(2)
-            )
-        }
-
-        val iconRes = when (key.role) {
-            KeyRole.SHIFT -> if (controller.shiftState == ShiftState.CAPS_LOCK) R.drawable.ic_shift_locked else R.drawable.ic_shift
-            KeyRole.DELETE -> R.drawable.ic_backspace
-            KeyRole.MODE_EMOJI -> R.drawable.ic_emoji
-            KeyRole.ENTER -> when (enterAction) {
-                EnterAction.SEND -> R.drawable.ic_enter_send
-                EnterAction.SEARCH -> R.drawable.ic_search
-                EnterAction.DONE -> R.drawable.ic_enter_done
-                EnterAction.NEXT -> R.drawable.ic_enter_next
-                EnterAction.RETURN -> R.drawable.ic_enter_return
-            }
-            else -> null
-        }
-
-        val displayLabel = when {
-            isQwerty && key.role == KeyRole.CHAR ->
-                if (controller.shiftState.isUpper()) key.label.uppercase() else key.label
-            else -> key.label
-        }
-
-        if (iconRes != null) {
-            val icon = ImageView(context).apply {
-                setImageResource(iconRes)
-                setColorFilter(palette.textColor)
-                scaleType = ImageView.ScaleType.CENTER_INSIDE
-            }
-            container.addView(icon, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-        } else {
-            val labelView = TextView(context).apply {
-                text = displayLabel
-                setTextColor(if (key.role == KeyRole.SPACE) palette.mutedTextColor else palette.textColor)
-                typeface = keyTypeface
-                gravity = Gravity.CENTER
-                val sp = when {
-                    key.role == KeyRole.SPACE -> 12f
-                    isNumberRow -> 16f
-                    isModifier -> 13f
-                    controller.shiftState.isUpper() -> 18f
-                    else -> 20f
-                }
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-            }
-            container.addView(
-                labelView,
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-            )
-        }
-
-        if (key.hint != null) {
-            val hintView = TextView(context).apply {
-                text = key.hint
-                setTextColor(palette.mutedTextColor)
-                alpha = 0.72f
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-                setPadding(0, dp(2), dp(4), 0)
-            }
-            container.addView(
-                hintView,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.END
-                )
-            )
-        }
-
-        when (key.role) {
-            KeyRole.SPACE -> attachSpacebarTouch(container)
-            KeyRole.DELETE -> attachDeleteTouch(container)
-            else -> attachStandardKeyTouch(container, key, displayLabel)
-        }
-        return container
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachStandardKeyTouch(view: View, key: KeySpec, displayLabel: String) {
-        var longPressTriggered = false
-        val longPressRunnable = Runnable {
-            dismissKeyPreview()
-            if (key.alternates.isNotEmpty()) {
-                longPressTriggered = true
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                showAlternatesPopup(view, key.alternates)
-            }
-        }
-
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    longPressTriggered = false
-                    v.isPressed = true
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    if (key.role == KeyRole.CHAR) {
-                        showKeyPreview(v, displayLabel)
-                    }
-                    if (key.alternates.isNotEmpty()) {
-                        handler.postDelayed(longPressRunnable, 320L)
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    handler.removeCallbacks(longPressRunnable)
-                    v.isPressed = false
-                    dismissKeyPreview()
-                    if (!longPressTriggered) {
-                        dismissAlternatesPopup()
-                        dispatchKeyAction(key, displayLabel)
-                    }
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    handler.removeCallbacks(longPressRunnable)
-                    v.isPressed = false
-                    dismissKeyPreview()
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachSpacebarTouch(view: View) {
-        var lastX = 0f
-        var dragging = false
-        val stepPx = dp(12).toFloat()
-
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    lastX = event.x
-                    dragging = false
-                    controller.resetCursorSwipe()
-                    v.isPressed = true
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.x - lastX
-                    if (!dragging && abs(dx) > touchSlop) {
-                        dragging = true
-                    }
-                    if (dragging) {
-                        val steps = controller.accumulateCursorSteps(dx, stepPx)
-                        if (steps != 0) callbacks.onMoveCursor(steps)
-                        lastX = event.x
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    v.isPressed = false
-                    if (!dragging) callbacks.onSpaceTap()
-                    controller.resetCursorSwipe()
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
-                    controller.resetCursorSwipe()
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachDeleteTouch(view: View) {
-        var startX = 0f
-        var swipedWord = false
-        var repeating = false
-
-        val repeatRunnable = object : Runnable {
-            override fun run() {
-                if (!swipedWord) {
-                    repeating = true
-                    callbacks.onBackspace()
-                    handler.postDelayed(this, 55L)
-                }
-            }
-        }
-
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = event.x
-                    swipedWord = false
-                    repeating = false
-                    v.isPressed = true
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    handler.postDelayed(repeatRunnable, 360L)
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!swipedWord && (startX - event.x) > dp(34)) {
-                        swipedWord = true
-                        handler.removeCallbacks(repeatRunnable)
-                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        callbacks.onBackspaceWord()
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    handler.removeCallbacks(repeatRunnable)
-                    v.isPressed = false
-                    if (!swipedWord && !repeating) callbacks.onBackspace()
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    handler.removeCallbacks(repeatRunnable)
-                    v.isPressed = false
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    private fun dispatchKeyAction(key: KeySpec, displayLabel: String) {
-        when (key.role) {
-            KeyRole.CHAR, KeyRole.COMMA, KeyRole.PERIOD -> callbacks.onCommitChar(displayLabel)
-            KeyRole.SHIFT -> callbacks.onShiftTap()
-            KeyRole.MODE_SYMBOLS -> callbacks.onSwitchPage(KeyboardPage.SYMBOLS_1)
-            KeyRole.MODE_SYMBOLS_ALT -> callbacks.onSwitchPage(KeyboardPage.SYMBOLS_2)
-            KeyRole.MODE_ABC -> callbacks.onSwitchPage(KeyboardPage.QWERTY)
-            KeyRole.MODE_EMOJI -> callbacks.onSwitchPage(KeyboardPage.EMOJI)
-            KeyRole.ENTER -> callbacks.onEnter()
-            KeyRole.SPACE -> callbacks.onSpaceTap()
-            KeyRole.DELETE -> callbacks.onBackspace()
-        }
+        activeGrid = grid
+        keyboardBody.addView(grid)
     }
 
     private fun showKeyPreview(anchor: View, glyph: String) {

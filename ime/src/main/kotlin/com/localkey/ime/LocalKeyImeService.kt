@@ -165,7 +165,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         ic.commitText(text, 1)
         controller.onCharacterCommitted()
         if (controller.currentPage == KeyboardPage.QWERTY) {
-            keyboardView?.refreshLayout()
+            keyboardView?.syncShiftVisuals()
         }
         keyboardView?.showSuggestionStrip()
         refreshSuggestionsAsync()
@@ -176,7 +176,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         ic.commitText(emoji, 1)
         if (!isSensitiveContext()) {
             imePreferences.recordRecentEmoji(emoji)
-            applyVisualPreferences(currentInputEditorInfo)
+            keyboardView?.updateRecentEmojis(imePreferences.getRecentEmojis())
         }
     }
 
@@ -269,13 +269,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             ic.commitText("\n", 1)
         }
         controller.onContextStart("\n")
-        keyboardView?.refreshLayout()
+        keyboardView?.syncShiftVisuals()
         refreshSuggestionsAsync()
     }
 
     override fun onShiftTap() {
         controller.onShiftTap()
-        keyboardView?.refreshLayout()
+        keyboardView?.syncShiftVisuals()
     }
 
     override fun onSwitchPage(page: KeyboardPage) {
@@ -295,7 +295,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         ic.commitText(committed, 1)
         spellEngine.recordCommittedWord(wordCtx.previousWord, candidate.text, !isSensitiveContext())
         controller.onCharacterCommitted()
-        keyboardView?.refreshLayout()
+        keyboardView?.syncShiftVisuals()
         refreshSuggestionsAsync()
     }
 

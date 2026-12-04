@@ -1,0 +1,515 @@
+package com.localkey.ime.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.Space
+import android.widget.TextView
+import com.localkey.ime.R
+import com.localkey.ime.layout.EnterAction
+import com.localkey.ime.layout.KeyRole
+import com.localkey.ime.layout.KeyRowSpec
+import com.localkey.ime.layout.KeySpec
+import com.localkey.ime.layout.KeyboardInputController
+import com.localkey.ime.layout.ShiftState
+import kotlin.math.abs
+
+/**
+ * Multi-touch keyboard grid supporting simultaneous two-thumb roll-over typing,
+ * chorded Shift + key presses, spacebar horizontal cursor swipe, backspace hold/word-swipe,
+ * and in-place Shift label updates without destroying child Views mid-touch.
+ */
+@SuppressLint("ViewConstructor")
+class MultiTouchKeyboardGrid(
+    context: Context,
+    private val rows: List<KeyRowSpec>,
+    private val isQwerty: Boolean,
+    private val controller: KeyboardInputController,
+    private val palette: KeyboardThemePalette,
+    private val enterAction: EnterAction,
+    private val keyTypeface: Typeface,
+    private val callbacks: KeyboardCallbacks,
+    private val onShowKeyPreview: (anchor: View, glyph: String) -> Unit,
+    private val onDismissKeyPreview: () -> Unit,
+    private val onShowAlternates: (anchor: View, alternates: List<String>) -> Unit,
+    private val onDismissAlternates: () -> Unit
+) : LinearLayout(context) {
+
+    private data class KeyHolder(
+        val spec: KeySpec,
+        val rowView: LinearLayout,
+        val container: FrameLayout,
+        val labelView: TextView?,
+        val iconView: ImageView?,
+        val isNumberRow: Boolean
+    )
+
+    private data class PointerSession(
+        val pointerId: Int,
+        val startX: Float,
+        var lastX: Float,
+        var currentKey: KeyHolder,
+        var longPressTriggered: Boolean = false,
+        var swipedOrDragged: Boolean = false,
+        var repeatStarted: Boolean = false,
+        var chordedShiftUsed: Boolean = false,
+        var alreadyCommitted: Boolean = false,
+        var pendingRunnable: Runnable? = null
+    )
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val keyHolders = mutableListOf<KeyHolder>()
+    private val rowViews = mutableListOf<LinearLayout>()
+    private val activePointers = LinkedHashMap<Int, PointerSession>()
+    private val tempRect = Rect()
+
+    init {
+        orientation = VERTICAL
+        isMotionEventSplittingEnabled = true
+        buildRows()
+    }
+
+    override fun onDetachedFromWindow() {
+        clearAllPointers()
+        super.onDetachedFromWindow()
+    }
+
+    fun syncShiftVisuals() {
+        if (!isQwerty) return
+        val upper = controller.shiftState.isUpper() || isChordedShiftHeld()
+        keyHolders.forEach { holder ->
+            when (holder.spec.role) {
+                KeyRole.CHAR -> {
+                    holder.labelView?.text = if (upper) holder.spec.label.uppercase() else holder.spec.label
+                }
+                KeyRole.SHIFT -> {
+                    holder.iconView?.setImageResource(
+                        if (controller.shiftState == ShiftState.CAPS_LOCK) {
+                            R.drawable.ic_shift_locked
+                        } else {
+                            R.drawable.ic_shift
+                        }
+                    )
+                    holder.container.background = palette.keyDrawable(
+                        isModifier = true,
+                        isAccent = controller.shiftState == ShiftState.CAPS_LOCK,
+                        radiusPx = dp(8).toFloat(),
+                        lipPx = dp(2)
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val index = event.actionIndex
+                val pointerId = event.getPointerId(index)
+                val x = event.getX(index)
+                val y = event.getY(index)
+                val hit = findKeyAt(x, y) ?: return true
+                handlePointerDown(pointerId, x, hit)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until event.pointerCount) {
+                    val pointerId = event.getPointerId(i)
+                    val session = activePointers[pointerId] ?: continue
+                    handlePointerMove(session, event.getX(i), event.getY(i))
+                }
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_POINTER_UP -> {
+                val index = event.actionIndex
+                val pointerId = event.getPointerId(index)
+                handlePointerUp(pointerId)
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                clearAllPointers()
+            }
+        }
+        return true
+    }
+
+    private fun handlePointerDown(pointerId: Int, x: Float, hit: KeyHolder) {
+        onDismissAlternates()
+        flushPendingCharPointersOnRollover(incomingKey = hit.spec)
+        hit.container.isPressed = true
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+
+        val session = PointerSession(
+            pointerId = pointerId,
+            startX = x,
+            lastX = x,
+            currentKey = hit
+        )
+        activePointers[pointerId] = session
+
+        when (hit.spec.role) {
+            KeyRole.CHAR -> {
+                onShowKeyPreview(hit.container, resolvedCharLabel(hit.spec))
+                if (hit.spec.alternates.isNotEmpty()) {
+                    val runnable = Runnable {
+                        session.longPressTriggered = true
+                        onDismissKeyPreview()
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onShowAlternates(hit.container, hit.spec.alternates)
+                    }
+                    session.pendingRunnable = runnable
+                    handler.postDelayed(runnable, 320L)
+                }
+            }
+            KeyRole.PERIOD -> {
+                if (hit.spec.alternates.isNotEmpty()) {
+                    val runnable = Runnable {
+                        session.longPressTriggered = true
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onShowAlternates(hit.container, hit.spec.alternates)
+                    }
+                    session.pendingRunnable = runnable
+                    handler.postDelayed(runnable, 320L)
+                }
+            }
+            KeyRole.SPACE -> {
+                controller.resetCursorSwipe()
+            }
+            KeyRole.DELETE -> {
+                val repeatRunnable = object : Runnable {
+                    override fun run() {
+                        if (!session.swipedOrDragged && activePointers.containsKey(pointerId)) {
+                            session.repeatStarted = true
+                            callbacks.onBackspace()
+                            handler.postDelayed(this, 55L)
+                        }
+                    }
+                }
+                session.pendingRunnable = repeatRunnable
+                handler.postDelayed(repeatRunnable, 360L)
+            }
+            KeyRole.SHIFT -> {
+                syncShiftVisuals()
+            }
+            else -> {}
+        }
+    }
+
+    private fun handlePointerMove(session: PointerSession, x: Float, y: Float) {
+        when (session.currentKey.spec.role) {
+            KeyRole.SPACE -> {
+                val dx = x - session.lastX
+                if (!session.swipedOrDragged && abs(x - session.startX) > touchSlop) {
+                    session.swipedOrDragged = true
+                }
+                if (session.swipedOrDragged) {
+                    val steps = controller.accumulateCursorSteps(dx, dp(12).toFloat())
+                    if (steps != 0) callbacks.onMoveCursor(steps)
+                }
+                session.lastX = x
+            }
+            KeyRole.DELETE -> {
+                if (!session.swipedOrDragged && (session.startX - x) > dp(34)) {
+                    session.swipedOrDragged = true
+                    session.pendingRunnable?.let { handler.removeCallbacks(it) }
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    callbacks.onBackspaceWord()
+                }
+            }
+            KeyRole.CHAR -> {
+                if (session.longPressTriggered) return
+                val movedHit = findKeyAt(x, y)
+                if (movedHit != null && movedHit !== session.currentKey && movedHit.spec.role == KeyRole.CHAR) {
+                    session.pendingRunnable?.let { handler.removeCallbacks(it) }
+                    session.currentKey.container.isPressed = false
+                    session.currentKey = movedHit
+                    movedHit.container.isPressed = true
+                    onShowKeyPreview(movedHit.container, resolvedCharLabel(movedHit.spec))
+                }
+            }
+            else -> {}
+        }
+    }
+
+    private fun handlePointerUp(pointerId: Int) {
+        val session = activePointers.remove(pointerId) ?: return
+        session.pendingRunnable?.let { handler.removeCallbacks(it) }
+        session.currentKey.container.isPressed = false
+        onDismissKeyPreview()
+
+        val key = session.currentKey.spec
+        when (key.role) {
+            KeyRole.SPACE -> {
+                if (!session.swipedOrDragged) callbacks.onSpaceTap()
+                controller.resetCursorSwipe()
+            }
+            KeyRole.DELETE -> {
+                if (!session.swipedOrDragged && !session.repeatStarted) {
+                    callbacks.onBackspace()
+                }
+            }
+            KeyRole.SHIFT -> {
+                if (!session.chordedShiftUsed) {
+                    callbacks.onShiftTap()
+                } else {
+                    syncShiftVisuals()
+                }
+            }
+            else -> {
+                if (!session.longPressTriggered && !session.alreadyCommitted) {
+                    markAnyHeldShiftAsUsed()
+                    dispatchKeyAction(key)
+                }
+            }
+        }
+    }
+
+    /**
+     * When fast two-thumb typing overlaps (Finger 2 presses a key while Finger 1 is still
+     * holding a letter/punctuation key), commit Finger 1 in exact press order so "th"
+     * never reverses to "ht" and holding one key never blocks the second thumb.
+     */
+    private fun flushPendingCharPointersOnRollover(incomingKey: KeySpec) {
+        if (incomingKey.role == KeyRole.SHIFT) return
+        activePointers.values.forEach { prev ->
+            val role = prev.currentKey.spec.role
+            val isTextKey = role == KeyRole.CHAR || role == KeyRole.COMMA || role == KeyRole.PERIOD
+            if (isTextKey && !prev.alreadyCommitted && !prev.longPressTriggered) {
+                prev.pendingRunnable?.let { handler.removeCallbacks(it) }
+                prev.pendingRunnable = null
+                prev.alreadyCommitted = true
+                prev.currentKey.container.isPressed = false
+                markAnyHeldShiftAsUsed()
+                dispatchKeyAction(prev.currentKey.spec)
+            }
+        }
+    }
+
+    private fun dispatchKeyAction(key: KeySpec) {
+        when (key.role) {
+            KeyRole.CHAR -> callbacks.onCommitChar(resolvedCharLabel(key))
+            KeyRole.COMMA, KeyRole.PERIOD -> callbacks.onCommitChar(key.label)
+            KeyRole.SHIFT -> callbacks.onShiftTap()
+            KeyRole.MODE_SYMBOLS -> callbacks.onSwitchPage(com.localkey.ime.layout.KeyboardPage.SYMBOLS_1)
+            KeyRole.MODE_SYMBOLS_ALT -> callbacks.onSwitchPage(com.localkey.ime.layout.KeyboardPage.SYMBOLS_2)
+            KeyRole.MODE_ABC -> callbacks.onSwitchPage(com.localkey.ime.layout.KeyboardPage.QWERTY)
+            KeyRole.MODE_EMOJI -> callbacks.onSwitchPage(com.localkey.ime.layout.KeyboardPage.EMOJI)
+            KeyRole.ENTER -> callbacks.onEnter()
+            KeyRole.SPACE -> callbacks.onSpaceTap()
+            KeyRole.DELETE -> callbacks.onBackspace()
+        }
+    }
+
+    private fun resolvedCharLabel(key: KeySpec): String {
+        if (!isQwerty || key.role != KeyRole.CHAR) return key.label
+        val upper = controller.shiftState.isUpper() || isChordedShiftHeld()
+        return if (upper) key.label.uppercase() else key.label
+    }
+
+    private fun isChordedShiftHeld(): Boolean =
+        activePointers.values.any { it.currentKey.spec.role == KeyRole.SHIFT }
+
+    private fun markAnyHeldShiftAsUsed() {
+        activePointers.values.forEach { session ->
+            if (session.currentKey.spec.role == KeyRole.SHIFT) {
+                session.chordedShiftUsed = true
+            }
+        }
+    }
+
+    private fun clearAllPointers() {
+        activePointers.values.forEach { session ->
+            session.pendingRunnable?.let { handler.removeCallbacks(it) }
+            session.currentKey.container.isPressed = false
+        }
+        activePointers.clear()
+        onDismissKeyPreview()
+        onDismissAlternates()
+    }
+
+    private fun findKeyAt(x: Float, y: Float): KeyHolder? {
+        val ix = x.toInt()
+        val iy = y.toInt()
+        for (holder in keyHolders) {
+            val left = holder.rowView.left + holder.container.left
+            val top = holder.rowView.top + holder.container.top
+            val right = holder.rowView.left + holder.container.right
+            val bottom = holder.rowView.top + holder.container.bottom
+            tempRect.set(left, top, right, bottom)
+            if (tempRect.contains(ix, iy)) return holder
+        }
+
+        // Forgiving nearest-key fallback for 3dp gaps between keys
+        var best: KeyHolder? = null
+        var bestDistSq = Float.MAX_VALUE
+        for (holder in keyHolders) {
+            val rowTop = holder.rowView.top
+            val rowBottom = holder.rowView.bottom
+            if (iy < rowTop - dp(6) || iy > rowBottom + dp(6)) continue
+            val cx = holder.rowView.left + (holder.container.left + holder.container.right) * 0.5f
+            val cy = (rowTop + rowBottom) * 0.5f
+            val dx = x - cx
+            val dy = y - cy
+            val distSq = dx * dx + dy * dy
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq
+                best = holder
+            }
+        }
+        return best
+    }
+
+    private fun buildRows() {
+        val keyHeightDp = if (rows.size >= 5) 43 else 49
+        rows.forEachIndexed { rowIndex, rowSpec ->
+            val rowLayout = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            if (rowSpec.horizontalInsetWeight > 0f) {
+                rowLayout.addView(Space(context), LayoutParams(0, 1, rowSpec.horizontalInsetWeight))
+            }
+
+            val isNumberRow = rows.size >= 5 && rowIndex == 0
+            val heightDp = if (isNumberRow) 37 else keyHeightDp
+
+            rowSpec.keys.forEach { key ->
+                val holder = buildKeyHolder(rowLayout, key, isNumberRow)
+                keyHolders.add(holder)
+                rowLayout.addView(
+                    holder.container,
+                    LayoutParams(0, dp(heightDp), key.weight).apply {
+                        setMargins(dp(3), 0, dp(3), 0)
+                    }
+                )
+            }
+
+            if (rowSpec.horizontalInsetWeight > 0f) {
+                rowLayout.addView(Space(context), LayoutParams(0, 1, rowSpec.horizontalInsetWeight))
+            }
+            rowViews.add(rowLayout)
+            addView(rowLayout)
+        }
+    }
+
+    private fun buildKeyHolder(
+        rowLayout: LinearLayout,
+        key: KeySpec,
+        isNumberRow: Boolean
+    ): KeyHolder {
+        val container = FrameLayout(context)
+        val isModifier = key.role != KeyRole.CHAR && key.role != KeyRole.SPACE &&
+            key.role != KeyRole.COMMA && key.role != KeyRole.PERIOD
+        val isEnter = key.role == KeyRole.ENTER
+
+        container.background = palette.keyDrawable(
+            isModifier = isModifier,
+            isAccent = isEnter || (key.role == KeyRole.SHIFT && controller.shiftState == ShiftState.CAPS_LOCK),
+            radiusPx = dp(8).toFloat(),
+            lipPx = dp(2),
+            pillCorners = isEnter
+        )
+
+        val iconRes = when (key.role) {
+            KeyRole.SHIFT -> if (controller.shiftState == ShiftState.CAPS_LOCK) R.drawable.ic_shift_locked else R.drawable.ic_shift
+            KeyRole.DELETE -> R.drawable.ic_backspace
+            KeyRole.MODE_EMOJI -> R.drawable.ic_emoji
+            KeyRole.ENTER -> when (enterAction) {
+                EnterAction.SEND -> R.drawable.ic_enter_send
+                EnterAction.SEARCH -> R.drawable.ic_search
+                EnterAction.DONE -> R.drawable.ic_enter_done
+                EnterAction.NEXT -> R.drawable.ic_enter_next
+                EnterAction.RETURN -> R.drawable.ic_enter_return
+            }
+            else -> null
+        }
+
+        var labelView: TextView? = null
+        var iconView: ImageView? = null
+
+        if (iconRes != null) {
+            val icon = ImageView(context).apply {
+                setImageResource(iconRes)
+                setColorFilter(palette.textColor)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+            }
+            iconView = icon
+            container.addView(icon, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+        } else {
+            val tv = TextView(context).apply {
+                text = if (isQwerty && key.role == KeyRole.CHAR && controller.shiftState.isUpper()) {
+                    key.label.uppercase()
+                } else {
+                    key.label
+                }
+                setTextColor(if (key.role == KeyRole.SPACE) palette.mutedTextColor else palette.textColor)
+                typeface = keyTypeface
+                gravity = Gravity.CENTER
+                val sp = when {
+                    key.role == KeyRole.SPACE -> 12f
+                    isNumberRow -> 16f
+                    isModifier -> 13f
+                    controller.shiftState.isUpper() -> 18f
+                    else -> 20f
+                }
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+            }
+            labelView = tv
+            container.addView(
+                tv,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+        }
+
+        if (key.hint != null) {
+            val hintView = TextView(context).apply {
+                text = key.hint
+                setTextColor(palette.mutedTextColor)
+                alpha = 0.72f
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                setPadding(0, dp(2), dp(4), 0)
+            }
+            container.addView(
+                hintView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.END
+                )
+            )
+        }
+
+        return KeyHolder(
+            spec = key,
+            rowView = rowLayout,
+            container = container,
+            labelView = labelView,
+            iconView = iconView,
+            isNumberRow = isNumberRow
+        )
+    }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+}
