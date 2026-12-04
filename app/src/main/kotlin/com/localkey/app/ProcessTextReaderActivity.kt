@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import com.localkey.ai.ILocalAiService
 import com.localkey.ai.ITextAiCallback
 import com.localkey.ai.ITtsCallback
 import com.localkey.ai.Qwen3PromptBuilder
+import com.localkey.ai.TtsVoiceCatalog
 import com.localkey.storage.tts.TtsPreferences
 
 /**
@@ -76,6 +78,7 @@ class ProcessTextReaderActivity : ComponentActivity() {
     private var isSimplifying by mutableStateOf(false)
     private var speechSpeed by mutableFloatStateOf(1.0f)
     private var voiceId by mutableStateOf(TtsPreferences.DEFAULT_VOICE_ID)
+    private var showVoicePicker by mutableStateOf(false)
 
     private var ttsPhase by mutableStateOf("connecting")
     private var currentSegment by mutableIntStateOf(0)
@@ -165,11 +168,16 @@ class ProcessTextReaderActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = voiceId,
+                                        text = "${TtsVoiceCatalog.shortLabel(voiceId)} ▾",
                                         fontSize = 11.sp,
-                                        color = Color(0xFF9BA3B4),
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (showVoicePicker) Color.White else Color(0xFFF2F4F8),
                                         modifier = Modifier
-                                            .background(Color(0xFF232834), RoundedCornerShape(6.dp))
+                                            .background(
+                                                if (showVoicePicker) Color(0xFF3B6FF5) else Color(0xFF232834),
+                                                RoundedCornerShape(6.dp)
+                                            )
+                                            .clickable { showVoicePicker = !showVoicePicker }
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                     Text(
@@ -182,6 +190,33 @@ class ProcessTextReaderActivity : ComponentActivity() {
                                             .clickable { cycleSpeedAndReplay() }
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
+                                }
+                            }
+
+                            if (showVoicePicker) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TtsVoiceCatalog.voices.forEach { profile ->
+                                        val isSelected = profile.id.equals(voiceId, ignoreCase = true)
+                                        Text(
+                                            text = profile.shortLabel,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isSelected) Color.White else Color(0xFFCBD5E1),
+                                            modifier = Modifier
+                                                .background(
+                                                    if (isSelected) Color(0xFF3B6FF5) else Color(0xFF232834),
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                                .clickable { selectVoiceAndReplay(profile.id) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
                             }
 
@@ -301,6 +336,9 @@ class ProcessTextReaderActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        voiceId = ttsPrefs.getSelectedVoiceId()
+        speechSpeed = ttsPrefs.getSpeechSpeed()
+        showVoicePicker = false
         val extracted = extractTextFromIntent(intent)
         if (extracted.isNotBlank()) {
             stopCurrentSpeech()
@@ -470,6 +508,15 @@ class ProcessTextReaderActivity : ComponentActivity() {
         val next = TtsPreferences.nextSpeed(speechSpeed)
         speechSpeed = next
         ttsPrefs.setSpeechSpeed(next)
+        if (!isSimplifying) {
+            speakCurrentTabText()
+        }
+    }
+
+    private fun selectVoiceAndReplay(newVoiceId: String) {
+        voiceId = newVoiceId
+        ttsPrefs.setSelectedVoiceId(newVoiceId)
+        showVoicePicker = false
         if (!isSimplifying) {
             speakCurrentTabText()
         }

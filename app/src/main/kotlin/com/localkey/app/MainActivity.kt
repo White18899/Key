@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.localkey.ai.BenchmarkRunner
 import com.localkey.ai.LlmProfile
+import com.localkey.ai.TtsVoiceCatalog
 import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
 import com.localkey.storage.history.HistoryEntryType
@@ -366,24 +368,28 @@ private fun LocalKeyHomeScreen() {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("3. TTS Voice Profile & Packs (Option A Router)", style = MaterialTheme.typography.titleMedium)
-                    Text("Selected voice: $selectedVoice")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("af_heart", "af_bella", "bf_emma", "bm_george").forEach { id ->
-                            OutlinedButton(onClick = {
-                                selectedVoice = id
-                                ttsPrefs.setSelectedVoiceId(id)
-                            }) {
-                                Text(id)
+                    val activeProfile = TtsVoiceCatalog.resolve(selectedVoice)
+                    Text("Selected voice: ${activeProfile.displayName} (${activeProfile.id})")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        TtsVoiceCatalog.voices.forEach { profile ->
+                            val isSelected = profile.id.equals(selectedVoice, ignoreCase = true)
+                            val onSelect = {
+                                selectedVoice = profile.id
+                                ttsPrefs.setSelectedVoiceId(profile.id)
                             }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("hi_priyamvada", "ja_vits", "ja_fallback").forEach { id ->
-                            OutlinedButton(onClick = {
-                                selectedVoice = id
-                                ttsPrefs.setSelectedVoiceId(id)
-                            }) {
-                                Text(id)
+                            if (isSelected) {
+                                Button(onClick = onSelect) {
+                                    Text(profile.shortLabel)
+                                }
+                            } else {
+                                OutlinedButton(onClick = onSelect) {
+                                    Text(profile.shortLabel)
+                                }
                             }
                         }
                     }

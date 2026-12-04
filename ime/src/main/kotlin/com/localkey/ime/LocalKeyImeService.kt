@@ -799,9 +799,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onActionSpeak() {
         val voiceId = ttsPreferences.getSelectedVoiceId()
+        val speedLabel = TtsPreferences.formatSpeed(ttsPreferences.getSpeechSpeed())
         val draft = currentInputConnection?.getTextBeforeCursor(2000, 0)?.toString().orEmpty()
         if (draft.isBlank()) {
-            refreshStatusBanner("Type text to read aloud ($voiceId)")
+            keyboardView?.openTtsVoicePicker(voiceId, speedLabel, "Type text to read aloud, or pick voice")
             return
         }
         onSpeakText(draft)
@@ -845,13 +846,27 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         })
     }
 
-    override fun onCycleTtsSpeed() {
-        val next = TtsPreferences.nextSpeed(ttsPreferences.getSpeechSpeed())
-        ttsPreferences.setSpeechSpeed(next)
-        if (lastSpokenText.isNotBlank()) {
+    override fun onSelectTtsVoice(voiceId: String, replayCurrent: Boolean) {
+        ttsPreferences.setSelectedVoiceId(voiceId)
+        val speedLabel = TtsPreferences.formatSpeed(ttsPreferences.getSpeechSpeed())
+        keyboardView?.updateTtsPrefs(voiceId, speedLabel)
+        if (replayCurrent && lastSpokenText.isNotBlank()) {
             onSpeakText(lastSpokenText)
         } else {
-            refreshStatusBanner("TTS speed: ${TtsPreferences.formatSpeed(next)}")
+            refreshStatusBanner("TTS voice: ${com.localkey.ai.TtsVoiceCatalog.shortLabel(voiceId)}")
+        }
+    }
+
+    override fun onCycleTtsSpeed(replayCurrent: Boolean) {
+        val next = TtsPreferences.nextSpeed(ttsPreferences.getSpeechSpeed())
+        ttsPreferences.setSpeechSpeed(next)
+        val voiceId = ttsPreferences.getSelectedVoiceId()
+        val speedLabel = TtsPreferences.formatSpeed(next)
+        keyboardView?.updateTtsPrefs(voiceId, speedLabel)
+        if (replayCurrent && lastSpokenText.isNotBlank()) {
+            onSpeakText(lastSpokenText)
+        } else {
+            refreshStatusBanner("TTS speed: $speedLabel")
         }
     }
 
@@ -1001,6 +1016,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         } else {
             null
         }
+        keyboardView?.updateTtsPrefs(
+            voiceId = ttsPreferences.getSelectedVoiceId(),
+            speedLabel = TtsPreferences.formatSpeed(ttsPreferences.getSpeechSpeed())
+        )
         keyboardView?.updateStatus(llmLabel, manualIncognito, transient)
     }
 }

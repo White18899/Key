@@ -62,7 +62,8 @@ interface KeyboardCallbacks {
     fun onToggleSttMode()
     fun onActionSpeak()
     fun onSpeakText(text: String)
-    fun onCycleTtsSpeed()
+    fun onSelectTtsVoice(voiceId: String, replayCurrent: Boolean = true)
+    fun onCycleTtsSpeed(replayCurrent: Boolean = true)
     fun onActionStopSpeak()
     fun onToggleIncognito()
     fun onOpenSettings()
@@ -125,6 +126,9 @@ class LocalKeyKeyboardView(
     private var currentSuggestions: List<SuggestionCandidate> = emptyList()
     private var activeLlmLabel: String = "0.6B"
     private var isIncognito: Boolean = false
+    private var activeVoiceId: String = "af_heart"
+    private var activeSpeedLabel: String = "1.0x"
+    private var clipboardVoicePickerExpanded: Boolean = false
     private var alternatesPopup: PopupWindow? = null
     private var keyPreviewPopup: PopupWindow? = null
 
@@ -176,7 +180,8 @@ class LocalKeyKeyboardView(
 
         ttsStatusTabView = TtsStatusTabView(
             context = context,
-            onCycleSpeedClick = { callbacks.onCycleTtsSpeed() },
+            onSelectVoiceClick = { voiceId -> callbacks.onSelectTtsVoice(voiceId, replayCurrent = true) },
+            onCycleSpeedClick = { callbacks.onCycleTtsSpeed(replayCurrent = true) },
             onStopClick = { callbacks.onActionStopSpeak() },
             onDismissClick = { hideTtsStatusTab() }
         )
@@ -246,6 +251,26 @@ class LocalKeyKeyboardView(
         renderTopStrip()
     }
 
+    fun updateTtsPrefs(voiceId: String, speedLabel: String) {
+        val changed = activeVoiceId != voiceId || activeSpeedLabel != speedLabel
+        activeVoiceId = voiceId
+        activeSpeedLabel = speedLabel
+        ttsStatusTabView.syncVoiceAndSpeed(voiceId, speedLabel)
+        if (changed && controller.currentPage == KeyboardPage.CLIPBOARD) {
+            renderKeyboardBody()
+        }
+    }
+
+    fun openTtsVoicePicker(voiceId: String, speedLabel: String, hint: String) {
+        handler.removeCallbacks(hideTtsRunnable)
+        activeVoiceId = voiceId
+        activeSpeedLabel = speedLabel
+        showAiDrawer = false
+        hideTransientBanner()
+        ttsStatusTabView.showVoicePicker(voiceId, speedLabel, hint)
+        renderTopStrip()
+    }
+
     fun updateTtsProgress(
         voiceId: String,
         speedLabel: String,
@@ -255,6 +280,8 @@ class LocalKeyKeyboardView(
         segmentText: String
     ) {
         handler.removeCallbacks(hideTtsRunnable)
+        activeVoiceId = voiceId
+        activeSpeedLabel = speedLabel
         showAiDrawer = false
         hideTransientBanner()
         ttsStatusTabView.showProgress(voiceId, speedLabel, phase, currentSegment, totalSegments, segmentText)
@@ -508,8 +535,16 @@ class LocalKeyKeyboardView(
                 Triple("Priv", isIncognito) { callbacks.onToggleIncognito() }
             )
             actions.forEach { (label, active, action) ->
+                val pill = pillButton(label, accent = active, onClick = action)
+                if (label == "Speak") {
+                    pill.setOnLongClickListener {
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        openTtsVoicePicker(activeVoiceId, activeSpeedLabel, "Pick voice or speed")
+                        true
+                    }
+                }
                 topStripContainer.addView(
-                    pillButton(label, accent = active, onClick = action),
+                    pill,
                     LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
                 )
             }
@@ -633,7 +668,22 @@ class LocalKeyKeyboardView(
                         activeHistoryType = activeHistoryType,
                         historyItems = historyItems,
                         searchQuery = clipboardFilterQuery,
+                        selectedVoiceId = activeVoiceId,
+                        speechSpeedLabel = activeSpeedLabel,
+                        voicePickerExpanded = clipboardVoicePickerExpanded,
+                        onToggleVoicePicker = {
+                            clipboardVoicePickerExpanded = !clipboardVoicePickerExpanded
+                            renderKeyboardBody()
+                        },
+                        onSelectVoice = { voiceId ->
+                            clipboardVoicePickerExpanded = false
+                            callbacks.onSelectTtsVoice(voiceId, replayCurrent = false)
+                        },
+                        onCycleSpeed = {
+                            callbacks.onCycleTtsSpeed(replayCurrent = false)
+                        },
                         onSwitchToAbc = {
+                            clipboardVoicePickerExpanded = false
                             clipboardFilterQuery = ""
                             callbacks.onSwitchPage(KeyboardPage.QWERTY)
                         },

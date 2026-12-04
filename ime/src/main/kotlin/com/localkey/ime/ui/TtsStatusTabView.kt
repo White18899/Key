@@ -10,18 +10,21 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import com.localkey.ai.TtsVoiceCatalog
 import com.localkey.storage.ime.KeyboardTheme
 
 /**
  * Compact transparent TTS progress mini-tab shown while preparing, generating segments,
- * and speaking text aloud, with an instant Stop button.
+ * and speaking text aloud, with quick voice/speed pickers and an instant Stop button.
  */
 @SuppressLint("ViewConstructor")
 class TtsStatusTabView(
     context: Context,
+    private val onSelectVoiceClick: (String) -> Unit,
     private val onCycleSpeedClick: () -> Unit,
     private val onStopClick: () -> Unit,
     private val onDismissClick: () -> Unit
@@ -35,9 +38,13 @@ class TtsStatusTabView(
     private val speedBadge: TextView
     private val phaseText: TextView
     private val actionPill: TextView
+    private val voicePickerScroll: HorizontalScrollView
+    private val voicePickerRow: LinearLayout
     private val progressBar: ProgressBar
     private val segmentText: TextView
 
+    private var activeVoiceId = "af_heart"
+    private var isVoicePickerExpanded = false
     private var isErrorOrDone = false
 
     init {
@@ -55,10 +62,16 @@ class TtsStatusTabView(
             gravity = Gravity.CENTER_VERTICAL
         }
         voiceBadge = TextView(context).apply {
+            text = "${TtsVoiceCatalog.shortLabel(activeVoiceId)} ▾"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
             setPadding(dp(7), dp(2), dp(7), dp(2))
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                isVoicePickerExpanded = !isVoicePickerExpanded
+                updateVoicePickerUi()
+            }
         }
         headerRow.addView(voiceBadge, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply {
             setMargins(0, 0, dp(5), 0)
@@ -103,6 +116,19 @@ class TtsStatusTabView(
         })
         card.addView(headerRow)
 
+        voicePickerRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        voicePickerScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(voicePickerRow)
+        }
+        card.addView(voicePickerScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, dp(5), 0, dp(2))
+        })
+
         progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
@@ -131,12 +157,7 @@ class TtsStatusTabView(
             setStroke(dp(1), palette.dividerColor)
             cornerRadius = dp(10).toFloat()
         }
-        voiceBadge.setTextColor(palette.textColor)
-        voiceBadge.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(palette.modKeyBg)
-            cornerRadius = dp(6).toFloat()
-        }
+        updateVoiceBadgeStyle()
         speedBadge.setTextColor(Color.parseColor("#8AB4F8"))
         speedBadge.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -145,6 +166,31 @@ class TtsStatusTabView(
         }
         phaseText.setTextColor(palette.textColor)
         segmentText.setTextColor(palette.mutedTextColor)
+        updateVoicePickerUi()
+        updateActionButtonStyle()
+    }
+
+    fun syncVoiceAndSpeed(voiceId: String, speedLabel: String) {
+        activeVoiceId = voiceId
+        voiceBadge.text = "${TtsVoiceCatalog.shortLabel(voiceId)} ▾"
+        speedBadge.text = speedLabel
+        if (isVoicePickerExpanded) {
+            renderVoiceChips()
+        }
+    }
+
+    fun showVoicePicker(voiceId: String, speedLabel: String, hint: String) {
+        visibility = View.VISIBLE
+        isErrorOrDone = true
+        isVoicePickerExpanded = true
+        activeVoiceId = voiceId
+        voiceBadge.text = "${TtsVoiceCatalog.shortLabel(voiceId)} ▾"
+        speedBadge.text = speedLabel
+        phaseText.text = hint
+        progressBar.visibility = View.GONE
+        segmentText.visibility = View.GONE
+        actionPill.text = "Close"
+        updateVoicePickerUi()
         updateActionButtonStyle()
     }
 
@@ -157,9 +203,14 @@ class TtsStatusTabView(
         activeSegment: String
     ) {
         visibility = View.VISIBLE
+        progressBar.visibility = View.VISIBLE
         isErrorOrDone = phase == "finished" || phase == "error"
-        voiceBadge.text = voiceId
+        activeVoiceId = voiceId
+        voiceBadge.text = "${TtsVoiceCatalog.shortLabel(voiceId)} ▾"
         speedBadge.text = speedLabel
+        if (isVoicePickerExpanded) {
+            renderVoiceChips()
+        }
 
         val total = totalSegments.coerceAtLeast(1)
         when (phase) {
@@ -203,7 +254,42 @@ class TtsStatusTabView(
     }
 
     fun hide() {
+        isVoicePickerExpanded = false
+        voicePickerScroll.visibility = View.GONE
         visibility = View.GONE
+    }
+
+    private fun updateVoiceBadgeStyle() {
+        voiceBadge.setTextColor(if (isVoicePickerExpanded) Color.WHITE else palette.textColor)
+        voiceBadge.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(if (isVoicePickerExpanded) palette.accentBg else palette.modKeyBg)
+            cornerRadius = dp(6).toFloat()
+        }
+    }
+
+    private fun updateVoicePickerUi() {
+        updateVoiceBadgeStyle()
+        if (isVoicePickerExpanded) {
+            renderVoiceChips()
+            voicePickerScroll.visibility = View.VISIBLE
+        } else {
+            voicePickerScroll.visibility = View.GONE
+        }
+    }
+
+    private fun renderVoiceChips() {
+        populateVoiceChipRow(
+            row = voicePickerRow,
+            palette = palette,
+            keyTypeface = keyTypeface,
+            selectedVoiceId = activeVoiceId,
+            dpFn = ::dp
+        ) { pickedVoiceId ->
+            isVoicePickerExpanded = false
+            updateVoicePickerUi()
+            onSelectVoiceClick(pickedVoiceId)
+        }
     }
 
     private fun updateActionButtonStyle() {
@@ -221,4 +307,44 @@ class TtsStatusTabView(
             value.toFloat(),
             resources.displayMetrics
         ).toInt()
+
+    companion object {
+        fun populateVoiceChipRow(
+            row: LinearLayout,
+            palette: KeyboardThemePalette,
+            keyTypeface: Typeface,
+            selectedVoiceId: String,
+            dpFn: (Int) -> Int,
+            onSelectVoice: (String) -> Unit
+        ) {
+            row.removeAllViews()
+            TtsVoiceCatalog.voices.forEach { profile ->
+                val isSelected = profile.id.equals(selectedVoiceId, ignoreCase = true)
+                val chip = TextView(row.context).apply {
+                    text = profile.shortLabel
+                    setTextColor(if (isSelected) Color.WHITE else palette.textColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    typeface = if (isSelected) Typeface.DEFAULT_BOLD else keyTypeface
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        setColor(if (isSelected) palette.accentBg else palette.keyBg)
+                        cornerRadius = dpFn(7).toFloat()
+                    }
+                    setPadding(dpFn(9), dpFn(4), dpFn(9), dpFn(4))
+                    setOnClickListener {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onSelectVoice(profile.id)
+                    }
+                }
+                row.addView(
+                    chip,
+                    LayoutParams(LayoutParams.WRAP_CONTENT, dpFn(26)).apply {
+                        setMargins(0, 0, dpFn(5), 0)
+                    }
+                )
+            }
+        }
+    }
 }

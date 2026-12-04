@@ -14,6 +14,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.localkey.ai.TtsVoiceCatalog
 import com.localkey.ime.R
 import com.localkey.ime.clipboard.ClipboardAnalyzer
 import com.localkey.storage.history.DecodedHistoryItem
@@ -34,6 +35,12 @@ class ClipboardSheetView(
     private val activeHistoryType: HistoryEntryType,
     private val historyItems: List<DecodedHistoryItem>,
     private val searchQuery: String,
+    private val selectedVoiceId: String,
+    private val speechSpeedLabel: String,
+    private val voicePickerExpanded: Boolean,
+    private val onToggleVoicePicker: () -> Unit,
+    private val onSelectVoice: (String) -> Unit,
+    private val onCycleSpeed: () -> Unit,
     private val onSwitchToAbc: () -> Unit,
     private val onSelectHistoryType: (HistoryEntryType) -> Unit,
     private val onOpenSearch: () -> Unit,
@@ -98,6 +105,61 @@ class ClipboardSheetView(
         )
         addView(tabs)
 
+        val ttsBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), dp(4))
+        }
+        ttsBar.addView(
+            TextView(context).apply {
+                text = "Voice"
+                setTextColor(palette.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = keyTypeface
+            },
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, 0, dp(6), 0)
+            }
+        )
+        ttsBar.addView(
+            pillButton("${TtsVoiceCatalog.shortLabel(selectedVoiceId)} ▾", accent = voicePickerExpanded) {
+                onToggleVoicePicker()
+            }.apply { setPadding(dp(10), 0, dp(10), 0) },
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(26)).apply { setMargins(0, 0, dp(6), 0) }
+        )
+        ttsBar.addView(
+            pillButton(speechSpeedLabel, accent = false) { onCycleSpeed() }.apply {
+                setTextColor(Color.parseColor("#8AB4F8"))
+                setPadding(dp(9), 0, dp(9), 0)
+            },
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(26))
+        )
+        addView(ttsBar)
+
+        if (voicePickerExpanded) {
+            val stripRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            TtsStatusTabView.populateVoiceChipRow(
+                row = stripRow,
+                palette = palette,
+                keyTypeface = keyTypeface,
+                selectedVoiceId = selectedVoiceId,
+                dpFn = ::dp,
+                onSelectVoice = onSelectVoice
+            )
+            addView(
+                HorizontalScrollView(context).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(stripRow)
+                },
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(dp(4), 0, dp(4), dp(4))
+                }
+            )
+        }
+
         if (searchQuery.isNotBlank()) {
             val filterRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -158,7 +220,12 @@ class ClipboardSheetView(
         }
 
         val scroll = ScrollView(context).apply { addView(listContainer) }
-        val scrollHeight = if (searchQuery.isNotBlank()) dp(162) else dp(192)
+        val scrollHeight = when {
+            voicePickerExpanded && searchQuery.isNotBlank() -> dp(96)
+            voicePickerExpanded -> dp(128)
+            searchQuery.isNotBlank() -> dp(132)
+            else -> dp(162)
+        }
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, scrollHeight))
     }
 

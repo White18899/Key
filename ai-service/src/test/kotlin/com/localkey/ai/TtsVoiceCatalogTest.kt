@@ -25,5 +25,7 @@ class TtsVoiceCatalogTest {
 
         // Unknown voice gracefully falls back to af_heart
         assertEquals("af_heart", TtsVoiceCatalog.resolve("nonexistent_voice").id)
+        assertEquals("Heart · US", TtsVoiceCatalog.shortLabel("af_heart"))
+        assertEquals("George · UK", TtsVoiceCatalog.shortLabel("bm_george"))
     }
 }
