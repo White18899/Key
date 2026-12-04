@@ -14,9 +14,11 @@ class Qwen3PromptBuilderTest {
         val rewrite = Qwen3PromptBuilder.buildRewritePrompt("Send it fast", Qwen3PromptBuilder.RewriteTone.POLITE)
 
         assertTrue(grammar.contains("/no_think"))
+        assertTrue(grammar.contains("Hi, I'm Sam."))
         assertTrue(replies.contains("/no_think"))
         assertTrue(rewrite.contains("/no_think"))
         assertTrue(rewrite.contains("polite"))
+        assertTrue(rewrite.contains("Hello, I'm Sam."))
     }
 
     @Test

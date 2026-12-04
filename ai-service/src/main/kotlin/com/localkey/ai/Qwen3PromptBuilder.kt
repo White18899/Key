@@ -21,7 +21,11 @@ object Qwen3PromptBuilder {
     val STOP_SEQUENCES = arrayOf("<|im_end|>", "<|endoftext|>")
 
     fun buildGrammarPrompt(inputText: String): String = chatMl(
-        system = "Fix grammar, spelling, and punctuation only. Preserve meaning, tone, and language. Output ONLY the corrected text, nothing else. /no_think",
+        system = "Fix ONLY spelling, grammar, capitalization, and punctuation. Expand shorthand like im->I'm, dont->don't. NEVER delete words or change who is speaking. Output ONLY the corrected text. /no_think",
+        examples = listOf(
+            "hi im sam" to "Hi, I'm Sam.",
+            "she dont know yet" to "She doesn't know yet."
+        ),
         user = inputText.trim()
     )
 
@@ -38,10 +42,19 @@ object Qwen3PromptBuilder {
         )
     }
 
-    fun buildRewritePrompt(inputText: String, tone: RewriteTone): String = chatMl(
-        system = "Rewrite the text in a ${tone.label} tone. Keep original language and meaning. Output ONLY the rewritten text. /no_think",
-        user = inputText.trim()
-    )
+    fun buildRewritePrompt(inputText: String, tone: RewriteTone): String {
+        val (guidance, sampleOutput) = when (tone) {
+            RewriteTone.CONCISE -> "brief and direct while keeping all facts" to "I'm Sam."
+            RewriteTone.FORMAL -> "professional and well-structured" to "Hello, my name is Sam."
+            RewriteTone.CASUAL -> "friendly, natural, and relaxed" to "Hey, I'm Sam!"
+            RewriteTone.POLITE -> "warm, courteous, and respectful" to "Hello, I'm Sam. Nice to meet you."
+        }
+        return chatMl(
+            system = "Rewrite the text in a ${tone.label} tone ($guidance). Keep the original meaning and speaker pronouns exact (e.g. 'im' means 'I'm' — never drop words like 'I am'). Output ONLY the rewritten text. /no_think",
+            examples = listOf("hi im sam" to sampleOutput),
+            user = inputText.trim()
+        )
+    }
 
     fun stripThinkTags(rawOutput: String): String {
         if (rawOutput.isEmpty()) return ""
@@ -76,10 +89,19 @@ object Qwen3PromptBuilder {
             .toList()
     }
 
-    private fun chatMl(system: String, user: String): String =
-        "<|im_start|>system\n$system<|im_end|>\n" +
-            "<|im_start|>user\n$user<|im_end|>\n" +
-            "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    private fun chatMl(
+        system: String,
+        user: String,
+        examples: List<Pair<String, String>> = emptyList()
+    ): String = buildString {
+        append("<|im_start|>system\n").append(system).append("<|im_end|>\n")
+        examples.forEach { (exIn, exOut) ->
+            append("<|im_start|>user\n").append(exIn).append("<|im_end|>\n")
+            append("<|im_start|>assistant\n<think>\n\n</think>\n\n").append(exOut).append("<|im_end|>\n")
+        }
+        append("<|im_start|>user\n").append(user).append("<|im_end|>\n")
+        append("<|im_start|>assistant\n<think>\n\n</think>\n\n")
+    }
 
     private val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)
     private val LEADING_BULLET_REGEX = Regex("^(\\d+[.):]|[-*•])\\s*")

@@ -84,12 +84,12 @@ class LocalAiService : Service() {
         override fun fixGrammar(text: String, callback: ITextAiCallback) {
             val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
             val prompt = Qwen3PromptBuilder.buildGrammarPrompt(text)
-            val maxTokens = (text.trim().length / 2 + 24).coerceIn(32, 96)
+            val maxTokens = (text.trim().length + 24).coerceIn(48, 112)
             textAiEngine.runTaskAsync(
                 profile = profile,
                 prompt = prompt,
                 maxTokens = maxTokens,
-                temperature = 0.2f,
+                temperature = 0.05f,
                 onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
                 onComplete = { result ->
                     scheduleNextIdleCheck()
@@ -133,12 +133,12 @@ class LocalAiService : Service() {
             val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
             val parsedTone = Qwen3PromptBuilder.RewriteTone.fromLabel(tone)
             val prompt = Qwen3PromptBuilder.buildRewritePrompt(text, parsedTone)
-            val maxTokens = (text.trim().length / 2 + 28).coerceIn(36, 96)
+            val maxTokens = (text.trim().length + 32).coerceIn(48, 112)
             textAiEngine.runTaskAsync(
                 profile = profile,
                 prompt = prompt,
                 maxTokens = maxTokens,
-                temperature = 0.4f,
+                temperature = 0.3f,
                 onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
                 onComplete = { result ->
                     scheduleNextIdleCheck()
