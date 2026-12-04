@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.localkey.ai.BenchmarkRunner
 import com.localkey.ai.LlmProfile
 import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
@@ -83,6 +84,9 @@ private fun LocalKeyHomeScreen() {
     var pendingSttPack by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     var pendingTtsPack by remember { mutableStateOf<Pair<String, String>?>(null) }
     var importStatus by remember { mutableStateOf("") }
+    var shaStatus by remember { mutableStateOf("") }
+    var benchmarkReport by remember { mutableStateOf("Tap Run Benchmarks to measure on-device RAM, thermal, and AI throughput.") }
+    var isBenchmarking by remember { mutableStateOf(false) }
 
     val ttsPackPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -465,15 +469,61 @@ private fun LocalKeyHomeScreen() {
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("5. Native & Storage Diagnostics", style = MaterialTheme.typography.titleMedium)
-                    Text("Native bridge: ${NativeEngineBridge.getRuntimeStatus()}", style = MaterialTheme.typography.bodySmall)
-                    Text("TTS replay cache: $cacheBytes bytes", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = {
-                        ttsCleaner.clearAll()
-                        cacheBytes = ttsCleaner.currentSizeBytes()
-                    }) {
-                        Text("Clear TTS Cache Now")
+                    val totalModelMb = remember(modelRefreshTick) {
+                        modelStore.totalInstalledBytes() / (1024L * 1024L)
                     }
+                    val installedCount = remember(modelRefreshTick) {
+                        modelStore.listInstalledPacks().size
+                    }
+                    Text("5. Native, Integrity & Benchmarks", style = MaterialTheme.typography.titleMedium)
+                    Text("Native bridge: ${NativeEngineBridge.getRuntimeStatus()}", style = MaterialTheme.typography.bodySmall)
+                    Text("Installed packs: $installedCount ($totalModelMb MB on disk)", style = MaterialTheme.typography.bodySmall)
+                    Text("TTS replay cache: $cacheBytes bytes", style = MaterialTheme.typography.bodySmall)
+                    if (shaStatus.isNotEmpty()) {
+                        Text(shaStatus, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            ttsCleaner.clearAll()
+                            cacheBytes = ttsCleaner.currentSizeBytes()
+                        }) {
+                            Text("Clear TTS Cache")
+                        }
+                        OutlinedButton(onClick = {
+                            coroutineScope.launch {
+                                shaStatus = withContext(Dispatchers.IO) {
+                                    val packs = modelStore.listInstalledPacks()
+                                    if (packs.isEmpty()) {
+                                        "No imported model packs to verify."
+                                    } else {
+                                        packs.joinToString(" | ") { pack ->
+                                            val ok = modelStore.verifyPackSha256(pack.id)
+                                            "${pack.id}: ${if (ok) "SHA-256 OK" else "FAILED"}"
+                                        }
+                                    }
+                                }
+                            }
+                        }) {
+                            Text("Verify SHA-256")
+                        }
+                    }
+                    Button(
+                        enabled = !isBenchmarking,
+                        onClick = {
+                            isBenchmarking = true
+                            benchmarkReport = "Running on-device benchmarks..."
+                            coroutineScope.launch {
+                                val reportText = withContext(Dispatchers.IO) {
+                                    BenchmarkRunner(context, modelStore).runAll().toFormattedText()
+                                }
+                                benchmarkReport = reportText
+                                isBenchmarking = false
+                            }
+                        }
+                    ) {
+                        Text(if (isBenchmarking) "Benchmarking..." else "Run On-Device Benchmarks")
+                    }
+                    Text(benchmarkReport, style = MaterialTheme.typography.bodySmall)
                 }
             }
 

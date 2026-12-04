@@ -1,0 +1,29 @@
+LocalKey — Open-Source Attributions & Model Licenses
+=====================================================
+
+LocalKey application source code is licensed under the Apache License, Version 2.0.
+LocalKey contains NO network permissions (android.permission.INTERNET is stripped).
+
+Supported Open-Source Runtimes & Libraries
+------------------------------------------
+1. llama.cpp (GGML) — MIT License
+2. sherpa-onnx (k2-fsa) — Apache-2.0 License
+3. ONNX Runtime — MIT License
+4. Oboe (Google) — Apache-2.0 License
+5. SymSpell algorithm — MIT License
+6. KenLM — LGPL-2.1 License
+7. AndroidX & Jetpack Compose — Apache-2.0 License
+
+Supported Default FOSS Model Packs (User-Imported via SAF)
+----------------------------------------------------------
+1. Qwen 3 (0.6B / 1.7B) — Apache-2.0 License
+2. Zipformer Streaming (sherpa-onnx) — Apache-2.0 License
+3. OpenAI Whisper (small) — MIT License
+4. Silero VAD — MIT License
+5. Kokoro-82M — Apache-2.0 License
+6. Piper TTS (VITS hi_IN) — MIT License (check individual voice dataset notices)
+
+Optional User-Imported Models
+-----------------------------
+If users import third-party GGUF/ONNX weights (such as Gemma or Llama), those
+weights remain governed by their respective upstream model licenses.

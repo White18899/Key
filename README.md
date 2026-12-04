@@ -30,3 +30,8 @@
 | [MODELS.md](docs/MODELS.md) | Model lineup (`Qwen 3`, `Zipformer`, `Whisper small`, `Silero VAD`, `Kokoro-82M`, `Piper`, `SymSpell+KenLM`), TTS routing, prompt & JSON specs |
 | [STORAGE_PRIVACY.md](docs/STORAGE_PRIVACY.md) | TTS auto-clear cache, compressed + encrypted local history types, exclusion rules, pruning, SAF model import |
 | [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Phased roadmap (Phases 0–6), deliverables, on-device benchmarks, and acceptance criteria |
+| [THIRD_PARTY_BUILD.md](docs/THIRD_PARTY_BUILD.md) | Steps to link `llama.cpp`, `sherpa-onnx`, Android NDK, and CMake for native `arm64-v8a` builds |
+
+## License
+
+Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).

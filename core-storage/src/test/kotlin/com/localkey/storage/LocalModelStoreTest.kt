@@ -34,6 +34,13 @@ class LocalModelStoreTest {
         assertTrue(store.isPackInstalled("qwen3-0.6b", ".gguf"))
         assertEquals(fakeGguf.size.toLong(), manifest.files.first().sizeBytes)
         assertEquals(64, manifest.sha256.length)
+        assertTrue(store.verifyPackSha256("qwen3-0.6b"))
+        assertEquals(1, store.listInstalledPacks().size)
+        assertTrue(store.totalInstalledBytes() >= fakeGguf.size.toLong())
+
+        // Tamper detection
+        java.io.File(store.packDir("qwen3-0.6b"), "qwen3-0.6b-q4_k_m.gguf").appendText("tamper")
+        assertFalse(store.verifyPackSha256("qwen3-0.6b"))
 
         val reloaded = store.readManifest("qwen3-0.6b")
         assertNotNull(reloaded)

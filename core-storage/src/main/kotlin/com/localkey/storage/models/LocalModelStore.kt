@@ -220,6 +220,45 @@ class LocalModelStore(
         return runCatching { ModelPackManifest.fromJsonString(file.readText()) }.getOrNull()
     }
 
+    fun listInstalledPacks(): List<ModelPackManifest> {
+        if (!modelsRootDir.exists()) return emptyList()
+        return modelsRootDir.listFiles()
+            ?.filter { it.isDirectory }
+            ?.mapNotNull { readManifest(it.name) }
+            ?.sortedBy { it.id }
+            ?: emptyList()
+    }
+
+    fun totalInstalledBytes(): Long {
+        if (!modelsRootDir.exists()) return 0L
+        return modelsRootDir.walkTopDown()
+            .filter { it.isFile }
+            .sumOf { it.length() }
+    }
+
+    fun verifyPackSha256(packId: String): Boolean {
+        val manifest = readManifest(packId) ?: return false
+        if (manifest.sha256.isBlank() || manifest.files.isEmpty()) return false
+        val dir = packDir(packId)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(64 * 1024)
+        for (entry in manifest.files) {
+            val file = File(dir, entry.relativePath)
+            if (!file.exists() || !file.isFile || file.length() != entry.sizeBytes) {
+                return false
+            }
+            file.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    digest.update(buf, 0, read)
+                }
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        return actual.equals(manifest.sha256, ignoreCase = true)
+    }
+
     fun deletePack(packId: String): Boolean {
         val dir = packDir(packId)
         return if (dir.exists()) dir.deleteRecursively() else false
