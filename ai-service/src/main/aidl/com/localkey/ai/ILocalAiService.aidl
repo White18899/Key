@@ -7,11 +7,16 @@ import com.localkey.ai.ITtsCallback;
 interface ILocalAiService {
     void setLlmProfile(String profileId);
     String getActiveLlmProfile();
+    void setAutoAdaptiveEnabled(boolean enabled);
+    boolean isAutoAdaptiveEnabled();
+    boolean isLlmModelInstalled(String profileId);
+    String getLoadedModelsSummary();
     String getStatusSummary();
 
     void fixGrammar(String text, ITextAiCallback callback);
     void suggestReplies(String incomingMessage, String currentDraft, ITextAiCallback callback);
     void rewriteTone(String text, String tone, ITextAiCallback callback);
+    void cancelTextGeneration();
 
     void startListening(String sttMode, ISttCallback callback);
     void stopListening();

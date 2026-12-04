@@ -1,11 +1,15 @@
 package com.localkey.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +45,10 @@ import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
+import com.localkey.storage.models.LocalModelStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -62,8 +71,41 @@ private fun LocalKeyHomeScreen() {
     var selectedVoice by remember { mutableStateOf("af_heart") }
     val ttsCleaner = remember { TtsCacheCleaner(File(context.cacheDir, "tts")) }
     val historyRepo = remember { LocalHistoryRepository.getInstance(context) }
+    val modelStore = remember { LocalModelStore.forContext(context) }
+    val coroutineScope = rememberCoroutineScope()
     var cacheBytes by remember { mutableStateOf(ttsCleaner.currentSizeBytes()) }
     var historyRefreshTick by remember { mutableIntStateOf(0) }
+    var modelRefreshTick by remember { mutableIntStateOf(0) }
+    var pendingImportProfile by remember { mutableStateOf<LlmProfile?>(null) }
+    var importStatus by remember { mutableStateOf("") }
+
+    val ggufPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val target = pendingImportProfile ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        importStatus = "Importing ${target.displayName}..."
+        coroutineScope.launch {
+            val resultMsg = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fileName = resolveFileName(context, uri) ?: "${target.id}.gguf"
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val manifest = modelStore.importSingleModelFile(
+                            packId = target.id,
+                            category = "llm",
+                            displayName = target.displayName,
+                            fileName = fileName,
+                            inputStream = stream
+                        )
+                        val mb = manifest.files.first().sizeBytes / (1024 * 1024)
+                        "Imported ${manifest.displayName} (${mb} MB)"
+                    } ?: "Failed to open selected file"
+                }.getOrElse { "Import error: ${it.message}" }
+            }
+            importStatus = resultMsg
+            modelRefreshTick++
+        }
+    }
 
     Scaffold { padding ->
         Column(
@@ -100,7 +142,7 @@ private fun LocalKeyHomeScreen() {
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("2. Text AI Model Profile (Qwen 3)", style = MaterialTheme.typography.titleMedium)
+                    Text("2. Text AI Model Profile & Local GGUF Import", style = MaterialTheme.typography.titleMedium)
                     Text("Active: ${selectedProfile.displayName}")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { selectedProfile = LlmProfile.FAST_0_6B }) {
@@ -109,6 +151,50 @@ private fun LocalKeyHomeScreen() {
                         OutlinedButton(onClick = { selectedProfile = LlmProfile.QUALITY_1_7B }) {
                             Text("Quality 1.7B")
                         }
+                    }
+
+                    LlmProfile.entries.forEach { profile ->
+                        val installed = remember(modelRefreshTick) {
+                            modelStore.isPackInstalled(profile.id, ".gguf")
+                        }
+                        val manifest = remember(modelRefreshTick) {
+                            modelStore.readManifest(profile.id)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(profile.displayName, style = MaterialTheme.typography.bodyMedium)
+                                val detail = if (installed && manifest != null) {
+                                    val mb = (manifest.files.firstOrNull()?.sizeBytes ?: 0L) / (1024 * 1024)
+                                    "Installed ($mb MB)"
+                                } else {
+                                    "Not imported (.gguf)"
+                                }
+                                Text(detail, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = {
+                                    pendingImportProfile = profile
+                                    ggufPickerLauncher.launch(arrayOf("*/*"))
+                                }) {
+                                    Text("Import")
+                                }
+                                if (installed) {
+                                    OutlinedButton(onClick = {
+                                        modelStore.deletePack(profile.id)
+                                        modelRefreshTick++
+                                    }) {
+                                        Text("Del")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (importStatus.isNotEmpty()) {
+                        Text(importStatus, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -221,5 +307,12 @@ private fun LocalKeyHomeScreen() {
 
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+}
+
+private fun resolveFileName(context: android.content.Context, uri: Uri): String? {
+    val cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+    return cursor?.use {
+        if (it.moveToFirst()) it.getString(0) else null
     }
 }

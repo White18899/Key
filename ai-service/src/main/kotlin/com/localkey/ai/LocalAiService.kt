@@ -2,43 +2,87 @@ package com.localkey.ai
 
 import android.app.Service
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
+import com.localkey.storage.models.LocalModelStore
 import java.io.File
 
 /**
  * Isolated `:ai` process service hosting LLM, STT/VAD, and TTS lifecycles.
- * Phase 0 provides the AIDL contract, single-heavy-model lifecycle guard, and TTS cache cleaner.
  */
 class LocalAiService : Service() {
 
-    private val lifecycleManager = ModelLifecycleManager()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var lifecycleManager: ModelLifecycleManager
+    private lateinit var modelStore: LocalModelStore
+    private lateinit var textAiEngine: TextAiEngine
     private lateinit var ttsCacheCleaner: TtsCacheCleaner
+
+    private val idleCheckRunnable = object : Runnable {
+        override fun run() {
+            lifecycleManager.evictExpiredIdleSlots()
+            scheduleNextIdleCheck()
+        }
+    }
 
     private val binder = object : ILocalAiService.Stub() {
         override fun setLlmProfile(profileId: String) {
             lifecycleManager.setLlmProfile(LlmProfile.fromId(profileId))
+            scheduleNextIdleCheck()
         }
 
         override fun getActiveLlmProfile(): String = lifecycleManager.activeLlmProfile.id
 
+        override fun setAutoAdaptiveEnabled(enabled: Boolean) {
+            lifecycleManager.autoAdaptiveEnabled = enabled
+        }
+
+        override fun isAutoAdaptiveEnabled(): Boolean = lifecycleManager.autoAdaptiveEnabled
+
+        override fun isLlmModelInstalled(profileId: String): Boolean =
+            textAiEngine.isModelInstalled(LlmProfile.fromId(profileId))
+
+        override fun getLoadedModelsSummary(): String {
+            val loaded = lifecycleManager.loadedModels()
+            return if (loaded.isEmpty()) "None" else loaded.joinToString(", ") { it.name }
+        }
+
         override fun getStatusSummary(): String {
             val active = lifecycleManager.activeLlmProfile.displayName
+            val installed = if (textAiEngine.isModelInstalled(lifecycleManager.activeLlmProfile)) {
+                "GGUF installed"
+            } else {
+                "GGUF missing"
+            }
             val nativeStatus = NativeEngineBridge.getRuntimeStatus()
-            return "Profile: $active | $nativeStatus"
+            return "Profile: $active ($installed) | $nativeStatus"
         }
 
         override fun fixGrammar(text: String, callback: ITextAiCallback) {
-            val slot = if (lifecycleManager.activeLlmProfile == LlmProfile.QUALITY_1_7B) {
-                ManagedModelSlot.QWEN3_1_7B
-            } else {
-                ManagedModelSlot.QWEN3_0_6B
-            }
-            lifecycleManager.acquireSlot(slot)
-            // Phase 3 connects this to llama.cpp JNI with Qwen 3 /no_think prompt.
-            callback.onCompleted(text.trim())
+            val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
+            val prompt = Qwen3PromptBuilder.buildGrammarPrompt(text)
+            textAiEngine.runTaskAsync(
+                profile = profile,
+                prompt = prompt,
+                maxTokens = 128,
+                temperature = 0.2f,
+                onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
+                onComplete = { result ->
+                    scheduleNextIdleCheck()
+                    if (result.usedNativeModel && result.text.isNotEmpty()) {
+                        runCatching { callback.onCompleted(result.text) }
+                    } else {
+                        runCatching { callback.onError(ERR_MODEL_UNAVAILABLE, result.statusNote) }
+                    }
+                },
+                onError = { msg -> runCatching { callback.onError(ERR_EXECUTION, msg) } }
+            )
         }
 
         override fun suggestReplies(
@@ -46,23 +90,51 @@ class LocalAiService : Service() {
             currentDraft: String,
             callback: ITextAiCallback
         ) {
-            val slot = if (lifecycleManager.activeLlmProfile == LlmProfile.QUALITY_1_7B) {
-                ManagedModelSlot.QWEN3_1_7B
-            } else {
-                ManagedModelSlot.QWEN3_0_6B
-            }
-            lifecycleManager.acquireSlot(slot)
-            callback.onCompleted("Got it, thanks!\nSounds good.\nI'll check shortly.")
+            val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
+            val prompt = Qwen3PromptBuilder.buildReplyPrompt(incomingMessage, currentDraft)
+            textAiEngine.runTaskAsync(
+                profile = profile,
+                prompt = prompt,
+                maxTokens = 96,
+                temperature = 0.5f,
+                onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
+                onComplete = { result ->
+                    scheduleNextIdleCheck()
+                    if (result.usedNativeModel) {
+                        val chips = Qwen3PromptBuilder.parseReplyChips(result.text)
+                        runCatching { callback.onCompleted(chips.joinToString("\n")) }
+                    } else {
+                        runCatching { callback.onError(ERR_MODEL_UNAVAILABLE, result.statusNote) }
+                    }
+                },
+                onError = { msg -> runCatching { callback.onError(ERR_EXECUTION, msg) } }
+            )
         }
 
         override fun rewriteTone(text: String, tone: String, callback: ITextAiCallback) {
-            val slot = if (lifecycleManager.activeLlmProfile == LlmProfile.QUALITY_1_7B) {
-                ManagedModelSlot.QWEN3_1_7B
-            } else {
-                ManagedModelSlot.QWEN3_0_6B
-            }
-            lifecycleManager.acquireSlot(slot)
-            callback.onCompleted(text.trim())
+            val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
+            val parsedTone = Qwen3PromptBuilder.RewriteTone.fromLabel(tone)
+            val prompt = Qwen3PromptBuilder.buildRewritePrompt(text, parsedTone)
+            textAiEngine.runTaskAsync(
+                profile = profile,
+                prompt = prompt,
+                maxTokens = 128,
+                temperature = 0.4f,
+                onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
+                onComplete = { result ->
+                    scheduleNextIdleCheck()
+                    if (result.usedNativeModel && result.text.isNotEmpty()) {
+                        runCatching { callback.onCompleted(result.text) }
+                    } else {
+                        runCatching { callback.onError(ERR_MODEL_UNAVAILABLE, result.statusNote) }
+                    }
+                },
+                onError = { msg -> runCatching { callback.onError(ERR_EXECUTION, msg) } }
+            )
+        }
+
+        override fun cancelTextGeneration() {
+            textAiEngine.cancelActive()
         }
 
         override fun startListening(sttMode: String, callback: ISttCallback) {
@@ -72,12 +144,13 @@ class LocalAiService : Service() {
                 ManagedModelSlot.ZIPFORMER_STREAMING
             }
             lifecycleManager.acquireSlot(slot)
+            scheduleNextIdleCheck()
             callback.onSpeechStateChanged(true)
             callback.onPartialText("Voice engine ready ($sttMode) — Phase 4 connects Oboe + sherpa-onnx")
         }
 
         override fun stopListening() {
-            // Phase 4 stops Oboe capture and flushes final transcript.
+            scheduleNextIdleCheck()
         }
 
         override fun speakText(text: String, voiceId: String, callback: ITtsCallback) {
@@ -87,6 +160,7 @@ class LocalAiService : Service() {
                 ManagedModelSlot.KOKORO_82M_EN
             }
             lifecycleManager.acquireSlot(slot)
+            scheduleNextIdleCheck()
             callback.onPlaybackStarted()
             ttsCacheCleaner.enforceLimits()
             callback.onPlaybackFinished()
@@ -94,16 +168,25 @@ class LocalAiService : Service() {
 
         override fun stopSpeaking() {
             ttsCacheCleaner.enforceLimits()
+            scheduleNextIdleCheck()
         }
 
         override fun unloadAllModels() {
             lifecycleManager.unloadAll()
             ttsCacheCleaner.enforceLimits()
+            mainHandler.removeCallbacks(idleCheckRunnable)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        modelStore = LocalModelStore.forContext(this)
+        lifecycleManager = ModelLifecycleManager { slot ->
+            if (slot == ManagedModelSlot.QWEN3_0_6B || slot == ManagedModelSlot.QWEN3_1_7B) {
+                textAiEngine.unloadNative()
+            }
+        }
+        textAiEngine = TextAiEngine(modelStore, lifecycleManager)
         ttsCacheCleaner = TtsCacheCleaner(File(cacheDir, "tts"))
         ttsCacheCleaner.enforceLimits()
     }
@@ -122,8 +205,26 @@ class LocalAiService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(idleCheckRunnable)
+        textAiEngine.shutdown()
         lifecycleManager.unloadAll()
         ttsCacheCleaner.clearAll()
         super.onDestroy()
+    }
+
+    private fun scheduleNextIdleCheck() {
+        mainHandler.removeCallbacks(idleCheckRunnable)
+        val delayMs = lifecycleManager.nextIdleCheckDelayMs() ?: return
+        mainHandler.postDelayed(idleCheckRunnable, delayMs)
+    }
+
+    private fun isThermallyThrottled(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isPowerSaveMode || pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+    }
+
+    companion object {
+        const val ERR_MODEL_UNAVAILABLE = 1001
+        const val ERR_EXECUTION = 1002
     }
 }

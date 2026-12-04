@@ -32,4 +32,20 @@ class ModelLifecycleManagerTest {
         manager.setLlmProfile(LlmProfile.QUALITY_1_7B)
         assertTrue(manager.loadedModels().isEmpty())
     }
+
+    @Test
+    fun idleTimeoutEvictsExpiredModelsAndRespectsThermalFallback() {
+        var now = 1_000_000L
+        val manager = ModelLifecycleManager(nowProvider = { now })
+
+        manager.setLlmProfile(LlmProfile.QUALITY_1_7B)
+        assertEquals(LlmProfile.FAST_0_6B, manager.effectiveLlmProfile(isThermallyThrottled = true))
+        assertEquals(LlmProfile.QUALITY_1_7B, manager.effectiveLlmProfile(isThermallyThrottled = false))
+
+        manager.acquireSlot(ManagedModelSlot.WHISPER_SMALL)
+        now += 31_000L
+        val expired = manager.evictExpiredIdleSlots()
+        assertEquals(setOf(ManagedModelSlot.WHISPER_SMALL), expired)
+        assertTrue(manager.loadedModels().isEmpty())
+    }
 }

@@ -15,6 +15,7 @@ import com.localkey.ai.ILocalAiService
 import com.localkey.ai.ITextAiCallback
 import com.localkey.ai.ITtsCallback
 import com.localkey.ai.LlmProfile
+import com.localkey.ime.ai.PendingAiEdit
 import com.localkey.ime.clipboard.ClipboardWatcher
 import com.localkey.ime.layout.KeyboardInputController
 import com.localkey.ime.layout.KeyboardPage
@@ -55,6 +56,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var aiService: ILocalAiService? = null
     private var isBound = false
     private var manualIncognito = false
+    private var pendingAiEdit: PendingAiEdit? = null
+    private var appliedAiEdit: PendingAiEdit? = null
 
     private val aiConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -64,6 +67,12 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             aiService = null
+            pendingAiEdit = null
+            mainHandler.post {
+                keyboardView?.clearAiPreview()
+                refreshStatusBanner("AI service restarted — reconnecting...")
+            }
+            bindAiService()
         }
     }
 
@@ -274,21 +283,22 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             override fun onTokenChunk(token: String?) {}
             override fun onCompleted(fullText: String?) {
                 val result = fullText?.trim().orEmpty()
-                if (result.isNotEmpty()) {
-                    storageExecutor.execute {
-                        historyRepository.save(
-                            HistoryEntryType.AI_EDIT,
-                            "$draft -> $result",
-                            isSensitiveContext = isSensitiveContext()
-                        )
-                    }
+                if (result.isEmpty()) return
+                val edit = PendingAiEdit(draft, result, "Grammar")
+                pendingAiEdit = edit
+                storageExecutor.execute {
+                    historyRepository.save(
+                        HistoryEntryType.AI_EDIT,
+                        "$draft -> $result",
+                        isSensitiveContext = isSensitiveContext()
+                    )
                 }
                 mainHandler.post {
-                    refreshStatusBanner("Grammar: ${result.take(46)}")
+                    keyboardView?.showAiPreview(edit)
                 }
             }
             override fun onError(code: Int, message: String?) {
-                mainHandler.post { refreshStatusBanner("AI error: $message") }
+                mainHandler.post { refreshStatusBanner(message ?: "AI unavailable") }
             }
         })
     }
@@ -298,31 +308,45 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             refreshStatusBanner("AI disabled in password / incognito field")
             return
         }
-        aiService?.suggestReplies("Hey, free later?", "", object : ITextAiCallback.Stub() {
-            override fun onTokenChunk(token: String?) {}
-            override fun onCompleted(fullText: String?) {
-                val chips = fullText?.lineSequence()
-                    ?.map { it.trim() }
-                    ?.filter { it.isNotEmpty() }
-                    ?.take(3)
-                    ?.map { SuggestionCandidate(it, 0, 10.0, isCorrection = false) }
-                    ?.toList()
-                    .orEmpty()
-                mainHandler.post {
-                    if (chips.isNotEmpty()) {
-                        keyboardView?.showSuggestionStrip()
-                        keyboardView?.updateSuggestions(chips)
+        storageExecutor.execute {
+            val latestClip = historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 1)
+                .firstOrNull()?.text
+            val contextMessage = latestClip
+                ?: currentInputConnection?.getTextBeforeCursor(256, 0)?.toString()?.takeIf { it.isNotBlank() }
+                ?: "Hey, are you free later?"
+            val currentDraft = if (latestClip != null) {
+                currentInputConnection?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+            } else {
+                ""
+            }
+
+            aiService?.suggestReplies(contextMessage, currentDraft, object : ITextAiCallback.Stub() {
+                override fun onTokenChunk(token: String?) {}
+                override fun onCompleted(fullText: String?) {
+                    val chips = fullText?.lineSequence()
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        ?.take(3)
+                        ?.map { SuggestionCandidate(it, 0, 10.0, isCorrection = false) }
+                        ?.toList()
+                        .orEmpty()
+                    mainHandler.post {
+                        if (chips.isNotEmpty()) {
+                            keyboardView?.clearAiPreview()
+                            keyboardView?.showSuggestionStrip()
+                            keyboardView?.updateSuggestions(chips)
+                            refreshStatusBanner("Reply chips ready")
+                        }
                     }
-                    refreshStatusBanner("Reply chips ready")
                 }
-            }
-            override fun onError(code: Int, message: String?) {
-                mainHandler.post { refreshStatusBanner("AI error: $message") }
-            }
-        })
+                override fun onError(code: Int, message: String?) {
+                    mainHandler.post { refreshStatusBanner(message ?: "AI unavailable") }
+                }
+            })
+        }
     }
 
-    override fun onActionRewriteTone() {
+    override fun onActionRewriteTone(tone: String) {
         if (isSensitiveContext()) {
             refreshStatusBanner("AI disabled in password / incognito field")
             return
@@ -332,25 +356,67 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             refreshStatusBanner("Type text first to rewrite tone")
             return
         }
-        aiService?.rewriteTone(draft, "concise", object : ITextAiCallback.Stub() {
+        aiService?.rewriteTone(draft, tone, object : ITextAiCallback.Stub() {
             override fun onTokenChunk(token: String?) {}
             override fun onCompleted(fullText: String?) {
                 val result = fullText?.trim().orEmpty()
-                if (result.isNotEmpty()) {
-                    storageExecutor.execute {
-                        historyRepository.save(
-                            HistoryEntryType.AI_EDIT,
-                            "$draft -> $result",
-                            isSensitiveContext = isSensitiveContext()
-                        )
-                    }
+                if (result.isEmpty()) return
+                val edit = PendingAiEdit(draft, result, "Tone ($tone)")
+                pendingAiEdit = edit
+                storageExecutor.execute {
+                    historyRepository.save(
+                        HistoryEntryType.AI_EDIT,
+                        "$draft -> $result",
+                        isSensitiveContext = isSensitiveContext()
+                    )
                 }
-                mainHandler.post { refreshStatusBanner("Tone (concise): ${result.take(42)}") }
+                mainHandler.post {
+                    keyboardView?.showAiPreview(edit)
+                }
             }
             override fun onError(code: Int, message: String?) {
-                mainHandler.post { refreshStatusBanner("AI error: $message") }
+                mainHandler.post { refreshStatusBanner(message ?: "AI unavailable") }
             }
         })
+    }
+
+    override fun onActionApplyAiEdit() {
+        val edit = pendingAiEdit ?: return
+        val ic = currentInputConnection ?: return
+        val currentBefore = ic.getTextBeforeCursor(edit.originalText.length, 0)?.toString()
+        if (currentBefore == edit.originalText) {
+            ic.deleteSurroundingText(edit.originalText.length, 0)
+            ic.commitText(edit.proposedText, 1)
+            appliedAiEdit = edit
+            pendingAiEdit = null
+            keyboardView?.showUndoAiOption(edit)
+        } else {
+            ic.commitText(edit.proposedText, 1)
+            pendingAiEdit = null
+            keyboardView?.clearAiPreview()
+        }
+        refreshSuggestionsAsync()
+    }
+
+    override fun onActionUndoAiEdit() {
+        val applied = appliedAiEdit ?: return
+        val ic = currentInputConnection ?: return
+        val currentBefore = ic.getTextBeforeCursor(applied.proposedText.length, 0)?.toString()
+        if (currentBefore == applied.proposedText) {
+            ic.deleteSurroundingText(applied.proposedText.length, 0)
+            ic.commitText(applied.originalText, 1)
+        }
+        appliedAiEdit = null
+        keyboardView?.clearAiPreview()
+        refreshStatusBanner("Reverted ${applied.label}")
+        refreshSuggestionsAsync()
+    }
+
+    override fun onActionDiscardAiEdit() {
+        pendingAiEdit = null
+        appliedAiEdit = null
+        keyboardView?.clearAiPreview()
+        refreshStatusBanner()
     }
 
     override fun onActionMic() {
