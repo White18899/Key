@@ -206,6 +206,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             if (before == undo.correctedWordWithTrailing) {
                 ic.deleteSurroundingText(undo.correctedWordWithTrailing.length, 0)
                 ic.commitText(undo.originalWord, 1)
+                spellEngine.recordCommittedWord(null, undo.originalWord, allowLearning = !isSensitiveContext())
                 refreshSuggestionsAsync()
                 return
             }

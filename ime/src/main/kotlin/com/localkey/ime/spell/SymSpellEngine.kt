@@ -219,14 +219,19 @@ class SymSpellEngine(
 
     /**
      * Returns top auto-correction if the typed word is NOT in the dictionary and has
-     * a confident edit-distance 1 (or strong edit-distance 2) candidate.
+     * a confident edit-distance 1 match (or edit-distance 2 only for words of length >= 5).
      */
     fun bestAutoCorrection(currentWord: String, previousWord: String?): String? {
-        if (currentWord.length < 2) return null
+        if (currentWord.length < 3) return null
+        if (currentWord.any { !it.isLetter() && it != '\'' }) return null
         val lower = currentWord.lowercase()
         if (wordToId.containsKey(lower)) return null
+        if (personalStore.unigramBonus(lower) > 0.0) return null
+        val maxAllowedDist = if (lower.length >= 5) 2 else 1
         val top = suggest(currentWord, previousWord, limit = 1).firstOrNull() ?: return null
-        return if (top.isCorrection && top.editDistance <= 2) top.text else null
+        if (!top.isCorrection || top.editDistance > maxAllowedDist) return null
+        if (kotlin.math.abs(top.text.length - lower.length) > 1 && lower.length < 5) return null
+        return top.text
     }
 
     private fun bigramScore(prevLower: String?, candidateLower: String): Double {

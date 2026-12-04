@@ -82,4 +82,18 @@ class SymSpellEngineTest {
         assertNotNull(next.firstOrNull())
         assertEquals("localkey", next.first().text)
     }
+
+    @Test
+    fun doesNotMangleShortUnknownWordsAcrossEditDistanceTwo() {
+        val sample = SymSpellEngine().apply {
+            loadFromStreams(
+                ByteArrayInputStream("be 4500000\nit 3800000\nto 4200000\nthe 5000000".toByteArray()),
+                null
+            )
+        }
+        assertNull(sample.bestAutoCorrection("dev", null))
+        assertNull(sample.bestAutoCorrection("hi", null))
+        assertNull(sample.bestAutoCorrection("v2", null))
+        assertEquals("the", sample.bestAutoCorrection("teh", null))
+    }
 }
