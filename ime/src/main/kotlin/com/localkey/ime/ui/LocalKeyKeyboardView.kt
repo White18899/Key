@@ -17,13 +17,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.localkey.ime.R
 import com.localkey.ime.ai.AiPreviewMode
 import com.localkey.ime.ai.AiPreviewState
+import com.localkey.ime.clipboard.ClipboardAnalyzer
 import com.localkey.ime.layout.EmojiCatalog
 import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.KeyRowSpec
@@ -64,6 +64,7 @@ interface KeyboardCallbacks {
     fun onToggleIncognito()
     fun onOpenSettings()
     fun onOpenHistory(type: HistoryEntryType)
+    fun onAnalyzeClipWithAi(clipText: String)
     fun onToggleHistoryPin(id: String, type: HistoryEntryType)
     fun onDeleteHistoryItem(id: String, type: HistoryEntryType)
     fun onClearHistoryType(type: HistoryEntryType)
@@ -92,17 +93,20 @@ class LocalKeyKeyboardView(
     private var enterAction = EnterAction.RETURN
     private var recentEmojis: List<String> = emptyList()
 
+    private enum class ActiveSearchMode { NONE, EMOJI, CLIPBOARD }
+
     private val transientBanner: LinearLayout
     private val transientBannerText: TextView
     private val topStripContainer: LinearLayout
     private val aiPreviewTabView: AiPreviewTabView
-    private val emojiSearchBar: LinearLayout
+    private val inlineSearchBar: LinearLayout
     private val keyboardBody: FrameLayout
 
     private var showAiDrawer = false
     private var hasTypedInField = false
-    private var emojiSearchMode = false
-    private var emojiSearchQuery = ""
+    private var activeSearchMode = ActiveSearchMode.NONE
+    private var inlineSearchQuery = ""
+    private var clipboardFilterQuery = ""
     private var aiPreviewState = AiPreviewState()
     private var activeEmojiCategoryId = "smileys"
     private var activeHistoryType: HistoryEntryType = HistoryEntryType.CLIPBOARD
@@ -166,14 +170,14 @@ class LocalKeyKeyboardView(
         aiPreviewTabView = AiPreviewTabView(context, callbacks)
         addView(aiPreviewTabView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        emojiSearchBar = LinearLayout(context).apply {
+        inlineSearchBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(palette.topBarBg)
             setPadding(dp(8), dp(2), dp(8), dp(4))
             visibility = View.GONE
         }
-        addView(emojiSearchBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
+        addView(inlineSearchBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
 
         keyboardBody = FrameLayout(context).apply {
             setPadding(dp(3), dp(4), dp(3), dp(2))
@@ -202,7 +206,7 @@ class LocalKeyKeyboardView(
         setBackgroundColor(palette.background)
         topStripContainer.setBackgroundColor(palette.topBarBg)
         transientBanner.setBackgroundColor(palette.topBarBg)
-        emojiSearchBar.setBackgroundColor(palette.topBarBg)
+        inlineSearchBar.setBackgroundColor(palette.topBarBg)
         renderTopStrip()
         aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
         renderKeyboardBody()
@@ -320,67 +324,106 @@ class LocalKeyKeyboardView(
         sttLevelBar?.progress = (rms * 400f).toInt().coerceIn(4, 100)
     }
 
-    fun isEmojiSearchActive(): Boolean = emojiSearchMode
+    fun isInlineSearchActive(): Boolean = activeSearchMode != ActiveSearchMode.NONE
 
-    fun handleEmojiSearchChar(ch: String) {
-        emojiSearchQuery += ch
-        renderEmojiSearchBar()
+    fun handleInlineSearchChar(ch: String) {
+        if (activeSearchMode == ActiveSearchMode.NONE) return
+        inlineSearchQuery += ch
+        if (activeSearchMode == ActiveSearchMode.CLIPBOARD) {
+            clipboardFilterQuery = inlineSearchQuery
+        }
+        renderInlineSearchBar()
     }
 
-    fun handleEmojiSearchBackspace() {
-        if (emojiSearchQuery.isNotEmpty()) {
-            emojiSearchQuery = emojiSearchQuery.dropLast(1)
-            renderEmojiSearchBar()
+    fun handleInlineSearchBackspace() {
+        if (inlineSearchQuery.isNotEmpty()) {
+            inlineSearchQuery = inlineSearchQuery.dropLast(1)
+            if (activeSearchMode == ActiveSearchMode.CLIPBOARD) {
+                clipboardFilterQuery = inlineSearchQuery
+            }
+            renderInlineSearchBar()
         } else {
-            exitEmojiSearch()
+            val prevMode = activeSearchMode
+            exitInlineSearch()
+            if (prevMode == ActiveSearchMode.CLIPBOARD) {
+                clipboardFilterQuery = ""
+                callbacks.onSwitchPage(KeyboardPage.CLIPBOARD)
+            } else if (prevMode == ActiveSearchMode.EMOJI) {
+                callbacks.onSwitchPage(KeyboardPage.EMOJI)
+            }
         }
     }
 
-    private fun enterEmojiSearch() {
-        emojiSearchMode = true
-        emojiSearchQuery = ""
+    private fun enterInlineSearch(mode: ActiveSearchMode) {
+        activeSearchMode = mode
+        inlineSearchQuery = if (mode == ActiveSearchMode.CLIPBOARD) clipboardFilterQuery else ""
         controller.setPage(KeyboardPage.QWERTY)
-        renderEmojiSearchBar()
+        renderInlineSearchBar()
+        renderTopStrip()
         renderKeyboardBody()
     }
 
-    fun exitEmojiSearch() {
-        emojiSearchMode = false
-        emojiSearchQuery = ""
-        emojiSearchBar.visibility = View.GONE
+    fun exitInlineSearch() {
+        activeSearchMode = ActiveSearchMode.NONE
+        inlineSearchQuery = ""
+        inlineSearchBar.visibility = View.GONE
     }
 
-    private fun renderEmojiSearchBar() {
-        emojiSearchBar.removeAllViews()
-        emojiSearchBar.visibility = View.VISIBLE
+    private fun renderInlineSearchBar() {
+        inlineSearchBar.removeAllViews()
+        if (activeSearchMode == ActiveSearchMode.NONE) {
+            inlineSearchBar.visibility = View.GONE
+            return
+        }
+        inlineSearchBar.visibility = View.VISIBLE
 
         val closeBtn = iconButton(R.drawable.ic_close, active = false) {
-            exitEmojiSearch()
-            callbacks.onSwitchPage(KeyboardPage.EMOJI)
+            val prevMode = activeSearchMode
+            exitInlineSearch()
+            callbacks.onSwitchPage(
+                if (prevMode == ActiveSearchMode.CLIPBOARD) KeyboardPage.CLIPBOARD else KeyboardPage.EMOJI
+            )
         }
-        emojiSearchBar.addView(closeBtn, LayoutParams(dp(34), dp(34)).apply { setMargins(0, 0, dp(4), 0) })
+        inlineSearchBar.addView(closeBtn, LayoutParams(dp(34), dp(34)).apply { setMargins(0, 0, dp(4), 0) })
 
+        val hintText = if (activeSearchMode == ActiveSearchMode.CLIPBOARD) "Search clips..." else "Search emojis..."
         val queryChip = TextView(context).apply {
-            text = if (emojiSearchQuery.isEmpty()) "Type to search..." else emojiSearchQuery
-            setTextColor(if (emojiSearchQuery.isEmpty()) palette.mutedTextColor else palette.textColor)
+            text = if (inlineSearchQuery.isEmpty()) hintText else inlineSearchQuery
+            setTextColor(if (inlineSearchQuery.isEmpty()) palette.mutedTextColor else palette.textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = keyTypeface
             gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.START
             setPadding(dp(8), 0, dp(8), 0)
             background = roundedDrawable(palette.modKeyBg, dp(8).toFloat())
+            setOnClickListener {
+                if (activeSearchMode == ActiveSearchMode.CLIPBOARD) {
+                    exitInlineSearch()
+                    callbacks.onSwitchPage(KeyboardPage.CLIPBOARD)
+                }
+            }
         }
-        emojiSearchBar.addView(queryChip, LayoutParams(dp(110), dp(32)).apply { setMargins(0, 0, dp(6), 0) })
+        inlineSearchBar.addView(queryChip, LayoutParams(dp(112), dp(32)).apply { setMargins(0, 0, dp(6), 0) })
 
-        val matches = if (emojiSearchQuery.isBlank()) {
-            recentEmojis.ifEmpty { listOf("🔥", "😂", "❤️", "👍", "✨", "🚀") }
+        val strip = if (activeSearchMode == ActiveSearchMode.CLIPBOARD) {
+            val matches = ClipboardAnalyzer.filterHistoryItems(historyItems, inlineSearchQuery)
+            ClipboardSheetView.createHorizontalSearchStrip(context, palette, keyTypeface, matches) { clipText ->
+                exitInlineSearch()
+                callbacks.onCommitChar(clipText)
+            }
         } else {
-            EmojiCatalog.search(emojiSearchQuery, limit = 24)
+            val matches = if (inlineSearchQuery.isBlank()) {
+                recentEmojis.ifEmpty { listOf("🔥", "😂", "❤️", "👍", "✨", "🚀") }
+            } else {
+                EmojiCatalog.search(inlineSearchQuery, limit = 24)
+            }
+            EmojiSheetView.createHorizontalSearchStrip(context, palette, matches) { emoji ->
+                callbacks.onCommitEmoji(emoji)
+                exitInlineSearch()
+            }
         }
-        val strip = EmojiSheetView.createHorizontalSearchStrip(context, palette, matches) { emoji ->
-            callbacks.onCommitEmoji(emoji)
-            exitEmojiSearch()
-        }
-        emojiSearchBar.addView(strip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        inlineSearchBar.addView(strip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
 
     private fun renderTopStrip() {
@@ -512,7 +555,7 @@ class LocalKeyKeyboardView(
             KeyboardPage.SYMBOLS_1 -> mountGrid(KeyboardLayouts.symbols1Rows, isQwerty = false)
             KeyboardPage.SYMBOLS_2 -> mountGrid(KeyboardLayouts.symbols2Rows, isQwerty = false)
             KeyboardPage.EMOJI -> {
-                exitEmojiSearch()
+                exitInlineSearch()
                 keyboardBody.addView(
                     EmojiSheetView(
                         context = context,
@@ -525,13 +568,49 @@ class LocalKeyKeyboardView(
                         },
                         onEmojiClick = { emoji -> callbacks.onCommitEmoji(emoji) },
                         onBackToAbc = { callbacks.onSwitchPage(KeyboardPage.QWERTY) },
-                        onOpenSearch = { enterEmojiSearch() },
+                        onOpenSearch = { enterInlineSearch(ActiveSearchMode.EMOJI) },
                         onBackspace = { callbacks.onBackspace() }
                     )
                 )
             }
-            KeyboardPage.CLIPBOARD -> keyboardBody.addView(buildClipboardSheet())
-            KeyboardPage.VOICE -> keyboardBody.addView(buildVoiceSheet())
+            KeyboardPage.CLIPBOARD -> {
+                exitInlineSearch()
+                keyboardBody.addView(
+                    ClipboardSheetView(
+                        context = context,
+                        palette = palette,
+                        keyTypeface = keyTypeface,
+                        activeHistoryType = activeHistoryType,
+                        historyItems = historyItems,
+                        searchQuery = clipboardFilterQuery,
+                        onSwitchToAbc = {
+                            clipboardFilterQuery = ""
+                            callbacks.onSwitchPage(KeyboardPage.QWERTY)
+                        },
+                        onSelectHistoryType = { type -> callbacks.onOpenHistory(type) },
+                        onOpenSearch = { enterInlineSearch(ActiveSearchMode.CLIPBOARD) },
+                        onClearSearchFilter = {
+                            clipboardFilterQuery = ""
+                            renderKeyboardBody()
+                        },
+                        onClearHistoryType = { type ->
+                            clipboardFilterQuery = ""
+                            callbacks.onClearHistoryType(type)
+                        },
+                        onPasteText = { text -> callbacks.onCommitChar(text) },
+                        onAnalyzeClipWithAi = { text ->
+                            clipboardFilterQuery = ""
+                            callbacks.onAnalyzeClipWithAi(text)
+                        },
+                        onTogglePin = { id, type -> callbacks.onToggleHistoryPin(id, type) },
+                        onDeleteItem = { id, type -> callbacks.onDeleteHistoryItem(id, type) }
+                    )
+                )
+            }
+            KeyboardPage.VOICE -> {
+                exitInlineSearch()
+                keyboardBody.addView(buildVoiceSheet())
+            }
         }
     }
 
@@ -620,94 +699,6 @@ class LocalKeyKeyboardView(
     private fun dismissPopups() {
         dismissKeyPreview()
         dismissAlternatesPopup()
-    }
-
-    private fun buildClipboardSheet(): LinearLayout {
-        val root = LinearLayout(context).apply { orientation = VERTICAL }
-        val tabs = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(2), 0, dp(6))
-        }
-        tabs.addView(
-            pillButton("ABC", accent = false) { callbacks.onSwitchPage(KeyboardPage.QWERTY) },
-            LayoutParams(dp(50), dp(34)).apply { setMargins(dp(2), 0, dp(3), 0) }
-        )
-        listOf(
-            HistoryEntryType.CLIPBOARD to "Clip",
-            HistoryEntryType.VTT to "Voice",
-            HistoryEntryType.AI_EDIT to "AI",
-            HistoryEntryType.TYPED to "Draft"
-        ).forEach { (type, label) ->
-            tabs.addView(
-                pillButton(label, accent = type == activeHistoryType) { callbacks.onOpenHistory(type) },
-                LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-            )
-        }
-        tabs.addView(
-            pillButton("Clear", accent = false) { callbacks.onClearHistoryType(activeHistoryType) },
-            LayoutParams(dp(48), dp(34)).apply { setMargins(dp(3), 0, dp(2), 0) }
-        )
-        root.addView(tabs)
-
-        val listContainer = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(4))
-        }
-        if (historyItems.isEmpty()) {
-            listContainer.addView(
-                TextView(context).apply {
-                    text = "No ${activeHistoryType.name.lowercase()} items stored locally."
-                    setTextColor(palette.mutedTextColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    gravity = Gravity.CENTER
-                    setPadding(dp(12), dp(42), dp(12), dp(42))
-                }
-            )
-        } else {
-            historyItems.forEach { item ->
-                val row = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = roundedDrawable(palette.keyBg, dp(8).toFloat())
-                    setPadding(dp(10), dp(7), dp(6), dp(7))
-                }
-                row.addView(
-                    TextView(context).apply {
-                        text = "${item.text}  (${item.compressedBytes}B)"
-                        setTextColor(palette.textColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        maxLines = 2
-                        setOnClickListener {
-                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            callbacks.onCommitChar(item.text)
-                        }
-                    },
-                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                )
-                row.addView(
-                    pillButton(if (item.isPinned) "Pinned" else "Pin", accent = item.isPinned) {
-                        callbacks.onToggleHistoryPin(item.id, item.entryType)
-                    },
-                    LayoutParams(dp(54), dp(30)).apply { setMargins(dp(4), 0, dp(2), 0) }
-                )
-                row.addView(
-                    pillButton("✕", accent = false) {
-                        callbacks.onDeleteHistoryItem(item.id, item.entryType)
-                    },
-                    LayoutParams(dp(32), dp(30)).apply { setMargins(dp(2), 0, 0, 0) }
-                )
-                listContainer.addView(
-                    row,
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        setMargins(0, dp(3), 0, dp(3))
-                    }
-                )
-            }
-        }
-        val scroll = ScrollView(context).apply { addView(listContainer) }
-        root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(192)))
-        return root
     }
 
     private fun buildVoiceSheet(): LinearLayout {

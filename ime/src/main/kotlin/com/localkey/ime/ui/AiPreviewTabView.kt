@@ -163,9 +163,14 @@ class AiPreviewTabView(
             setPadding(0, 0, 0, dp(4))
         }
         val diffSummary = TextDiffUtil.summarizeWordDiff(state.originalText, state.proposedText)
+        val headerMeta = if (state.sourceLabel.isNotBlank()) {
+            "${state.sourceLabel} • $diffSummary"
+        } else {
+            diffSummary
+        }
         metaRow.addView(
             TextView(context).apply {
-                text = diffSummary
+                text = headerMeta
                 setTextColor(palette.mutedTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 maxLines = 1

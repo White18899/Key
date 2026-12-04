@@ -74,6 +74,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var pendingAiEdit: PendingAiEdit? = null
     private var appliedAiEdit: PendingAiEdit? = null
     private var aiPreviewState = AiPreviewState()
+    private var aiClipSourceText: String? = null
     private var selectedTone: String = "concise"
     private var activeAiRequestId: Long = 0L
     private var activeSttMode: SttMode = SttMode.ZIPFORMER_STREAMING
@@ -90,6 +91,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             aiService = null
             pendingAiEdit = null
             activeAiRequestId += 1L
+            aiClipSourceText = null
             aiPreviewState = AiPreviewState()
             mainHandler.post {
                 keyboardView?.clearAiPreview()
@@ -140,7 +142,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         controller.clearPendingUndo()
-        keyboardView?.exitEmojiSearch()
+        keyboardView?.exitInlineSearch()
         keyboardView?.hideTransientBanner()
         if (aiPreviewState.isVisible) {
             cancelAiPreviewSession()
@@ -169,8 +171,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     // --- KeyboardCallbacks ---
 
     override fun onCommitChar(text: String) {
-        if (keyboardView?.isEmojiSearchActive() == true) {
-            keyboardView?.handleEmojiSearchChar(text)
+        if (keyboardView?.isInlineSearchActive() == true) {
+            keyboardView?.handleInlineSearchChar(text)
             return
         }
         val ic = currentInputConnection ?: return
@@ -193,8 +195,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onBackspace() {
-        if (keyboardView?.isEmojiSearchActive() == true) {
-            keyboardView?.handleEmojiSearchBackspace()
+        if (keyboardView?.isInlineSearchActive() == true) {
+            keyboardView?.handleInlineSearchBackspace()
             return
         }
         val ic = currentInputConnection ?: return
@@ -224,6 +226,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onSpaceTap() {
+        if (keyboardView?.isInlineSearchActive() == true) {
+            keyboardView?.handleInlineSearchChar(" ")
+            return
+        }
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
         val wordCtx = KeyboardInputController.extractWordContext(before)
@@ -323,6 +329,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onOpenAiPreview(mode: AiPreviewMode) {
+        if (!aiPreviewState.isVisible) {
+            aiClipSourceText = null
+        }
         if (controller.currentPage != KeyboardPage.QWERTY &&
             controller.currentPage != KeyboardPage.SYMBOLS_1 &&
             controller.currentPage != KeyboardPage.SYMBOLS_2
@@ -335,6 +344,19 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             AiPreviewMode.REPLY -> onActionSuggestReplies()
             AiPreviewMode.TONE -> onActionRewriteTone(selectedTone)
         }
+    }
+
+    override fun onAnalyzeClipWithAi(clipText: String) {
+        if (isSensitiveContext()) {
+            refreshStatusBanner("AI disabled in password / incognito field")
+            return
+        }
+        val cleanClip = clipText.trim()
+        if (cleanClip.isEmpty()) return
+        aiClipSourceText = cleanClip
+        controller.setPage(KeyboardPage.QWERTY)
+        keyboardView?.refreshLayout()
+        onActionFixGrammar()
     }
 
     override fun onRetryAiPreview() {
@@ -369,22 +391,24 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val requestId = startNextAiRequest()
         pendingAiEdit = null
         appliedAiEdit = null
+        val clipOverride = aiClipSourceText
         aiPreviewState = AiPreviewState(
             isVisible = true,
             mode = AiPreviewMode.REPLY,
             tone = selectedTone,
             status = AiPreviewStatus.LOADING,
-            llmLabel = currentLlmLabel()
+            llmLabel = currentLlmLabel(),
+            sourceLabel = if (clipOverride != null) "Clip" else ""
         )
         keyboardView?.showAiPreviewState(aiPreviewState)
 
         storageExecutor.execute {
-            val latestClip = historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 1)
+            val latestClip = clipOverride ?: historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 1)
                 .firstOrNull()?.text
             val contextMessage = latestClip
                 ?: currentInputConnection?.getTextBeforeCursor(256, 0)?.toString()?.takeIf { it.isNotBlank() }
                 ?: "Hey, are you free later?"
-            val currentDraft = if (latestClip != null) {
+            val currentDraft = if (clipOverride == null && latestClip != null) {
                 currentInputConnection?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
             } else {
                 ""
@@ -461,7 +485,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             refreshStatusBanner("AI disabled in password / incognito field")
             return
         }
-        val draft = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
+        val clipOverride = aiClipSourceText
+        val draft = clipOverride ?: currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
+        val sourceLabel = if (clipOverride != null) "Clip" else ""
         if (draft.isBlank()) {
             activeAiRequestId += 1L
             runCatching { aiService?.cancelTextGeneration() }
@@ -473,6 +499,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 tone = selectedTone,
                 status = AiPreviewStatus.EMPTY_INPUT,
                 llmLabel = currentLlmLabel(),
+                sourceLabel = sourceLabel,
                 statusMessage = emptyPrompt
             )
             keyboardView?.showAiPreviewState(aiPreviewState)
@@ -488,6 +515,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             tone = selectedTone,
             status = AiPreviewStatus.LOADING,
             llmLabel = currentLlmLabel(),
+            sourceLabel = sourceLabel,
             originalText = draft
         )
         keyboardView?.showAiPreviewState(aiPreviewState)
@@ -554,6 +582,15 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onActionApplyAiEdit() {
         val edit = pendingAiEdit ?: aiPreviewState.toPendingEdit() ?: return
         val ic = currentInputConnection ?: return
+        if (aiClipSourceText != null) {
+            ic.commitText(edit.proposedText, 1)
+            appliedAiEdit = edit.copy(originalText = "")
+            pendingAiEdit = null
+            aiPreviewState = aiPreviewState.copy(status = AiPreviewStatus.APPLIED)
+            keyboardView?.showAiPreviewState(aiPreviewState)
+            refreshSuggestionsAsync()
+            return
+        }
         val currentBefore = ic.getTextBeforeCursor(edit.originalText.length, 0)?.toString()
         if (currentBefore == edit.originalText) {
             ic.deleteSurroundingText(edit.originalText.length, 0)
@@ -575,7 +612,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val currentBefore = ic.getTextBeforeCursor(applied.proposedText.length, 0)?.toString()
         if (currentBefore == applied.proposedText) {
             ic.deleteSurroundingText(applied.proposedText.length, 0)
-            ic.commitText(applied.originalText, 1)
+            if (applied.originalText.isNotEmpty()) {
+                ic.commitText(applied.originalText, 1)
+            }
         }
         cancelAiPreviewSession()
         refreshStatusBanner("Reverted ${applied.label}")
@@ -598,6 +637,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         runCatching { aiService?.cancelTextGeneration() }
         pendingAiEdit = null
         appliedAiEdit = null
+        aiClipSourceText = null
         aiPreviewState = AiPreviewState()
         keyboardView?.clearAiPreview()
     }
@@ -616,6 +656,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             tone = selectedTone,
             status = AiPreviewStatus.ERROR,
             llmLabel = currentLlmLabel(),
+            sourceLabel = if (aiClipSourceText != null) "Clip" else "",
             originalText = originalText,
             statusMessage = message
         )

@@ -1,0 +1,380 @@
+package com.localkey.ime.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.localkey.ime.R
+import com.localkey.ime.clipboard.ClipboardAnalyzer
+import com.localkey.storage.history.DecodedHistoryItem
+import com.localkey.storage.history.HistoryEntryType
+
+/**
+ * Enhanced local clipboard sheet:
+ *  - Keyboard-powered live search trigger + active filter banner
+ *  - Relative timestamps ("Just now", "4m ago") replacing byte counts
+ *  - Smart offline OTP and Clean-URL quick-paste chips
+ *  - One-tap Sparkle button feeding any clip directly into the AI Preview Tab
+ */
+@SuppressLint("ViewConstructor")
+class ClipboardSheetView(
+    context: Context,
+    private val palette: KeyboardThemePalette,
+    private val keyTypeface: Typeface,
+    private val activeHistoryType: HistoryEntryType,
+    private val historyItems: List<DecodedHistoryItem>,
+    private val searchQuery: String,
+    private val onSwitchToAbc: () -> Unit,
+    private val onSelectHistoryType: (HistoryEntryType) -> Unit,
+    private val onOpenSearch: () -> Unit,
+    private val onClearSearchFilter: () -> Unit,
+    private val onClearHistoryType: (HistoryEntryType) -> Unit,
+    private val onPasteText: (String) -> Unit,
+    private val onAnalyzeClipWithAi: (String) -> Unit,
+    private val onTogglePin: (String, HistoryEntryType) -> Unit,
+    private val onDeleteItem: (String, HistoryEntryType) -> Unit
+) : LinearLayout(context) {
+
+    init {
+        orientation = VERTICAL
+        render()
+    }
+
+    private fun render() {
+        val filtered = ClipboardAnalyzer.filterHistoryItems(historyItems, searchQuery)
+        val nowMs = System.currentTimeMillis()
+
+        val tabs = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        tabs.addView(
+            pillButton("ABC", accent = false, onClick = onSwitchToAbc),
+            LayoutParams(dp(48), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+        )
+        listOf(
+            HistoryEntryType.CLIPBOARD to "Clip",
+            HistoryEntryType.VTT to "Voice",
+            HistoryEntryType.AI_EDIT to "AI",
+            HistoryEntryType.TYPED to "Draft"
+        ).forEach { (type, label) ->
+            tabs.addView(
+                pillButton(label, accent = type == activeHistoryType) { onSelectHistoryType(type) },
+                LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
+            )
+        }
+        tabs.addView(
+            ImageView(context).apply {
+                setImageResource(R.drawable.ic_search)
+                setColorFilter(if (searchQuery.isNotBlank()) Color.WHITE else palette.mutedTextColor)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(7), dp(7), dp(7), dp(7))
+                background = roundedDrawable(
+                    if (searchQuery.isNotBlank()) palette.accentBg else palette.modKeyBg,
+                    dp(8).toFloat()
+                )
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onOpenSearch()
+                }
+            },
+            LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+        )
+        tabs.addView(
+            pillButton("Clear", accent = false) { onClearHistoryType(activeHistoryType) },
+            LayoutParams(dp(46), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+        )
+        addView(tabs)
+
+        if (searchQuery.isNotBlank()) {
+            val filterRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedDrawable(palette.topBarBg, dp(8).toFloat())
+                setPadding(dp(10), dp(4), dp(6), dp(4))
+            }
+            filterRow.addView(
+                TextView(context).apply {
+                    text = "Filter: \"$searchQuery\" (${filtered.size})"
+                    setTextColor(palette.mutedTextColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            filterRow.addView(
+                pillButton("Reset", accent = false, onClick = onClearSearchFilter),
+                LayoutParams(dp(52), dp(26))
+            )
+            addView(
+                filterRow,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(dp(2), 0, dp(2), dp(4))
+                }
+            )
+        }
+
+        val listContainer = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(2), dp(2), dp(2), dp(4))
+        }
+        if (filtered.isEmpty()) {
+            val emptyMessage = if (searchQuery.isNotBlank()) {
+                "No ${activeHistoryType.name.lowercase()} matches \"$searchQuery\"."
+            } else {
+                "No ${activeHistoryType.name.lowercase()} items stored locally."
+            }
+            listContainer.addView(
+                TextView(context).apply {
+                    text = emptyMessage
+                    setTextColor(palette.mutedTextColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(42), dp(12), dp(42))
+                }
+            )
+        } else {
+            filtered.forEach { item ->
+                listContainer.addView(
+                    buildClipCard(item, nowMs),
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        setMargins(0, dp(3), 0, dp(3))
+                    }
+                )
+            }
+        }
+
+        val scroll = ScrollView(context).apply { addView(listContainer) }
+        val scrollHeight = if (searchQuery.isNotBlank()) dp(162) else dp(192)
+        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, scrollHeight))
+    }
+
+    private fun buildClipCard(item: DecodedHistoryItem, nowMs: Long): LinearLayout {
+        val insights = ClipboardAnalyzer.analyze(item.text, item.createdAtMs, nowMs)
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = roundedDrawable(palette.keyBg, dp(10).toFloat())
+            setPadding(dp(10), dp(7), dp(6), dp(7))
+        }
+
+        val mainRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        mainRow.addView(
+            TextView(context).apply {
+                text = item.text
+                setTextColor(palette.textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = keyTypeface
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onPasteText(item.text)
+                }
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        mainRow.addView(
+            ImageView(context).apply {
+                setImageResource(R.drawable.ic_sparkle)
+                setColorFilter(Color.parseColor("#8AB4F8"))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                background = roundedDrawable(palette.modKeyBg, dp(8).toFloat())
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onAnalyzeClipWithAi(item.text)
+                }
+            },
+            LayoutParams(dp(30), dp(30)).apply { setMargins(dp(4), 0, dp(2), 0) }
+        )
+        mainRow.addView(
+            pillButton(if (item.isPinned) "Pinned" else "Pin", accent = item.isPinned) {
+                onTogglePin(item.id, item.entryType)
+            },
+            LayoutParams(dp(48), dp(30)).apply { setMargins(dp(2), 0, dp(2), 0) }
+        )
+        mainRow.addView(
+            pillButton("✕", accent = false) {
+                onDeleteItem(item.id, item.entryType)
+            },
+            LayoutParams(dp(30), dp(30)).apply { setMargins(dp(2), 0, 0, 0) }
+        )
+        card.addView(mainRow)
+
+        val metaRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5), 0, 0)
+        }
+        val metaText = buildString {
+            append(insights.relativeTime)
+            if (item.isPinned) append(" • Pinned")
+        }
+        metaRow.addView(
+            TextView(context).apply {
+                text = metaText
+                setTextColor(palette.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                maxLines = 1
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        val otp = insights.otpCode
+        if (otp != null) {
+            metaRow.addView(
+                smartChip("OTP: $otp", accent = true) { onPasteText(otp) },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(24)).apply { setMargins(dp(4), 0, 0, 0) }
+            )
+        }
+
+        val cleanUrl = insights.cleanUrl
+        if (cleanUrl != null) {
+            metaRow.addView(
+                smartChip("Clean URL (-${cleanUrl.removedTrackerCount})", accent = false) {
+                    onPasteText(cleanUrl.cleanUrl)
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(24)).apply { setMargins(dp(4), 0, 0, 0) }
+            )
+        }
+        card.addView(metaRow)
+        return card
+    }
+
+    private fun smartChip(label: String, accent: Boolean, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            setTextColor(if (accent) Color.WHITE else Color.parseColor("#8AB4F8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = keyTypeface
+            gravity = Gravity.CENTER
+            maxLines = 1
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(if (accent) palette.accentBg else palette.topBarBg)
+                if (!accent) {
+                    setStroke(dp(1), palette.dividerColor)
+                }
+                cornerRadius = dp(6).toFloat()
+            }
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+        }
+
+    private fun pillButton(label: String, accent: Boolean, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            setTextColor(palette.textColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = keyTypeface
+            gravity = Gravity.CENTER
+            maxLines = 1
+            background = roundedDrawable(if (accent) palette.accentBg else palette.modKeyBg, dp(8).toFloat())
+            setPadding(dp(5), 0, dp(5), 0)
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+        }
+
+    private fun roundedDrawable(color: Int, radiusPx: Float): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(color)
+            cornerRadius = radiusPx
+        }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+
+    companion object {
+        fun createHorizontalSearchStrip(
+            context: Context,
+            palette: KeyboardThemePalette,
+            typeface: Typeface,
+            matches: List<DecodedHistoryItem>,
+            onClipClick: (String) -> Unit
+        ): HorizontalScrollView {
+            val dp10 = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                10f,
+                context.resources.displayMetrics
+            ).toInt()
+            val dp6 = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                6f,
+                context.resources.displayMetrics
+            ).toInt()
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            if (matches.isEmpty()) {
+                row.addView(
+                    TextView(context).apply {
+                        text = "No matching clips"
+                        setTextColor(palette.mutedTextColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setPadding(dp6, 0, dp6, 0)
+                    }
+                )
+            } else {
+                matches.take(12).forEach { item ->
+                    val otp = ClipboardAnalyzer.extractOtpCode(item.text)
+                    val labelText = if (otp != null) "OTP: $otp" else item.text.replace('\n', ' ').take(24)
+                    val chip = TextView(context).apply {
+                        text = labelText
+                        setTextColor(if (otp != null) Color.WHITE else palette.textColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        this.typeface = typeface
+                        gravity = Gravity.CENTER_VERTICAL
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            setColor(if (otp != null) palette.accentBg else palette.keyBg)
+                            cornerRadius = dp10.toFloat()
+                        }
+                        setPadding(dp10, dp6 / 2, dp10, dp6 / 2)
+                        setOnClickListener {
+                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onClipClick(otp ?: item.text)
+                        }
+                    }
+                    row.addView(
+                        chip,
+                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                            setMargins(0, 0, dp6, 0)
+                        }
+                    )
+                }
+            }
+            return HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(row)
+            }
+        }
+    }
+}

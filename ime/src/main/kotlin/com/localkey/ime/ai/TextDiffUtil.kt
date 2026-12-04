@@ -38,6 +38,7 @@ data class AiPreviewState(
     val tone: String = "concise",
     val status: AiPreviewStatus = AiPreviewStatus.IDLE,
     val llmLabel: String = "0.6B",
+    val sourceLabel: String = "",
     val originalText: String = "",
     val streamingText: String = "",
     val proposedText: String = "",
