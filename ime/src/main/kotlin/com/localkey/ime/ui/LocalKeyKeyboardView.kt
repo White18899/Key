@@ -484,10 +484,18 @@ class LocalKeyKeyboardView(
                 showAiDrawer = true
                 renderTopStrip()
             },
-            LayoutParams(dp(38), dp(34)).apply { setMargins(0, 0, dp(2), 0) }
+            LayoutParams(dp(36), dp(34)).apply { setMargins(0, 0, dp(2), 0) }
         )
 
         if (hasTypedInField && currentSuggestions.isNotEmpty()) {
+            // Keep Clipboard 1 tap away even while typing suggestions are shown
+            topStripContainer.addView(
+                iconButton(R.drawable.ic_clipboard, active = controller.currentPage == KeyboardPage.CLIPBOARD) {
+                    toggleClipboardSheet()
+                },
+                LayoutParams(dp(36), dp(34)).apply { setMargins(0, 0, dp(2), 0) }
+            )
+
             // Sleek borderless typographic suggestion strip
             currentSuggestions.forEachIndexed { index, candidate ->
                 if (index > 0) {
@@ -514,11 +522,7 @@ class LocalKeyKeyboardView(
             // Clean evenly-spaced idle tools (zero debug clutter)
             val tools = listOf(
                 Triple(R.drawable.ic_clipboard, controller.currentPage == KeyboardPage.CLIPBOARD) {
-                    if (controller.currentPage == KeyboardPage.CLIPBOARD) {
-                        callbacks.onSwitchPage(KeyboardPage.QWERTY)
-                    } else {
-                        callbacks.onOpenHistory(activeHistoryType)
-                    }
+                    toggleClipboardSheet()
                 },
                 Triple(R.drawable.ic_emoji, controller.currentPage == KeyboardPage.EMOJI) {
                     if (controller.currentPage == KeyboardPage.EMOJI) {
@@ -543,8 +547,16 @@ class LocalKeyKeyboardView(
             iconButton(R.drawable.ic_mic, active = controller.currentPage == KeyboardPage.VOICE) {
                 callbacks.onActionMic()
             },
-            LayoutParams(dp(38), dp(34)).apply { setMargins(dp(2), 0, 0, 0) }
+            LayoutParams(dp(36), dp(34)).apply { setMargins(dp(2), 0, 0, 0) }
         )
+    }
+
+    private fun toggleClipboardSheet() {
+        if (controller.currentPage == KeyboardPage.CLIPBOARD) {
+            callbacks.onSwitchPage(KeyboardPage.QWERTY)
+        } else {
+            callbacks.onOpenHistory(activeHistoryType)
+        }
     }
 
     private fun renderKeyboardBody() {
