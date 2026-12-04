@@ -10,3 +10,5 @@ local.properties
 *.keystore
 !debug.keystore
 /models/
+/third_party/
+core-native/src/main/jniLibs/

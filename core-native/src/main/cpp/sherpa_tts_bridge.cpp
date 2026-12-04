@@ -121,7 +121,7 @@ SynthesizedAudio SherpaTtsBridge::generate(const std::string& text, int speakerI
     if (audio->samples && audio->n > 0) {
         out.samples.assign(audio->samples, audio->samples + audio->n);
     }
-    SherpaOnnxDestroyOfflineAudio(audio);
+    SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio);
 #else
     (void)text;
     (void)speakerId;

@@ -29,8 +29,6 @@ bool LlamaBridge::loadModel(const std::string& modelPath, int nCtx, int nThreads
 
     llama_backend_init();
     llama_model_params mparams = llama_model_default_params();
-    mparams.use_mmap = true;
-    mparams.use_mlock = false;
 
     llama_model* model = llama_model_load_from_file(modelPath.c_str(), mparams);
     if (!model) {

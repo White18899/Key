@@ -6,32 +6,44 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-fun hasInstalledNdkAndCmake(): Boolean {
-    val forceNative = project.findProperty("enableNative")?.toString()?.toBoolean()
-    if (forceNative != null) return forceNative
-
+fun resolveSdkPath(): String? {
     val localProps = Properties().apply {
         val file = rootProject.file("local.properties")
         if (file.exists()) file.inputStream().use(::load)
     }
-    val sdkPath = localProps.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME") ?: return false
-    val ndkDir = File(sdkPath, "ndk")
-    val cmakeDir = File(sdkPath, "cmake")
-    val hasNdk = ndkDir.exists() && (ndkDir.listFiles()?.any { it.isDirectory } == true)
-    val hasCmake = cmakeDir.exists() && (cmakeDir.listFiles()?.any { it.isDirectory } == true)
-    return hasNdk && hasCmake
+    return localProps.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME")
 }
 
-val nativeBuildEnabled = hasInstalledNdkAndCmake()
+fun findInstalledSubdir(subpath: String): String? {
+    val sdkPath = resolveSdkPath() ?: return null
+    val dir = File(sdkPath, subpath)
+    if (!dir.exists()) return null
+    return dir.listFiles()?.filter { it.isDirectory }?.maxOfOrNull { it.name }
+}
+
+val installedNdkVersion = findInstalledSubdir("ndk")
+val installedCmakeVersion = findInstalledSubdir("cmake")
+val forceNative = project.findProperty("enableNative")?.toString()?.toBoolean()
+val nativeBuildEnabled = forceNative ?: (installedNdkVersion != null && installedCmakeVersion != null)
 
 android {
     namespace = "com.localkey.nativebridge"
     compileSdk = 36
+    if (installedNdkVersion != null) {
+        ndkVersion = installedNdkVersion
+    }
 
     defaultConfig {
         minSdk = 29
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+        if (nativeBuildEnabled) {
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DANDROID_STL=c++_shared")
+                }
+            }
         }
         buildConfigField("boolean", "NATIVE_BUILD_ENABLED", nativeBuildEnabled.toString())
     }
@@ -44,6 +56,9 @@ android {
         externalNativeBuild {
             cmake {
                 path = file("src/main/cpp/CMakeLists.txt")
+                if (installedCmakeVersion != null) {
+                    version = installedCmakeVersion
+                }
             }
         }
     }
