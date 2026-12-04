@@ -144,6 +144,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         controller.clearPendingUndo()
         keyboardView?.exitInlineSearch()
         keyboardView?.hideTransientBanner()
+        keyboardView?.hideTtsStatusTab()
         if (aiPreviewState.isVisible) {
             cancelAiPreviewSession()
         }
@@ -797,23 +798,41 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onActionSpeak() {
         val voiceId = ttsPreferences.getSelectedVoiceId()
-        val draft = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
+        val draft = currentInputConnection?.getTextBeforeCursor(2000, 0)?.toString().orEmpty()
         if (draft.isBlank()) {
             refreshStatusBanner("Type text to read aloud ($voiceId)")
             return
         }
+        keyboardView?.updateTtsProgress(voiceId, "preparing", 0, 1, draft.trim().take(80))
         aiService?.speakText(draft, voiceId, object : ITtsCallback.Stub() {
-            override fun onPlaybackStarted() {
-                mainHandler.post { refreshStatusBanner("Speaking ($voiceId)...") }
+            override fun onProgress(phase: String?, currentSegment: Int, totalSegments: Int, segmentText: String?) {
+                mainHandler.post {
+                    keyboardView?.updateTtsProgress(
+                        voiceId = voiceId,
+                        phase = phase.orEmpty().ifBlank { "speaking" },
+                        currentSegment = currentSegment,
+                        totalSegments = totalSegments,
+                        segmentText = segmentText.orEmpty()
+                    )
+                }
             }
+            override fun onPlaybackStarted() {}
             override fun onPlaybackFinished() {
-                val mode = if (ttsPreferences.isReplayCacheEnabled()) "replay cache" else "zero-disk stream"
-                mainHandler.post { refreshStatusBanner("TTS finished ($mode)") }
+                mainHandler.post {
+                    keyboardView?.updateTtsProgress(voiceId, "finished", 1, 1, "")
+                }
             }
             override fun onError(code: Int, message: String?) {
-                mainHandler.post { refreshStatusBanner(message ?: "TTS unavailable") }
+                mainHandler.post {
+                    keyboardView?.updateTtsProgress(voiceId, "error", 0, 1, message ?: "TTS unavailable")
+                }
             }
         })
+    }
+
+    override fun onActionStopSpeak() {
+        runCatching { aiService?.stopSpeaking() }
+        keyboardView?.hideTtsStatusTab()
     }
 
     override fun onToggleIncognito() {

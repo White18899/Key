@@ -61,6 +61,7 @@ interface KeyboardCallbacks {
     fun onActionCancelMic()
     fun onToggleSttMode()
     fun onActionSpeak()
+    fun onActionStopSpeak()
     fun onToggleIncognito()
     fun onOpenSettings()
     fun onOpenHistory(type: HistoryEntryType)
@@ -99,6 +100,7 @@ class LocalKeyKeyboardView(
     private val transientBannerText: TextView
     private val topStripContainer: LinearLayout
     private val aiPreviewTabView: AiPreviewTabView
+    private val ttsStatusTabView: TtsStatusTabView
     private val inlineSearchBar: LinearLayout
     private val keyboardBody: FrameLayout
 
@@ -170,6 +172,13 @@ class LocalKeyKeyboardView(
         aiPreviewTabView = AiPreviewTabView(context, callbacks)
         addView(aiPreviewTabView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        ttsStatusTabView = TtsStatusTabView(
+            context = context,
+            onStopClick = { callbacks.onActionStopSpeak() },
+            onDismissClick = { hideTtsStatusTab() }
+        )
+        addView(ttsStatusTabView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
         inlineSearchBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -209,6 +218,7 @@ class LocalKeyKeyboardView(
         inlineSearchBar.setBackgroundColor(palette.topBarBg)
         renderTopStrip()
         aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
+        ttsStatusTabView.applyPalette(palette, keyTypeface)
         renderKeyboardBody()
     }
 
@@ -232,6 +242,30 @@ class LocalKeyKeyboardView(
         }
         renderTopStrip()
     }
+
+    fun updateTtsProgress(
+        voiceId: String,
+        phase: String,
+        currentSegment: Int,
+        totalSegments: Int,
+        segmentText: String
+    ) {
+        handler.removeCallbacks(hideTtsRunnable)
+        showAiDrawer = false
+        hideTransientBanner()
+        ttsStatusTabView.showProgress(voiceId, phase, currentSegment, totalSegments, segmentText)
+        renderTopStrip()
+        if (phase == "finished") {
+            handler.postDelayed(hideTtsRunnable, 1600L)
+        }
+    }
+
+    fun hideTtsStatusTab() {
+        handler.removeCallbacks(hideTtsRunnable)
+        ttsStatusTabView.hide()
+    }
+
+    private val hideTtsRunnable = Runnable { ttsStatusTabView.hide() }
 
     fun showTransientBanner(message: String, autoHideMs: Long = 3500L) {
         handler.removeCallbacks(hideBannerRunnable)

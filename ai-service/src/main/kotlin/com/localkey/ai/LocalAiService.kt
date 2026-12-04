@@ -194,6 +194,9 @@ class LocalAiService : Service() {
                 rawText = text,
                 voiceId = resolvedVoice,
                 listener = object : TtsEventsListener {
+                    override fun onProgress(phase: String, currentSegment: Int, totalSegments: Int, segmentText: String) {
+                        runCatching { callback.onProgress(phase, currentSegment, totalSegments, segmentText) }
+                    }
                     override fun onPlaybackStarted() {
                         runCatching { callback.onPlaybackStarted() }
                     }

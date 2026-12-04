@@ -12,9 +12,13 @@ import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 interface TtsEventsListener {
+    fun onProgress(phase: String, currentSegment: Int, totalSegments: Int, segmentText: String) {}
     fun onPlaybackStarted()
     fun onPlaybackFinished()
     fun onError(code: Int, message: String)
@@ -34,11 +38,23 @@ class TtsEngine(
     private val preferences: TtsPreferences
 ) {
     private val executor = Executors.newSingleThreadExecutor()
+    private val playbackExecutor = Executors.newSingleThreadExecutor()
     private val streamer = AudioTrackStreamer(File(context.cacheDir, "tts"), cacheCleaner)
     private val osTtsReady = AtomicBoolean(false)
     private var osTts: TextToSpeech? = null
     private var initializedBackendKey: String? = null
     private val kokoroOovLexicon = KokoroOovLexicon()
+    private val activeSessionId = AtomicLong(0L)
+
+    private sealed interface TtsQueueItem {
+        data class Audio(
+            val index: Int,
+            val text: String,
+            val samples: FloatArray,
+            val sampleRate: Int
+        ) : TtsQueueItem
+        data object End : TtsQueueItem
+    }
 
     fun isPackInstalled(packId: String): Boolean =
         modelStore.isPackInstalled(packId, ".onnx")
@@ -50,8 +66,16 @@ class TtsEngine(
             return
         }
 
+        val sessionId = activeSessionId.incrementAndGet()
+        streamer.stop()
+        runCatching { osTts?.stop() }
+
+        val segments = TtsTextSegmenter.splitIntoSegments(normalized)
+        listener.onProgress("preparing", 0, segments.size.coerceAtLeast(1), segments.firstOrNull().orEmpty())
+
         val profile = TtsVoiceCatalog.resolve(voiceId)
         executor.execute {
+            if (activeSessionId.get() != sessionId) return@execute
             val slot = if (profile.backend == TtsBackend.PIPER_HI) {
                 ManagedModelSlot.PIPER_HI_IN
             } else {
@@ -60,15 +84,16 @@ class TtsEngine(
             lifecycleManager.acquireSlot(slot)
 
             when (profile.backend) {
-                TtsBackend.KOKORO_EN -> speakViaKokoro(normalized, profile, listener)
-                TtsBackend.PIPER_HI -> speakViaPiper(normalized, profile, listener)
-                TtsBackend.VITS_JA_OR_OS_FALLBACK -> speakJapanese(normalized, profile, listener)
+                TtsBackend.KOKORO_EN -> speakViaKokoro(normalized, segments, profile, sessionId, listener)
+                TtsBackend.PIPER_HI -> speakViaPiper(normalized, segments, profile, sessionId, listener)
+                TtsBackend.VITS_JA_OR_OS_FALLBACK -> speakJapanese(segments, profile, sessionId, listener)
             }
             lifecycleManager.touchSlot(slot)
         }
     }
 
     fun stop() {
+        activeSessionId.incrementAndGet()
         streamer.stop()
         runCatching { osTts?.stop() }
         cacheCleaner.enforceLimits()
@@ -85,13 +110,20 @@ class TtsEngine(
         runCatching { osTts?.shutdown() }
         osTts = null
         executor.shutdownNow()
+        playbackExecutor.shutdownNow()
     }
 
-    private fun speakViaKokoro(text: String, profile: TtsVoiceProfile, listener: TtsEventsListener) {
+    private fun speakViaKokoro(
+        fullText: String,
+        segments: List<String>,
+        profile: TtsVoiceProfile,
+        sessionId: Long,
+        listener: TtsEventsListener
+    ) {
         if (!NativeEngineBridge.isNativeLoaded) {
             listener.onError(
                 LocalAiService.ERR_MODEL_UNAVAILABLE,
-                "TTS normalized (\"${text.take(40)}\"); compile sherpa-onnx native bridge for Kokoro"
+                "TTS normalized (\"${fullText.take(40)}\"); compile sherpa-onnx native bridge for Kokoro"
             )
             return
         }
@@ -126,7 +158,7 @@ class TtsEngine(
         }
 
         val customLexiconFile = File(modelStore.packDir(TtsVoiceCatalog.PACK_KOKORO_EN), "lexicon-custom.txt")
-        val addedNewOovWords = kokoroOovLexicon.ensureWords(text, baseLexiconFiles, customLexiconFile)
+        val addedNewOovWords = kokoroOovLexicon.ensureWords(fullText, baseLexiconFiles, customLexiconFile)
         val allLexiconFiles = if (customLexiconFile.exists() && customLexiconFile.length() > 0L) {
             baseLexiconFiles + customLexiconFile
         } else {
@@ -154,10 +186,22 @@ class TtsEngine(
             initializedBackendKey = key
         }
 
-        synthesizeAndStream(text, resolveSpeakerId(profile), listener)
+        synthesizeAndStreamSegmented(
+            segments = segments,
+            speakerId = resolveSpeakerId(profile),
+            sessionId = sessionId,
+            fallbackLocale = null,
+            listener = listener
+        )
     }
 
-    private fun speakViaPiper(text: String, profile: TtsVoiceProfile, listener: TtsEventsListener) {
+    private fun speakViaPiper(
+        fullText: String,
+        segments: List<String>,
+        profile: TtsVoiceProfile,
+        sessionId: Long,
+        listener: TtsEventsListener
+    ) {
         if (!NativeEngineBridge.isNativeLoaded) {
             listener.onError(
                 LocalAiService.ERR_MODEL_UNAVAILABLE,
@@ -192,21 +236,22 @@ class TtsEngine(
             initializedBackendKey = key
         }
 
-        val result = NativeEngineBridge.synthesizeTts(text, profile.defaultSpeakerId, 1.0f)
-        if (result == null) {
-            speakViaOfflineAndroidTts(text, Locale.forLanguageTag(profile.languageTag), listener)
-            return
-        }
-        listener.onPlaybackStarted()
-        streamer.playFloatPcm(
-            samples = result.samples,
-            sampleRate = result.sampleRate,
-            saveReplayCache = preferences.isReplayCacheEnabled()
+        synthesizeAndStreamSegmented(
+            segments = segments,
+            speakerId = profile.defaultSpeakerId,
+            sessionId = sessionId,
+            fallbackLocale = Locale.forLanguageTag(profile.languageTag),
+            listener = listener
         )
-        listener.onPlaybackFinished()
     }
 
-    private fun speakJapanese(text: String, profile: TtsVoiceProfile, listener: TtsEventsListener) {
+    private fun speakJapanese(
+        segments: List<String>,
+        profile: TtsVoiceProfile,
+        sessionId: Long,
+        listener: TtsEventsListener
+    ) {
+        val fullText = segments.joinToString(" ")
         if (profile.id == "ja_vits" && NativeEngineBridge.isNativeLoaded && isPackInstalled(TtsVoiceCatalog.PACK_VITS_JA)) {
             val model = modelStore.findFileMatching(TtsVoiceCatalog.PACK_VITS_JA) { it.name.endsWith(".onnx", true) }
             val tokens = modelStore.findFileMatching(TtsVoiceCatalog.PACK_VITS_JA) { it.name.equals("tokens.txt", true) }
@@ -220,30 +265,104 @@ class TtsEngine(
                 )
                 if (ok) {
                     initializedBackendKey = "vits-ja:${model.absolutePath}"
-                    synthesizeAndStream(text, 0, listener)
+                    synthesizeAndStreamSegmented(
+                        segments = segments,
+                        speakerId = 0,
+                        sessionId = sessionId,
+                        fallbackLocale = Locale.JAPANESE,
+                        listener = listener
+                    )
                     return
                 }
             }
         }
-        speakViaOfflineAndroidTts(text, Locale.JAPANESE, listener)
+        speakViaOfflineAndroidTts(fullText, Locale.JAPANESE, listener)
     }
 
-    private fun synthesizeAndStream(text: String, speakerId: Int, listener: TtsEventsListener) {
-        val result = NativeEngineBridge.synthesizeTts(text, speakerId, 1.0f)
-        if (result == null) {
-            listener.onError(LocalAiService.ERR_EXECUTION, "TTS synthesis returned empty audio")
-            return
+    private fun synthesizeAndStreamSegmented(
+        segments: List<String>,
+        speakerId: Int,
+        sessionId: Long,
+        fallbackLocale: Locale?,
+        listener: TtsEventsListener
+    ) {
+        if (segments.isEmpty() || activeSessionId.get() != sessionId) return
+        val total = segments.size
+        val queue = LinkedBlockingQueue<TtsQueueItem>(3)
+
+        playbackExecutor.execute {
+            streamer.beginSession()
+            var started = false
+            try {
+                while (activeSessionId.get() == sessionId) {
+                    val item = queue.poll(80, TimeUnit.MILLISECONDS) ?: continue
+                    if (item is TtsQueueItem.End) break
+                    if (item is TtsQueueItem.Audio) {
+                        if (!started) {
+                            started = true
+                            listener.onPlaybackStarted()
+                        }
+                        listener.onProgress("speaking", item.index, total, item.text)
+                        val completed = streamer.writeChunk(
+                            samples = item.samples,
+                            sampleRate = item.sampleRate,
+                            saveReplayCache = preferences.isReplayCacheEnabled(),
+                            shouldContinue = { activeSessionId.get() == sessionId }
+                        )
+                        if (!completed) break
+                    }
+                }
+            } finally {
+                streamer.endSession()
+                if (started && activeSessionId.get() == sessionId) {
+                    listener.onPlaybackFinished()
+                }
+            }
         }
-        listener.onPlaybackStarted()
-        streamer.playFloatPcm(
-            samples = result.samples,
-            sampleRate = result.sampleRate,
-            saveReplayCache = preferences.isReplayCacheEnabled()
-        )
-        listener.onPlaybackFinished()
+
+        listener.onProgress("generating", 1, total, segments.first())
+        for ((idx0, segment) in segments.withIndex()) {
+            if (activeSessionId.get() != sessionId) break
+            val result = NativeEngineBridge.synthesizeTts(segment, speakerId, 1.0f)
+            if (result == null) {
+                if (idx0 == 0 && fallbackLocale != null) {
+                    offerWithCancel(queue, TtsQueueItem.End, sessionId)
+                    speakViaOfflineAndroidTts(segments.joinToString(" "), fallbackLocale, listener)
+                    return
+                }
+                if (idx0 == 0) {
+                    offerWithCancel(queue, TtsQueueItem.End, sessionId)
+                    listener.onError(LocalAiService.ERR_EXECUTION, "TTS synthesis returned empty audio")
+                    return
+                }
+                continue
+            }
+            offerWithCancel(
+                queue,
+                TtsQueueItem.Audio(
+                    index = idx0 + 1,
+                    text = segment,
+                    samples = result.samples,
+                    sampleRate = result.sampleRate
+                ),
+                sessionId
+            )
+        }
+        offerWithCancel(queue, TtsQueueItem.End, sessionId)
+    }
+
+    private fun offerWithCancel(
+        queue: LinkedBlockingQueue<TtsQueueItem>,
+        item: TtsQueueItem,
+        sessionId: Long
+    ) {
+        while (activeSessionId.get() == sessionId) {
+            if (queue.offer(item, 80, TimeUnit.MILLISECONDS)) return
+        }
     }
 
     private fun speakViaOfflineAndroidTts(text: String, locale: Locale, listener: TtsEventsListener) {
+        listener.onProgress("generating", 1, 1, text.take(64))
         ensureOsTts { ready ->
             if (!ready) {
                 listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, "Offline OS TTS unavailable for ${locale.language}")
@@ -254,7 +373,10 @@ class TtsEngine(
             val utteranceId = UUID.randomUUID().toString()
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {
-                    if (id == utteranceId) listener.onPlaybackStarted()
+                    if (id == utteranceId) {
+                        listener.onProgress("speaking", 1, 1, text.take(64))
+                        listener.onPlaybackStarted()
+                    }
                 }
                 override fun onDone(id: String?) {
                     if (id == utteranceId) listener.onPlaybackFinished()
