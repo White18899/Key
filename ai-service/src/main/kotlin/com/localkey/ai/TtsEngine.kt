@@ -105,12 +105,23 @@ class TtsEngine(
             it.name.equals("tokens.txt", true)
         }
         val espeakDir = File(modelStore.packDir(TtsVoiceCatalog.PACK_KOKORO_EN), "espeak-ng-data")
-        val lexicons = listOf("lexicon-us-en.txt", "lexicon-gb-en.txt")
+        val lexicons = listOf(
+            "lexicon-en-us.txt",
+            "lexicon-us-en.txt",
+            "lexicon-en-gb.txt",
+            "lexicon-gb-en.txt",
+            "lexicon.txt"
+        )
             .mapNotNull { name -> modelStore.findFileMatching(TtsVoiceCatalog.PACK_KOKORO_EN) { it.name.equals(name, true) } }
+            .distinctBy { it.absolutePath }
             .joinToString(",") { it.absolutePath }
 
         if (model == null || voices == null || tokens == null) {
             listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, "Kokoro-82M pack not imported")
+            return
+        }
+        if (lexicons.isEmpty()) {
+            listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, "Kokoro lexicon-en-us.txt missing in kokoro-en")
             return
         }
 
@@ -168,7 +179,18 @@ class TtsEngine(
             initializedBackendKey = key
         }
 
-        synthesizeAndStream(text, profile.defaultSpeakerId, listener)
+        val result = NativeEngineBridge.synthesizeTts(text, profile.defaultSpeakerId, 1.0f)
+        if (result == null) {
+            speakViaOfflineAndroidTts(text, Locale.forLanguageTag(profile.languageTag), listener)
+            return
+        }
+        listener.onPlaybackStarted()
+        streamer.playFloatPcm(
+            samples = result.samples,
+            sampleRate = result.sampleRate,
+            saveReplayCache = preferences.isReplayCacheEnabled()
+        )
+        listener.onPlaybackFinished()
     }
 
     private fun speakJapanese(text: String, profile: TtsVoiceProfile, listener: TtsEventsListener) {
