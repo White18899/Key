@@ -152,6 +152,28 @@ class LocalAiService : Service() {
             )
         }
 
+        override fun simplifyText(text: String, callback: ITextAiCallback) {
+            val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
+            val prompt = Qwen3PromptBuilder.buildSimplifyPrompt(text)
+            val maxTokens = (text.trim().length + 48).coerceIn(64, 160)
+            textAiEngine.runTaskAsync(
+                profile = profile,
+                prompt = prompt,
+                maxTokens = maxTokens,
+                temperature = 0.2f,
+                onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
+                onComplete = { result ->
+                    scheduleNextIdleCheck()
+                    if (result.usedNativeModel && result.text.isNotEmpty()) {
+                        runCatching { callback.onCompleted(result.text) }
+                    } else {
+                        runCatching { callback.onError(ERR_MODEL_UNAVAILABLE, result.statusNote) }
+                    }
+                },
+                onError = { msg -> runCatching { callback.onError(ERR_EXECUTION, msg) } }
+            )
+        }
+
         override fun cancelTextGeneration() {
             textAiEngine.cancelActive()
         }
@@ -189,10 +211,15 @@ class LocalAiService : Service() {
             sttEngine.isPackInstalled(packId)
 
         override fun speakText(text: String, voiceId: String, callback: ITtsCallback) {
+            speakTextAtSpeed(text, voiceId, ttsPreferences.getSpeechSpeed(), callback)
+        }
+
+        override fun speakTextAtSpeed(text: String, voiceId: String, speed: Float, callback: ITtsCallback) {
             val resolvedVoice = voiceId.ifBlank { ttsPreferences.getSelectedVoiceId() }
             ttsEngine.speak(
                 rawText = text,
                 voiceId = resolvedVoice,
+                speed = speed,
                 listener = object : TtsEventsListener {
                     override fun onProgress(phase: String, currentSegment: Int, totalSegments: Int, segmentText: String) {
                         runCatching { callback.onProgress(phase, currentSegment, totalSegments, segmentText) }

@@ -78,6 +78,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var selectedTone: String = "concise"
     private var activeAiRequestId: Long = 0L
     private var activeSttMode: SttMode = SttMode.ZIPFORMER_STREAMING
+    private var lastSpokenText: String = ""
     private var isMicListening: Boolean = false
     private var lastVoicePartial: String = ""
 
@@ -803,12 +804,26 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             refreshStatusBanner("Type text to read aloud ($voiceId)")
             return
         }
-        keyboardView?.updateTtsProgress(voiceId, "preparing", 0, 1, draft.trim().take(80))
-        aiService?.speakText(draft, voiceId, object : ITtsCallback.Stub() {
+        onSpeakText(draft)
+    }
+
+    override fun onSpeakText(text: String) {
+        val clean = text.trim()
+        val voiceId = ttsPreferences.getSelectedVoiceId()
+        if (clean.isEmpty()) {
+            refreshStatusBanner("No text to read aloud ($voiceId)")
+            return
+        }
+        lastSpokenText = clean
+        val speed = ttsPreferences.getSpeechSpeed()
+        val speedLabel = TtsPreferences.formatSpeed(speed)
+        keyboardView?.updateTtsProgress(voiceId, speedLabel, "preparing", 0, 1, clean.take(80))
+        aiService?.speakTextAtSpeed(clean, voiceId, speed, object : ITtsCallback.Stub() {
             override fun onProgress(phase: String?, currentSegment: Int, totalSegments: Int, segmentText: String?) {
                 mainHandler.post {
                     keyboardView?.updateTtsProgress(
                         voiceId = voiceId,
+                        speedLabel = speedLabel,
                         phase = phase.orEmpty().ifBlank { "speaking" },
                         currentSegment = currentSegment,
                         totalSegments = totalSegments,
@@ -819,15 +834,25 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             override fun onPlaybackStarted() {}
             override fun onPlaybackFinished() {
                 mainHandler.post {
-                    keyboardView?.updateTtsProgress(voiceId, "finished", 1, 1, "")
+                    keyboardView?.updateTtsProgress(voiceId, speedLabel, "finished", 1, 1, "")
                 }
             }
             override fun onError(code: Int, message: String?) {
                 mainHandler.post {
-                    keyboardView?.updateTtsProgress(voiceId, "error", 0, 1, message ?: "TTS unavailable")
+                    keyboardView?.updateTtsProgress(voiceId, speedLabel, "error", 0, 1, message ?: "TTS unavailable")
                 }
             }
         })
+    }
+
+    override fun onCycleTtsSpeed() {
+        val next = TtsPreferences.nextSpeed(ttsPreferences.getSpeechSpeed())
+        ttsPreferences.setSpeechSpeed(next)
+        if (lastSpokenText.isNotBlank()) {
+            onSpeakText(lastSpokenText)
+        } else {
+            refreshStatusBanner("TTS speed: ${TtsPreferences.formatSpeed(next)}")
+        }
     }
 
     override fun onActionStopSpeak() {

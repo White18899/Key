@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">LocalKey</string>
+    <string name="read_aloud_label">Read aloud (LocalKey)</string>
 </resources>

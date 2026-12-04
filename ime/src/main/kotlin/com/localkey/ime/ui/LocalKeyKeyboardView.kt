@@ -61,6 +61,8 @@ interface KeyboardCallbacks {
     fun onActionCancelMic()
     fun onToggleSttMode()
     fun onActionSpeak()
+    fun onSpeakText(text: String)
+    fun onCycleTtsSpeed()
     fun onActionStopSpeak()
     fun onToggleIncognito()
     fun onOpenSettings()
@@ -174,6 +176,7 @@ class LocalKeyKeyboardView(
 
         ttsStatusTabView = TtsStatusTabView(
             context = context,
+            onCycleSpeedClick = { callbacks.onCycleTtsSpeed() },
             onStopClick = { callbacks.onActionStopSpeak() },
             onDismissClick = { hideTtsStatusTab() }
         )
@@ -245,6 +248,7 @@ class LocalKeyKeyboardView(
 
     fun updateTtsProgress(
         voiceId: String,
+        speedLabel: String,
         phase: String,
         currentSegment: Int,
         totalSegments: Int,
@@ -253,7 +257,7 @@ class LocalKeyKeyboardView(
         handler.removeCallbacks(hideTtsRunnable)
         showAiDrawer = false
         hideTransientBanner()
-        ttsStatusTabView.showProgress(voiceId, phase, currentSegment, totalSegments, segmentText)
+        ttsStatusTabView.showProgress(voiceId, speedLabel, phase, currentSegment, totalSegments, segmentText)
         renderTopStrip()
         if (phase == "finished") {
             handler.postDelayed(hideTtsRunnable, 1600L)
@@ -644,6 +648,7 @@ class LocalKeyKeyboardView(
                             callbacks.onClearHistoryType(type)
                         },
                         onPasteText = { text -> callbacks.onCommitChar(text) },
+                        onSpeakClip = { text -> callbacks.onSpeakText(text) },
                         onAnalyzeClipWithAi = { text ->
                             clipboardFilterQuery = ""
                             callbacks.onAnalyzeClipWithAi(text)

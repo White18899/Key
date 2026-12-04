@@ -56,6 +56,15 @@ object Qwen3PromptBuilder {
         )
     }
 
+    fun buildSimplifyPrompt(inputText: String): String = chatMl(
+        system = "Explain or rewrite the text in plain, simple everyday English using short, easy-to-hear sentences. Keep all key facts, numbers, and names accurate. Output ONLY the simplified text. /no_think",
+        examples = listOf(
+            "Notwithstanding the aforementioned stipulation, remittance is deferred." to
+                "Even with that rule, the payment is delayed."
+        ),
+        user = inputText.trim()
+    )
+
     fun stripThinkTags(rawOutput: String): String {
         if (rawOutput.isEmpty()) return ""
         val withoutClosedThink = rawOutput.replace(THINK_BLOCK_REGEX, "")

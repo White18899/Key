@@ -40,6 +40,7 @@ class ClipboardSheetView(
     private val onClearSearchFilter: () -> Unit,
     private val onClearHistoryType: (HistoryEntryType) -> Unit,
     private val onPasteText: (String) -> Unit,
+    private val onSpeakClip: (String) -> Unit,
     private val onAnalyzeClipWithAi: (String) -> Unit,
     private val onTogglePin: (String, HistoryEntryType) -> Unit,
     private val onDeleteItem: (String, HistoryEntryType) -> Unit
@@ -190,6 +191,20 @@ class ClipboardSheetView(
         )
         mainRow.addView(
             ImageView(context).apply {
+                setImageResource(R.drawable.ic_volume)
+                setColorFilter(palette.textColor)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                background = roundedDrawable(palette.modKeyBg, dp(8).toFloat())
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onSpeakClip(item.text)
+                }
+            },
+            LayoutParams(dp(30), dp(30)).apply { setMargins(dp(4), 0, dp(2), 0) }
+        )
+        mainRow.addView(
+            ImageView(context).apply {
                 setImageResource(R.drawable.ic_sparkle)
                 setColorFilter(Color.parseColor("#8AB4F8"))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -200,7 +215,7 @@ class ClipboardSheetView(
                     onAnalyzeClipWithAi(item.text)
                 }
             },
-            LayoutParams(dp(30), dp(30)).apply { setMargins(dp(4), 0, dp(2), 0) }
+            LayoutParams(dp(30), dp(30)).apply { setMargins(dp(2), 0, dp(2), 0) }
         )
         mainRow.addView(
             pillButton(if (item.isPinned) "Pinned" else "Pin", accent = item.isPinned) {

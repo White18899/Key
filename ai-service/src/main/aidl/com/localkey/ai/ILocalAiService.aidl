@@ -16,6 +16,7 @@ interface ILocalAiService {
     void fixGrammar(String text, ITextAiCallback callback);
     void suggestReplies(String incomingMessage, String currentDraft, ITextAiCallback callback);
     void rewriteTone(String text, String tone, ITextAiCallback callback);
+    void simplifyText(String text, ITextAiCallback callback);
     void cancelTextGeneration();
 
     void startListening(String sttMode, ISttCallback callback);
@@ -23,6 +24,7 @@ interface ILocalAiService {
     boolean isSttPackInstalled(String packId);
 
     void speakText(String text, String voiceId, ITtsCallback callback);
+    void speakTextAtSpeed(String text, String voiceId, float speed, ITtsCallback callback);
     void stopSpeaking();
     boolean isTtsPackInstalled(String packId);
 

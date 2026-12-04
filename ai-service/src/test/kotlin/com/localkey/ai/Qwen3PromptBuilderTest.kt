@@ -12,6 +12,7 @@ class Qwen3PromptBuilderTest {
         val grammar = Qwen3PromptBuilder.buildGrammarPrompt("i goes home")
         val replies = Qwen3PromptBuilder.buildReplyPrompt("Are you free?", "")
         val rewrite = Qwen3PromptBuilder.buildRewritePrompt("Send it fast", Qwen3PromptBuilder.RewriteTone.POLITE)
+        val simplify = Qwen3PromptBuilder.buildSimplifyPrompt("Notwithstanding the stipulation")
 
         assertTrue(grammar.contains("/no_think"))
         assertTrue(grammar.contains("Hi, I'm Sam."))
@@ -19,6 +20,8 @@ class Qwen3PromptBuilderTest {
         assertTrue(rewrite.contains("/no_think"))
         assertTrue(rewrite.contains("polite"))
         assertTrue(rewrite.contains("Hello, I'm Sam."))
+        assertTrue(simplify.contains("/no_think"))
+        assertTrue(simplify.contains("plain, simple everyday English"))
     }
 
     @Test

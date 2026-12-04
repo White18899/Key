@@ -22,6 +22,7 @@ import com.localkey.storage.ime.KeyboardTheme
 @SuppressLint("ViewConstructor")
 class TtsStatusTabView(
     context: Context,
+    private val onCycleSpeedClick: () -> Unit,
     private val onStopClick: () -> Unit,
     private val onDismissClick: () -> Unit
 ) : LinearLayout(context) {
@@ -31,6 +32,7 @@ class TtsStatusTabView(
 
     private val card: LinearLayout
     private val voiceBadge: TextView
+    private val speedBadge: TextView
     private val phaseText: TextView
     private val actionPill: TextView
     private val progressBar: ProgressBar
@@ -59,6 +61,21 @@ class TtsStatusTabView(
             setPadding(dp(7), dp(2), dp(7), dp(2))
         }
         headerRow.addView(voiceBadge, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply {
+            setMargins(0, 0, dp(5), 0)
+        })
+
+        speedBadge = TextView(context).apply {
+            text = "1.0x"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = keyTypeface
+            gravity = Gravity.CENTER
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onCycleSpeedClick()
+            }
+        }
+        headerRow.addView(speedBadge, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply {
             setMargins(0, 0, dp(8), 0)
         })
 
@@ -120,6 +137,12 @@ class TtsStatusTabView(
             setColor(palette.modKeyBg)
             cornerRadius = dp(6).toFloat()
         }
+        speedBadge.setTextColor(Color.parseColor("#8AB4F8"))
+        speedBadge.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(palette.keyBg)
+            cornerRadius = dp(6).toFloat()
+        }
         phaseText.setTextColor(palette.textColor)
         segmentText.setTextColor(palette.mutedTextColor)
         updateActionButtonStyle()
@@ -127,6 +150,7 @@ class TtsStatusTabView(
 
     fun showProgress(
         voiceId: String,
+        speedLabel: String,
         phase: String,
         currentSegment: Int,
         totalSegments: Int,
@@ -135,6 +159,7 @@ class TtsStatusTabView(
         visibility = View.VISIBLE
         isErrorOrDone = phase == "finished" || phase == "error"
         voiceBadge.text = voiceId
+        speedBadge.text = speedLabel
 
         val total = totalSegments.coerceAtLeast(1)
         when (phase) {

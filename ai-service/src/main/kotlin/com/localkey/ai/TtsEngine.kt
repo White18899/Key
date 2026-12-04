@@ -59,13 +59,19 @@ class TtsEngine(
     fun isPackInstalled(packId: String): Boolean =
         modelStore.isPackInstalled(packId, ".onnx")
 
-    fun speak(rawText: String, voiceId: String, listener: TtsEventsListener) {
+    fun speak(
+        rawText: String,
+        voiceId: String,
+        listener: TtsEventsListener,
+        speed: Float = 1.0f
+    ) {
         val normalized = TtsTextNormalizer.normalizeTtsText(rawText)
         if (normalized.isEmpty()) {
             listener.onError(LocalAiService.ERR_EXECUTION, "No text to speak")
             return
         }
 
+        val clampedSpeed = speed.coerceIn(0.75f, 1.5f)
         val sessionId = activeSessionId.incrementAndGet()
         streamer.stop()
         runCatching { osTts?.stop() }
@@ -84,9 +90,9 @@ class TtsEngine(
             lifecycleManager.acquireSlot(slot)
 
             when (profile.backend) {
-                TtsBackend.KOKORO_EN -> speakViaKokoro(normalized, segments, profile, sessionId, listener)
-                TtsBackend.PIPER_HI -> speakViaPiper(normalized, segments, profile, sessionId, listener)
-                TtsBackend.VITS_JA_OR_OS_FALLBACK -> speakJapanese(segments, profile, sessionId, listener)
+                TtsBackend.KOKORO_EN -> speakViaKokoro(normalized, segments, profile, clampedSpeed, sessionId, listener)
+                TtsBackend.PIPER_HI -> speakViaPiper(normalized, segments, profile, clampedSpeed, sessionId, listener)
+                TtsBackend.VITS_JA_OR_OS_FALLBACK -> speakJapanese(segments, profile, clampedSpeed, sessionId, listener)
             }
             lifecycleManager.touchSlot(slot)
         }
@@ -117,6 +123,7 @@ class TtsEngine(
         fullText: String,
         segments: List<String>,
         profile: TtsVoiceProfile,
+        speed: Float,
         sessionId: Long,
         listener: TtsEventsListener
     ) {
@@ -189,6 +196,7 @@ class TtsEngine(
         synthesizeAndStreamSegmented(
             segments = segments,
             speakerId = resolveSpeakerId(profile),
+            speed = speed,
             sessionId = sessionId,
             fallbackLocale = null,
             listener = listener
@@ -199,6 +207,7 @@ class TtsEngine(
         fullText: String,
         segments: List<String>,
         profile: TtsVoiceProfile,
+        speed: Float,
         sessionId: Long,
         listener: TtsEventsListener
     ) {
@@ -239,6 +248,7 @@ class TtsEngine(
         synthesizeAndStreamSegmented(
             segments = segments,
             speakerId = profile.defaultSpeakerId,
+            speed = speed,
             sessionId = sessionId,
             fallbackLocale = Locale.forLanguageTag(profile.languageTag),
             listener = listener
@@ -248,6 +258,7 @@ class TtsEngine(
     private fun speakJapanese(
         segments: List<String>,
         profile: TtsVoiceProfile,
+        speed: Float,
         sessionId: Long,
         listener: TtsEventsListener
     ) {
@@ -268,6 +279,7 @@ class TtsEngine(
                     synthesizeAndStreamSegmented(
                         segments = segments,
                         speakerId = 0,
+                        speed = speed,
                         sessionId = sessionId,
                         fallbackLocale = Locale.JAPANESE,
                         listener = listener
@@ -276,12 +288,13 @@ class TtsEngine(
                 }
             }
         }
-        speakViaOfflineAndroidTts(fullText, Locale.JAPANESE, listener)
+        speakViaOfflineAndroidTts(fullText, Locale.JAPANESE, speed, listener)
     }
 
     private fun synthesizeAndStreamSegmented(
         segments: List<String>,
         speakerId: Int,
+        speed: Float,
         sessionId: Long,
         fallbackLocale: Locale?,
         listener: TtsEventsListener
@@ -323,11 +336,11 @@ class TtsEngine(
         listener.onProgress("generating", 1, total, segments.first())
         for ((idx0, segment) in segments.withIndex()) {
             if (activeSessionId.get() != sessionId) break
-            val result = NativeEngineBridge.synthesizeTts(segment, speakerId, 1.0f)
+            val result = NativeEngineBridge.synthesizeTts(segment, speakerId, speed)
             if (result == null) {
                 if (idx0 == 0 && fallbackLocale != null) {
                     offerWithCancel(queue, TtsQueueItem.End, sessionId)
-                    speakViaOfflineAndroidTts(segments.joinToString(" "), fallbackLocale, listener)
+                    speakViaOfflineAndroidTts(segments.joinToString(" "), fallbackLocale, speed, listener)
                     return
                 }
                 if (idx0 == 0) {
@@ -361,7 +374,12 @@ class TtsEngine(
         }
     }
 
-    private fun speakViaOfflineAndroidTts(text: String, locale: Locale, listener: TtsEventsListener) {
+    private fun speakViaOfflineAndroidTts(
+        text: String,
+        locale: Locale,
+        speed: Float = 1.0f,
+        listener: TtsEventsListener
+    ) {
         listener.onProgress("generating", 1, 1, text.take(64))
         ensureOsTts { ready ->
             if (!ready) {
@@ -370,6 +388,7 @@ class TtsEngine(
             }
             val engine = osTts ?: return@ensureOsTts
             engine.language = locale
+            engine.setSpeechRate(speed)
             val utteranceId = UUID.randomUUID().toString()
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {
