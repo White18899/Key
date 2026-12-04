@@ -739,6 +739,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                     controller.setPage(KeyboardPage.QWERTY)
                     keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = false, isSpeaking = false, partialText = "")
                     keyboardView?.refreshLayout()
+                    if (finalClean.isEmpty()) {
+                        refreshStatusBanner("No speech detected — tap Mic and speak again")
+                    }
                     refreshSuggestionsAsync()
                 }
             }

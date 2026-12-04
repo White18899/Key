@@ -1,9 +1,13 @@
 #include "sherpa_stt_bridge.hpp"
+#include <android/log.h>
 
 #ifdef LOCALKEY_HAS_SHERPA_ONNX
 #include "sherpa-onnx/c-api/c-api.h"
 #include <cstring>
 #endif
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "LocalKeyNativeStt", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "LocalKeyNativeStt", __VA_ARGS__)
 
 namespace localkey {
 
@@ -23,9 +27,9 @@ bool SherpaSttBridge::initVad(const std::string& vadModelPath) {
     SherpaOnnxVadModelConfig cfg;
     std::memset(&cfg, 0, sizeof(cfg));
     cfg.silero_vad.model = vadModelPath.c_str();
-    cfg.silero_vad.threshold = 0.5f;
+    cfg.silero_vad.threshold = 0.35f;
     cfg.silero_vad.min_silence_duration = 0.5f;
-    cfg.silero_vad.min_speech_duration = 0.15f;
+    cfg.silero_vad.min_speech_duration = 0.10f;
     cfg.silero_vad.window_size = 512;
     cfg.sample_rate = 16000;
     cfg.num_threads = 1;
@@ -33,6 +37,7 @@ bool SherpaSttBridge::initVad(const std::string& vadModelPath) {
     vad_ = const_cast<SherpaOnnxVoiceActivityDetector*>(
         SherpaOnnxCreateVoiceActivityDetector(&cfg, 30.0f)
     );
+    LOGI("initVad(%s) -> %s", vadModelPath.c_str(), vad_ ? "OK" : "FAILED");
     return vad_ != nullptr;
 #else
     (void)vadModelPath;
@@ -46,7 +51,11 @@ bool SherpaSttBridge::processVad(const float* samples, int numSamples) {
     if (!vad_ || !samples || numSamples <= 0) return false;
     auto* detector = reinterpret_cast<const SherpaOnnxVoiceActivityDetector*>(vad_);
     SherpaOnnxVoiceActivityDetectorAcceptWaveform(detector, samples, numSamples);
-    return SherpaOnnxVoiceActivityDetectorDetected(detector) != 0;
+    bool detected = SherpaOnnxVoiceActivityDetectorDetected(detector) != 0;
+    while (!SherpaOnnxVoiceActivityDetectorEmpty(detector)) {
+        SherpaOnnxVoiceActivityDetectorPop(detector);
+    }
+    return detected;
 #else
     (void)samples;
     (void)numSamples;
@@ -83,16 +92,21 @@ bool SherpaSttBridge::initZipformer(
     cfg.model_config.tokens = tokensPath.c_str();
     cfg.model_config.num_threads = 2;
     cfg.model_config.provider = "cpu";
+    cfg.model_config.debug = 0;
     cfg.decoding_method = "greedy_search";
-    cfg.enable_endpoint = 1;
+    cfg.enable_endpoint = 0;
 
     onlineRecognizer_ = const_cast<SherpaOnnxOnlineRecognizer*>(
         SherpaOnnxCreateOnlineRecognizer(&cfg)
     );
-    if (!onlineRecognizer_) return false;
+    if (!onlineRecognizer_) {
+        LOGE("initZipformer FAILED (enc=%s)", encoderPath.c_str());
+        return false;
+    }
     onlineStream_ = const_cast<SherpaOnnxOnlineStream*>(
         SherpaOnnxCreateOnlineStream(reinterpret_cast<const SherpaOnnxOnlineRecognizer*>(onlineRecognizer_))
     );
+    LOGI("initZipformer -> %s", onlineStream_ ? "OK" : "STREAM_FAILED");
     return onlineStream_ != nullptr;
 #else
     (void)encoderPath;

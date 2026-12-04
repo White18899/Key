@@ -321,7 +321,7 @@ class LocalKeyKeyboardView(
     }
 
     fun updateVoiceAudioLevel(rms: Float) {
-        sttLevelBar?.progress = (rms * 400f).toInt().coerceIn(4, 100)
+        sttLevelBar?.progress = (rms * 1500f).toInt().coerceIn(4, 100)
     }
 
     fun isInlineSearchActive(): Boolean = activeSearchMode != ActiveSearchMode.NONE

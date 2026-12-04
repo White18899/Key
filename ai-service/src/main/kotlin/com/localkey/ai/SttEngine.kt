@@ -1,5 +1,6 @@
 package com.localkey.ai
 
+import android.util.Log
 import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.models.LocalModelStore
 import java.util.concurrent.Executors
@@ -60,9 +61,26 @@ class SttEngine(
                 NativeEngineBridge.initVad(vadFile.absolutePath)
 
             val sttPackReady = initializeRecognizerForMode(mode)
+            Log.i("LocalKeyStt", "startListening mode=$mode native=${NativeEngineBridge.isNativeLoaded} vadReady=$vadReady sttPackReady=$sttPackReady")
+            if (!sttPackReady) {
+                listening.set(false)
+                val missingPack = if (mode == SttMode.WHISPER_SMALL) PACK_WHISPER_SMALL else PACK_ZIPFORMER_EN
+                val note = if (!NativeEngineBridge.isNativeLoaded) {
+                    "Mic active; compile sherpa-onnx native bridge (NDK+CMake) to transcribe"
+                } else {
+                    "Voice recognizer failed to load $missingPack (re-import pack in LocalKey app)"
+                }
+                listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, note)
+                onFinished()
+                return@execute
+            }
+
+            vadTracker.reset()
             val whisperSamples = if (mode == SttMode.WHISPER_SMALL) ArrayList<Float>(16_000 * 15) else null
             var lastSpeakingState = false
             var lastPartial = ""
+            var frameCount = 0
+            var peakRms = 0f
 
             listening.set(true)
             recorder.captureLoop(
@@ -70,6 +88,11 @@ class SttEngine(
                     if (!listening.get()) return@captureLoop false
 
                     val rms = VadSilenceTracker.computeRms(frame)
+                    if (rms > peakRms) peakRms = rms
+                    frameCount++
+                    if (frameCount % 32 == 0) {
+                        Log.d("LocalKeyStt", "frames=$frameCount peakRms=$peakRms partialLen=${lastPartial.length}")
+                    }
                     listener.onAudioLevel(rms)
 
                     val sileroResult = if (vadReady) NativeEngineBridge.processVad(frame) else null
@@ -80,18 +103,16 @@ class SttEngine(
                         listener.onSpeechStateChanged(nowSpeaking)
                     }
 
-                    if (sttPackReady) {
-                        if (mode == SttMode.ZIPFORMER_STREAMING) {
-                            val partial = NativeEngineBridge.feedZipformer(frame).trim()
-                            if (partial.isNotEmpty() && partial != lastPartial) {
-                                lastPartial = partial
-                                listener.onPartialText(partial)
-                            }
-                        } else if (whisperSamples != null && whisperSamples.size < MAX_WHISPER_SAMPLES) {
-                            for (s in frame) {
-                                if (whisperSamples.size >= MAX_WHISPER_SAMPLES) break
-                                whisperSamples.add(s)
-                            }
+                    if (mode == SttMode.ZIPFORMER_STREAMING) {
+                        val partial = NativeEngineBridge.feedZipformer(frame).trim()
+                        if (partial.isNotEmpty() && partial != lastPartial) {
+                            lastPartial = partial
+                            listener.onPartialText(partial)
+                        }
+                    } else if (whisperSamples != null && whisperSamples.size < MAX_WHISPER_SAMPLES) {
+                        for (s in frame) {
+                            if (whisperSamples.size >= MAX_WHISPER_SAMPLES) break
+                            whisperSamples.add(s)
                         }
                     }
 
@@ -99,6 +120,7 @@ class SttEngine(
                         decision != VadDecision.STOP_INITIAL_TIMEOUT
                 },
                 onError = { msg ->
+                    Log.e("LocalKeyStt", "captureLoop error: $msg")
                     listening.set(false)
                     listener.onError(LocalAiService.ERR_EXECUTION, msg)
                 }
@@ -106,18 +128,7 @@ class SttEngine(
 
             listening.set(false)
             listener.onSpeechStateChanged(false)
-
-            if (!sttPackReady) {
-                val missingPack = if (mode == SttMode.WHISPER_SMALL) PACK_WHISPER_SMALL else PACK_ZIPFORMER_EN
-                val note = if (!NativeEngineBridge.isNativeLoaded) {
-                    "Mic active; compile sherpa-onnx native bridge (NDK+CMake) to transcribe"
-                } else {
-                    "No .onnx pack imported for $missingPack (import via LocalKey app)"
-                }
-                listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, note)
-                onFinished()
-                return@execute
-            }
+            Log.i("LocalKeyStt", "capture ended frames=$frameCount peakRms=$peakRms")
 
             val finalText = if (mode == SttMode.ZIPFORMER_STREAMING) {
                 NativeEngineBridge.finishZipformer().trim()

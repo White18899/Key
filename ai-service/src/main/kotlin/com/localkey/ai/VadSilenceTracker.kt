@@ -37,7 +37,7 @@ class VadSilenceTracker(
     fun update(samples: FloatArray, sileroSpeechDetected: Boolean?): VadDecision {
         val now = nowProvider()
         val rms = computeRms(samples)
-        val speechActive = sileroSpeechDetected ?: (rms >= fallbackRmsThreshold)
+        val speechActive = (sileroSpeechDetected == true) || (rms >= fallbackRmsThreshold)
 
         if (speechActive) {
             hasSeenSpeech = true
@@ -64,8 +64,8 @@ class VadSilenceTracker(
 
     companion object {
         const val DEFAULT_POST_SPEECH_SILENCE_MS = 2_000L
-        const val DEFAULT_INITIAL_TIMEOUT_MS = 6_000L
-        const val DEFAULT_RMS_THRESHOLD = 0.025f
+        const val DEFAULT_INITIAL_TIMEOUT_MS = 10_000L
+        const val DEFAULT_RMS_THRESHOLD = 0.012f
 
         fun computeRms(samples: FloatArray): Float {
             if (samples.isEmpty()) return 0f
