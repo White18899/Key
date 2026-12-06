@@ -5,6 +5,7 @@ import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.models.LocalModelStore
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 enum class SttMode(val id: String, val displayName: String) {
     ZIPFORMER_STREAMING("zipformer", "Zipformer Live"),
@@ -34,6 +35,7 @@ class SttEngine(
     private val executor = Executors.newSingleThreadExecutor()
     private val recorder = AudioRecorder16k()
     private val listening = AtomicBoolean(false)
+    private val activeSessionId = AtomicLong(0L)
     private val vadTracker = VadSilenceTracker()
 
     var activeMode: SttMode = SttMode.ZIPFORMER_STREAMING
@@ -42,12 +44,17 @@ class SttEngine(
         modelStore.isPackInstalled(packId, ".onnx")
 
     fun startListening(mode: SttMode, listener: SttListener, onFinished: () -> Unit = {}) {
+        val sessionId = activeSessionId.incrementAndGet()
         if (listening.getAndSet(true)) {
             stopListening()
         }
         activeMode = mode
 
         executor.execute {
+            if (activeSessionId.get() != sessionId) {
+                onFinished()
+                return@execute
+            }
             val slot = if (mode == SttMode.WHISPER_SMALL) {
                 ManagedModelSlot.WHISPER_SMALL
             } else {
@@ -70,7 +77,9 @@ class SttEngine(
                 } else {
                     "Voice recognizer failed to load $missingPack (re-import pack in LocalKey app)"
                 }
-                listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, note)
+                if (activeSessionId.get() == sessionId) {
+                    listener.onError(LocalAiService.ERR_MODEL_UNAVAILABLE, note)
+                }
                 onFinished()
                 return@execute
             }
@@ -87,7 +96,7 @@ class SttEngine(
             listening.set(true)
             recorder.captureLoop(
                 onFrame = { rawFrame ->
-                    if (!listening.get()) return@captureLoop false
+                    if (!listening.get() || activeSessionId.get() != sessionId) return@captureLoop false
 
                     val frame = SttAudioProcessor.removeDcOffset(rawFrame)
                     val rms = VadSilenceTracker.computeRms(frame)
@@ -123,11 +132,17 @@ class SttEngine(
                 onError = { msg ->
                     Log.e("LocalKeyStt", "captureLoop error: $msg")
                     listening.set(false)
-                    listener.onError(LocalAiService.ERR_EXECUTION, msg)
+                    if (activeSessionId.get() == sessionId) {
+                        listener.onError(LocalAiService.ERR_EXECUTION, msg)
+                    }
                 }
             )
 
             listening.set(false)
+            if (activeSessionId.get() != sessionId) {
+                onFinished()
+                return@execute
+            }
             listener.onSpeechStateChanged(false)
             Log.w(
                 "LocalKeyStt",
@@ -164,10 +179,12 @@ class SttEngine(
             }
 
             lifecycleManager.touchSlot(slot)
-            if (finalText.isNotEmpty()) {
-                listener.onFinalText(finalText)
-            } else {
-                listener.onFinalText(lastPartial)
+            if (activeSessionId.get() == sessionId) {
+                if (finalText.isNotEmpty()) {
+                    listener.onFinalText(finalText)
+                } else {
+                    listener.onFinalText(lastPartial)
+                }
             }
             onFinished()
         }

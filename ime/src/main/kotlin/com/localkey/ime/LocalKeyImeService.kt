@@ -82,6 +82,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var aiClipSourceText: String? = null
     private var selectedTone: String = "concise"
     private var activeAiRequestId: Long = 0L
+    private var activeSttRequestId: Long = 0L
     private var activeSttMode: SttMode = SttMode.ZIPFORMER_STREAMING
     private var lastSpokenText: String = ""
     private var isMicListening: Boolean = false
@@ -191,6 +192,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             cancelAiPreviewSession()
         }
         if (isMicListening) {
+            activeSttRequestId += 1L
             isMicListening = false
             runCatching { aiService?.stopListening() }
             runCatching { currentInputConnection?.finishComposingText() }
@@ -727,19 +729,49 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             return
         }
 
+        if (controller.currentPage == KeyboardPage.VOICE && isMicListening) {
+            onActionStopMic()
+            return
+        }
+
+        val service = aiService
+        if (service == null) {
+            bindAiService()
+            refreshStatusBanner("Connecting AI service — tap Mic again")
+            return
+        }
+
+        val requestId = ++activeSttRequestId
+        var heardSpeech = false
         controller.setPage(KeyboardPage.VOICE)
         isMicListening = true
         lastVoicePartial = ""
         keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = true, isSpeaking = false, partialText = "")
         keyboardView?.refreshLayout()
 
-        aiService?.startListening(activeSttMode.id, object : ISttCallback.Stub() {
+        service.startListening(activeSttMode.id, object : ISttCallback.Stub() {
             override fun onAudioLevel(rms: Float) {
-                mainHandler.post { keyboardView?.updateVoiceAudioLevel(rms) }
+                mainHandler.post {
+                    if (requestId != activeSttRequestId) return@post
+                    keyboardView?.updateVoiceAudioLevel(rms)
+                }
             }
 
             override fun onSpeechStateChanged(speaking: Boolean) {
                 mainHandler.post {
+                    if (requestId != activeSttRequestId) return@post
+                    if (speaking) {
+                        heardSpeech = true
+                    } else if (activeSttMode == SttMode.WHISPER_SMALL && heardSpeech && isMicListening) {
+                        isMicListening = false
+                        keyboardView?.updateVoiceState(
+                            activeSttMode.displayName,
+                            isListening = false,
+                            isSpeaking = false,
+                            partialText = "Transcribing with Whisper..."
+                        )
+                        return@post
+                    }
                     keyboardView?.updateVoiceState(
                         activeSttMode.displayName,
                         isListening = isMicListening,
@@ -752,8 +784,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             override fun onPartialText(text: String?) {
                 val clean = text?.trim().orEmpty()
                 if (clean.isEmpty()) return
-                lastVoicePartial = clean
                 mainHandler.post {
+                    if (requestId != activeSttRequestId) return@post
+                    lastVoicePartial = clean
                     currentInputConnection?.setComposingText(clean, 1)
                     keyboardView?.updateVoiceState(
                         activeSttMode.displayName,
@@ -766,8 +799,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
             override fun onFinalText(text: String?) {
                 val finalClean = text?.trim().orEmpty()
-                isMicListening = false
                 mainHandler.post {
+                    if (requestId != activeSttRequestId) return@post
+                    isMicListening = false
                     val ic = currentInputConnection
                     if (finalClean.isNotEmpty() && ic != null) {
                         ic.commitText("$finalClean ", 1)
@@ -791,8 +825,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
 
             override fun onError(code: Int, message: String?) {
-                isMicListening = false
                 mainHandler.post {
+                    if (requestId != activeSttRequestId) return@post
+                    isMicListening = false
                     currentInputConnection?.finishComposingText()
                     keyboardView?.updateVoiceState(
                         activeSttMode.displayName,
@@ -820,6 +855,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onActionCancelMic() {
+        activeSttRequestId += 1L
         isMicListening = false
         runCatching { aiService?.stopListening() }
         currentInputConnection?.setComposingText("", 1)
@@ -837,8 +873,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             SttMode.ZIPFORMER_STREAMING
         }
         activeSttMode = next
-        if (isMicListening) {
-            onActionStopMic()
+        if (isMicListening || controller.currentPage == KeyboardPage.VOICE) {
+            activeSttRequestId += 1L
+            isMicListening = false
+            runCatching { aiService?.stopListening() }
             onActionMic()
         } else {
             keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = false, isSpeaking = false, partialText = lastVoicePartial)

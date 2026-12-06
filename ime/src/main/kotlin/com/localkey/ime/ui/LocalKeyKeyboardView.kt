@@ -132,6 +132,7 @@ class LocalKeyKeyboardView(
     private var sttLevelBar: ProgressBar? = null
     private var sttStatusText: TextView? = null
     private var sttTranscriptText: TextView? = null
+    private var sttActionButton: TextView? = null
     private var currentSuggestions: List<SuggestionCandidate> = emptyList()
     private var activeLlmLabel: String = "0.6B"
     private var isIncognito: Boolean = false
@@ -456,9 +457,11 @@ class LocalKeyKeyboardView(
             sttStatusText?.text = when {
                 isSpeaking -> "Speaking ($modeLabel)..."
                 isListening -> "Listening ($modeLabel)..."
+                partialText.startsWith("Transcribing") -> "Transcribing ($modeLabel)..."
                 else -> "Tap Start to dictate ($modeLabel)"
             }
             sttTranscriptText?.text = partialText.ifEmpty { "Speak naturally — auto-stops after 2s silence" }
+            sttActionButton?.text = if (isListening) "Stop & Insert" else "Start Mic"
         }
     }
 
@@ -941,10 +944,12 @@ class LocalKeyKeyboardView(
             pillButton("Cancel", accent = false) { callbacks.onActionCancelMic() },
             LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), 0, dp(4), 0) }
         )
+        val actionBtn = pillButton(if (sttListening) "Stop & Insert" else "Start Mic", accent = true) {
+            if (sttListening) callbacks.onActionStopMic() else callbacks.onActionMic()
+        }
+        sttActionButton = actionBtn
         actions.addView(
-            pillButton(if (sttListening) "Stop & Insert" else "Start Mic", accent = true) {
-                if (sttListening) callbacks.onActionStopMic() else callbacks.onActionMic()
-            },
+            actionBtn,
             LayoutParams(0, dp(42), 1.4f).apply { setMargins(dp(4), 0, dp(4), 0) }
         )
         root.addView(actions)
