@@ -94,6 +94,7 @@ class LocalKeyKeyboardView(
 
     private val handler = Handler(Looper.getMainLooper())
     private val keyTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val keyCapTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private var activeGrid: MultiTouchKeyboardGrid? = null
 
     private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.MATERIAL_OBSIDIAN)
@@ -152,7 +153,7 @@ class LocalKeyKeyboardView(
     init {
         orientation = VERTICAL
         setBackgroundColor(palette.background)
-        setPadding(dp(4), dp(2), dp(4), dp(48))
+        setPadding(dp(1), dp(2), dp(1), dp(48))
 
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             lastNavBottomInsetPx = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
@@ -224,7 +225,7 @@ class LocalKeyKeyboardView(
         addView(inlineSearchBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
 
         keyboardBody = FrameLayout(context).apply {
-            setPadding(dp(3), dp(4), dp(3), dp(2))
+            setPadding(dp(1), dp(3), dp(1), dp(2))
         }
         addView(keyboardBody, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -294,7 +295,7 @@ class LocalKeyKeyboardView(
             clipToOutline = false
             elevation = 0f
             setBackgroundColor(palette.background)
-            setPadding(dp(4), dp(2), dp(4), maxOf(lastNavBottomInsetPx + dp(12), dp(48)))
+            setPadding(dp(1), dp(2), dp(1), maxOf(lastNavBottomInsetPx + dp(12), dp(48)))
             dragHandleBar.visibility = View.GONE
             (topStripContainer.layoutParams as? LayoutParams)?.height = dp(44)
         }
@@ -851,7 +852,7 @@ class LocalKeyKeyboardView(
             controller = controller,
             palette = palette,
             enterAction = enterAction,
-            keyTypeface = keyTypeface,
+            keyTypeface = keyCapTypeface,
             callbacks = callbacks,
             compactHeight = isFloatingMode,
             heightPreset = heightPreset,
@@ -872,7 +873,7 @@ class LocalKeyKeyboardView(
             text = glyph
             setTextColor(palette.textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            typeface = keyTypeface
+            typeface = keyCapTypeface
             gravity = Gravity.CENTER
             background = roundedDrawable(palette.popupBg, dp(10).toFloat())
         }
@@ -900,7 +901,7 @@ class LocalKeyKeyboardView(
                 text = alt
                 setTextColor(palette.textColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                typeface = keyTypeface
+                typeface = keyCapTypeface
                 gravity = Gravity.CENTER
                 setPadding(dp(11), dp(7), dp(11), dp(7))
                 setOnClickListener {

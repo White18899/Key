@@ -21,10 +21,10 @@ enum class KeyboardHeightPreset(
     val numberRowHeightDp: Int,
     val fontScale: Float
 ) {
-    COMPACT("compact", "Compact", 41, 34, 0.95f),
-    STANDARD("standard", "Standard", 47, 38, 1.0f),
-    TALL("tall", "Tall", 52, 42, 1.06f),
-    EXTRA_TALL("xl", "Extra Tall", 57, 45, 1.12f);
+    COMPACT("compact", "Compact", 40, 34, 0.94f),
+    STANDARD("standard", "Standard", 44, 36, 1.0f),
+    TALL("tall", "Tall", 48, 39, 1.04f),
+    EXTRA_TALL("xl", "Extra Tall", 52, 42, 1.08f);
 
     companion object {
         fun fromId(id: String?): KeyboardHeightPreset =

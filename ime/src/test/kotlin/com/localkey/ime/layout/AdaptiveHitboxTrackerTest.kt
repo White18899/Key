@@ -33,4 +33,17 @@ class AdaptiveHitboxTrackerTest {
         assertTrue("Expected clamped dx <= 6dp, got ${offset.first}", offset.first in 3f..6f)
         assertTrue("Expected clamped dy >= -6dp, got ${offset.second}", offset.second in -6f..0f)
     }
+
+    @Test
+    fun edgeInsetMarginTapsOnHomeRowResolveToAAndL() {
+        val tracker = AdaptiveHitboxTracker()
+        val keyQ = AdaptiveHitboxTracker.KeyBounds(0, "q", KeyRole.CHAR, 0, 4, 0f, 0f, 96f, 90f)
+        val keyA = AdaptiveHitboxTracker.KeyBounds(1, "a", KeyRole.CHAR, 1, 4, 50f, 108f, 146f, 198f)
+        val keyL = AdaptiveHitboxTracker.KeyBounds(2, "l", KeyRole.CHAR, 1, 4, 854f, 108f, 950f, 198f)
+        val keys = listOf(keyQ, keyA, keyL)
+
+        // Tap inside the 0.5u outer left margin of row 2 hits 'a', and right margin hits 'l'
+        assertEquals(1, tracker.resolveKeyIndex(16f, 155f, keys, density = 2f, applyAdaptiveBias = true))
+        assertEquals(2, tracker.resolveKeyIndex(984f, 155f, keys, density = 2f, applyAdaptiveBias = true))
+    }
 }

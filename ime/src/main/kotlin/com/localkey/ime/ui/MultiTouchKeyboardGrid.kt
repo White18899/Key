@@ -108,10 +108,17 @@ class MultiTouchKeyboardGrid(
     fun syncShiftVisuals() {
         if (!isQwerty) return
         val upper = controller.shiftState.isUpper() || isChordedShiftHeld()
+        val scale = if (compactHeight) 0.94f else heightPreset.fontScale
         keyHolders.forEach { holder ->
             when (holder.spec.role) {
                 KeyRole.CHAR -> {
                     holder.labelView?.text = if (upper) holder.spec.label.uppercase() else holder.spec.label
+                    if (!holder.isNumberRow) {
+                        holder.labelView?.setTextSize(
+                            TypedValue.COMPLEX_UNIT_SP,
+                            (if (upper) 20f else 22.5f) * scale
+                        )
+                    }
                 }
                 KeyRole.SHIFT -> {
                     applyShiftKeyAppearance(holder)
@@ -143,8 +150,8 @@ class MultiTouchKeyboardGrid(
         holder.container.background = palette.keyDrawable(
             isModifier = true,
             isAccent = isCapsLock,
-            radiusPx = dp(8).toFloat(),
-            lipPx = dp(2)
+            radiusPx = dp(6).toFloat(),
+            lipPx = dp(1)
         )
     }
 
@@ -471,18 +478,14 @@ class MultiTouchKeyboardGrid(
             rows.size >= 5 -> heightPreset.keyHeightDp
             else -> heightPreset.keyHeightDp + 3
         }
-        val rowPadDp = 2
-        val keySideMarginPx = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            if (compactHeight) 1.5f else 1.75f,
-            resources.displayMetrics
-        ).toInt().coerceAtLeast(1)
+        val rowPadPx = dpF(if (compactHeight) 3f else 4.5f)
+        val keySideMarginPx = dpF(if (compactHeight) 2.25f else 2.75f).coerceAtLeast(1)
 
         rows.forEachIndexed { rowIndex, rowSpec ->
             val rowLayout = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(0, dp(rowPadDp), 0, dp(rowPadDp))
+                setPadding(0, rowPadPx, 0, rowPadPx)
             }
             if (rowSpec.horizontalInsetWeight > 0f) {
                 rowLayout.addView(Space(context), LayoutParams(0, 1, rowSpec.horizontalInsetWeight))
@@ -494,8 +497,14 @@ class MultiTouchKeyboardGrid(
                 isNumberRow -> heightPreset.numberRowHeightDp
                 else -> keyHeightDp
             }
+            val addShiftDelGap = rowSpec.keys.size == 9 &&
+                rowSpec.keys.first().role == KeyRole.SHIFT &&
+                rowSpec.keys.last().role == KeyRole.DELETE
 
-            rowSpec.keys.forEach { key ->
+            rowSpec.keys.forEachIndexed { keyIdx, key ->
+                if (addShiftDelGap && keyIdx == rowSpec.keys.lastIndex) {
+                    rowLayout.addView(Space(context), LayoutParams(0, 1, 0.22f))
+                }
                 val holder = buildKeyHolder(rowLayout, key, isNumberRow)
                 keyHolders.add(holder)
                 rowLayout.addView(
@@ -504,6 +513,9 @@ class MultiTouchKeyboardGrid(
                         setMargins(keySideMarginPx, 0, keySideMarginPx, 0)
                     }
                 )
+                if (addShiftDelGap && keyIdx == 0) {
+                    rowLayout.addView(Space(context), LayoutParams(0, 1, 0.22f))
+                }
             }
 
             if (rowSpec.horizontalInsetWeight > 0f) {
@@ -527,8 +539,8 @@ class MultiTouchKeyboardGrid(
         container.background = palette.keyDrawable(
             isModifier = isModifier,
             isAccent = isEnter || (key.role == KeyRole.SHIFT && controller.shiftState == ShiftState.CAPS_LOCK),
-            radiusPx = dp(8).toFloat(),
-            lipPx = dp(2),
+            radiusPx = dp(6).toFloat(),
+            lipPx = dp(1),
             pillCorners = isEnter
         )
 
@@ -566,14 +578,16 @@ class MultiTouchKeyboardGrid(
                 }
                 setTextColor(if (key.role == KeyRole.SPACE) palette.mutedTextColor else palette.textColor)
                 typeface = keyTypeface
+                includeFontPadding = false
+                letterSpacing = 0f
                 gravity = Gravity.CENTER
                 val scale = if (compactHeight) 0.94f else heightPreset.fontScale
                 val sp = when {
                     key.role == KeyRole.SPACE -> 12f
-                    isNumberRow -> 16f * scale
-                    isModifier -> 13f
-                    controller.shiftState.isUpper() -> 18.5f * scale
-                    else -> 20.5f * scale
+                    isNumberRow -> 17f * scale
+                    isModifier -> 13.5f
+                    controller.shiftState.isUpper() -> 20f * scale
+                    else -> 22.5f * scale
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
             }
@@ -587,9 +601,11 @@ class MultiTouchKeyboardGrid(
         if (key.hint != null) {
             val hintView = TextView(context).apply {
                 text = key.hint
+                typeface = keyTypeface
+                includeFontPadding = false
                 setTextColor(palette.mutedTextColor)
-                alpha = 0.72f
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                alpha = 0.68f
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 setPadding(0, dp(2), dp(4), 0)
             }
             container.addView(
@@ -615,6 +631,13 @@ class MultiTouchKeyboardGrid(
         }
         return holder
     }
+
+    private fun dpF(value: Float): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value,
+            resources.displayMetrics
+        ).toInt()
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(

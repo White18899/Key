@@ -66,7 +66,7 @@ class AdaptiveHitboxTracker(
     ): Int? {
         if (keys.isEmpty()) return null
         val d = density.coerceAtLeast(1f)
-        val rowTolerancePx = 6f * d
+        val rowTolerancePx = 7.5f * d
 
         // Fast core hit test: clear interior hits always win cleanly without overriding intent
         for (k in keys) {
