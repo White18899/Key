@@ -106,6 +106,7 @@ class LocalKeyKeyboardView(
     private val topStripContainer: LinearLayout
     private val aiPreviewTabView: AiPreviewTabView
     private val ttsStatusTabView: TtsStatusTabView
+    private val vttStatusTabView: VttStatusTabView
     private val inlineSearchBar: LinearLayout
     private val keyboardBody: FrameLayout
     private val dragHandleBar: LinearLayout
@@ -197,6 +198,16 @@ class LocalKeyKeyboardView(
         )
         addView(ttsStatusTabView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        vttStatusTabView = VttStatusTabView(
+            context = context,
+            onToggleModeClick = { callbacks.onToggleSttMode() },
+            onPrimaryActionClick = {
+                if (sttListening) callbacks.onActionStopMic() else callbacks.onActionMic()
+            },
+            onCancelClick = { callbacks.onActionCancelMic() }
+        )
+        addView(vttStatusTabView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
         inlineSearchBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -257,9 +268,10 @@ class LocalKeyKeyboardView(
 
     private fun applyModeAppearance() {
         if (isFloatingMode) {
+            val translucentCard = (palette.background and 0x00FFFFFF) or (0xD8 shl 24)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(palette.background)
+                setColor(translucentCard)
                 setStroke(dp(1), palette.dividerColor)
                 cornerRadius = dp(16).toFloat()
             }
@@ -305,6 +317,7 @@ class LocalKeyKeyboardView(
         renderTopStrip()
         aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
         ttsStatusTabView.applyPalette(palette, keyTypeface)
+        vttStatusTabView.applyPalette(palette, keyTypeface)
         renderKeyboardBody()
     }
 
@@ -453,6 +466,12 @@ class LocalKeyKeyboardView(
         sttListening = isListening
         sttSpeaking = isSpeaking
         sttTranscriptPreview = partialText
+        if (vttStatusTabView.isVisibleNow() || isListening || isSpeaking || partialText.isNotBlank()) {
+            showAiDrawer = false
+            hideTransientBanner()
+            vttStatusTabView.showState(modeLabel, isListening, isSpeaking, partialText)
+            renderTopStrip()
+        }
         if (controller.currentPage == KeyboardPage.VOICE) {
             sttStatusText?.text = when {
                 isSpeaking -> "Speaking ($modeLabel)..."
@@ -465,7 +484,18 @@ class LocalKeyKeyboardView(
         }
     }
 
+    fun hideVttStatusTab() {
+        sttListening = false
+        sttSpeaking = false
+        sttTranscriptPreview = ""
+        vttStatusTabView.hide()
+        renderTopStrip()
+    }
+
+    fun isVttVisible(): Boolean = vttStatusTabView.isVisibleNow()
+
     fun updateVoiceAudioLevel(rms: Float) {
+        vttStatusTabView.updateAudioLevel(rms)
         sttLevelBar?.progress = (rms * 1500f).toInt().coerceIn(4, 100)
     }
 
@@ -697,7 +727,7 @@ class LocalKeyKeyboardView(
 
         // Right-pinned Mic button (Gboard style)
         topStripContainer.addView(
-            iconButton(R.drawable.ic_mic, active = controller.currentPage == KeyboardPage.VOICE) {
+            iconButton(R.drawable.ic_mic, active = vttStatusTabView.isVisibleNow() || controller.currentPage == KeyboardPage.VOICE) {
                 callbacks.onActionMic()
             },
             LayoutParams(dp(36), dp(34)).apply { setMargins(dp(2), 0, 0, 0) }

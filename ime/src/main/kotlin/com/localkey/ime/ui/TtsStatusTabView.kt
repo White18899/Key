@@ -151,10 +151,12 @@ class TtsStatusTabView(
     fun applyPalette(newPalette: KeyboardThemePalette, newTypeface: Typeface) {
         palette = newPalette
         keyTypeface = newTypeface
+        val translucentBg = (palette.topBarBg and 0x00FFFFFF) or (0xC4 shl 24)
+        val translucentBorder = (palette.dividerColor and 0x00FFFFFF) or (0xD0 shl 24)
         card.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(palette.topBarBg)
-            setStroke(dp(1), palette.dividerColor)
+            setColor(translucentBg)
+            setStroke(dp(1), translucentBorder)
             cornerRadius = dp(10).toFloat()
         }
         updateVoiceBadgeStyle()

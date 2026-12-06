@@ -94,7 +94,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             aiService = ILocalAiService.Stub.asInterface(service)
             if (!hasUserChosenSttMode && runCatching { aiService?.isSttPackInstalled("parakeet-tdt") == true }.getOrDefault(false)) {
                 activeSttMode = SttMode.PARAKEET_TDT
-                keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = isMicListening, isSpeaking = false, partialText = lastVoicePartial)
+                if (isMicListening || keyboardView?.isVttVisible() == true) {
+                    keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = isMicListening, isSpeaking = false, partialText = lastVoicePartial)
+                }
             }
             refreshStatusBanner()
         }
@@ -202,6 +204,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             runCatching { aiService?.stopListening() }
             runCatching { currentInputConnection?.finishComposingText() }
         }
+        keyboardView?.hideVttStatusTab()
         runCatching { aiService?.stopSpeaking() }
         savePersonalNgramsAndPruneAsync()
     }
@@ -734,7 +737,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             return
         }
 
-        if (controller.currentPage == KeyboardPage.VOICE && isMicListening) {
+        if (isMicListening) {
             onActionStopMic()
             return
         }
@@ -748,11 +751,16 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
         val requestId = ++activeSttRequestId
         var heardSpeech = false
-        controller.setPage(KeyboardPage.VOICE)
+        if (controller.currentPage == KeyboardPage.EMOJI ||
+            controller.currentPage == KeyboardPage.CLIPBOARD ||
+            controller.currentPage == KeyboardPage.VOICE
+        ) {
+            controller.setPage(KeyboardPage.QWERTY)
+            keyboardView?.refreshLayout()
+        }
         isMicListening = true
         lastVoicePartial = ""
         keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = true, isSpeaking = false, partialText = "")
-        keyboardView?.refreshLayout()
 
         service.startListening(activeSttMode.id, object : ISttCallback.Stub() {
             override fun onAudioLevel(rms: Float) {
@@ -819,9 +827,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                     } else {
                         ic?.finishComposingText()
                     }
-                    controller.setPage(KeyboardPage.QWERTY)
-                    keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = false, isSpeaking = false, partialText = "")
-                    keyboardView?.refreshLayout()
+                    if (controller.currentPage == KeyboardPage.VOICE) {
+                        controller.setPage(KeyboardPage.QWERTY)
+                        keyboardView?.refreshLayout()
+                    }
+                    keyboardView?.hideVttStatusTab()
                     if (finalClean.isEmpty()) {
                         refreshStatusBanner("No speech detected — tap Mic and speak again")
                     }
@@ -866,8 +876,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         currentInputConnection?.setComposingText("", 1)
         currentInputConnection?.finishComposingText()
         lastVoicePartial = ""
-        controller.setPage(KeyboardPage.QWERTY)
-        keyboardView?.refreshLayout()
+        if (controller.currentPage == KeyboardPage.VOICE) {
+            controller.setPage(KeyboardPage.QWERTY)
+            keyboardView?.refreshLayout()
+        }
+        keyboardView?.hideVttStatusTab()
         refreshStatusBanner()
     }
 
@@ -885,14 +898,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val idx = installed.indexOf(activeSttMode)
         val next = installed[(idx + 1) % installed.size]
         activeSttMode = next
-        if (isMicListening || controller.currentPage == KeyboardPage.VOICE) {
+        if (isMicListening || keyboardView?.isVttVisible() == true || controller.currentPage == KeyboardPage.VOICE) {
             activeSttRequestId += 1L
             isMicListening = false
             runCatching { aiService?.stopListening() }
             onActionMic()
         } else {
-            keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = false, isSpeaking = false, partialText = lastVoicePartial)
-            keyboardView?.refreshLayout()
+            refreshStatusBanner("Voice engine: ${activeSttMode.displayName}")
         }
     }
 
