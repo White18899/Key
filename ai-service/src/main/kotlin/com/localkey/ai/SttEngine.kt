@@ -76,28 +76,29 @@ class SttEngine(
             }
 
             vadTracker.reset()
-            val whisperSamples = if (mode == SttMode.WHISPER_SMALL) ArrayList<Float>(16_000 * 15) else null
+            val whisperFrames = if (mode == SttMode.WHISPER_SMALL) ArrayList<FloatArray>(400) else null
+            val whisperSpeechFlags = if (mode == SttMode.WHISPER_SMALL) ArrayList<Boolean>(400) else null
             var lastSpeakingState = false
             var lastPartial = ""
             var frameCount = 0
+            var speechFrameCount = 0
             var peakRms = 0f
 
             listening.set(true)
             recorder.captureLoop(
-                onFrame = { frame ->
+                onFrame = { rawFrame ->
                     if (!listening.get()) return@captureLoop false
 
+                    val frame = SttAudioProcessor.removeDcOffset(rawFrame)
                     val rms = VadSilenceTracker.computeRms(frame)
                     if (rms > peakRms) peakRms = rms
                     frameCount++
-                    if (frameCount % 32 == 0) {
-                        Log.d("LocalKeyStt", "frames=$frameCount peakRms=$peakRms partialLen=${lastPartial.length}")
-                    }
                     listener.onAudioLevel(rms)
 
                     val sileroResult = if (vadReady) NativeEngineBridge.processVad(frame) else null
                     val decision = vadTracker.update(frame, sileroResult)
                     val nowSpeaking = vadTracker.isCurrentlySpeaking
+                    if (nowSpeaking) speechFrameCount++
                     if (nowSpeaking != lastSpeakingState) {
                         lastSpeakingState = nowSpeaking
                         listener.onSpeechStateChanged(nowSpeaking)
@@ -109,11 +110,11 @@ class SttEngine(
                             lastPartial = partial
                             listener.onPartialText(partial)
                         }
-                    } else if (whisperSamples != null && whisperSamples.size < MAX_WHISPER_SAMPLES) {
-                        for (s in frame) {
-                            if (whisperSamples.size >= MAX_WHISPER_SAMPLES) break
-                            whisperSamples.add(s)
-                        }
+                    } else if (whisperFrames != null && whisperSpeechFlags != null &&
+                        (whisperFrames.size * AudioRecorder16k.FRAME_SAMPLES) < MAX_WHISPER_SAMPLES
+                    ) {
+                        whisperFrames.add(frame)
+                        whisperSpeechFlags.add(nowSpeaking || sileroResult == true || rms >= 0.01f)
                     }
 
                     decision != VadDecision.STOP_SILENCE_AFTER_SPEECH &&
@@ -128,22 +129,36 @@ class SttEngine(
 
             listening.set(false)
             listener.onSpeechStateChanged(false)
-            Log.i("LocalKeyStt", "capture ended frames=$frameCount peakRms=$peakRms")
+            Log.w(
+                "LocalKeyStt",
+                "capture ended mode=$mode frames=$frameCount speechFrames=$speechFrameCount peakRms=$peakRms"
+            )
 
             val finalText = if (mode == SttMode.ZIPFORMER_STREAMING) {
                 NativeEngineBridge.finishZipformer().trim()
             } else {
                 val whisperFiles = findWhisperFiles()
-                val audio = whisperSamples?.toFloatArray() ?: FloatArray(0)
-                if (whisperFiles != null && audio.isNotEmpty()) {
-                    NativeEngineBridge.transcribeWhisper(
+                val speechWindow = SttAudioProcessor.extractSpeechWindow(
+                    frames = whisperFrames.orEmpty(),
+                    speechFlags = whisperSpeechFlags.orEmpty()
+                )
+                val normalizedAudio = SttAudioProcessor.normalizeGain(speechWindow)
+                if (whisperFiles != null && normalizedAudio.isNotEmpty()) {
+                    val raw = NativeEngineBridge.transcribeWhisper(
                         whisperFiles.first.absolutePath,
                         whisperFiles.second.absolutePath,
                         whisperFiles.third.absolutePath,
-                        audio,
+                        normalizedAudio,
                         "en"
                     ).trim()
+                    val cleaned = SttAudioProcessor.cleanTranscript(raw)
+                    Log.w(
+                        "LocalKeyStt",
+                        "whisper samples=${normalizedAudio.size} raw='$raw' cleaned='$cleaned'"
+                    )
+                    cleaned
                 } else {
+                    Log.w("LocalKeyStt", "whisper skipped: speechSamples=${normalizedAudio.size}")
                     ""
                 }
             }

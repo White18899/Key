@@ -808,6 +808,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onActionStopMic() {
         isMicListening = false
+        if (activeSttMode == SttMode.WHISPER_SMALL) {
+            keyboardView?.updateVoiceState(
+                activeSttMode.displayName,
+                isListening = false,
+                isSpeaking = false,
+                partialText = "Transcribing with Whisper..."
+            )
+        }
         runCatching { aiService?.stopListening() }
     }
 
@@ -1026,7 +1034,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             component = ComponentName(packageName, "com.localkey.ai.LocalAiService")
         }
         isBound = runCatching {
-            bindService(intent, aiConnection, Context.BIND_AUTO_CREATE)
+            bindService(
+                intent,
+                aiConnection,
+                Context.BIND_AUTO_CREATE or Context.BIND_INCLUDE_CAPABILITIES
+            )
         }.getOrDefault(false)
     }
 

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -30,8 +31,9 @@ class AudioRecorder16k {
         }
 
         val bufferSize = maxOf(minBuf, FRAME_SAMPLES * 2 * 4)
+        var selectedSource = MediaRecorder.AudioSource.VOICE_RECOGNITION
         var recorder = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
+            selectedSource,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
@@ -39,8 +41,9 @@ class AudioRecorder16k {
         )
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
+            selectedSource = MediaRecorder.AudioSource.MIC
             recorder = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                selectedSource,
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -54,13 +57,19 @@ class AudioRecorder16k {
             return
         }
 
+        Log.w("LocalKeyStt", "AudioRecorder16k started source=$selectedSource bufferBytes=$bufferSize")
         val pcmBuffer = ShortArray(FRAME_SAMPLES)
+        var skippedWarmupFrames = 0
         running.set(true)
         try {
             recorder.startRecording()
             while (running.get()) {
-                val read = recorder.read(pcmBuffer, 0, FRAME_SAMPLES)
+                val read = recorder.read(pcmBuffer, 0, FRAME_SAMPLES, AudioRecord.READ_BLOCKING)
                 if (read > 0) {
+                    if (skippedWarmupFrames < WARMUP_SKIP_FRAMES) {
+                        skippedWarmupFrames++
+                        continue
+                    }
                     val floats = FloatArray(read)
                     for (i in 0 until read) {
                         floats[i] = pcmBuffer[i] / 32768.0f
@@ -88,5 +97,6 @@ class AudioRecorder16k {
     companion object {
         const val SAMPLE_RATE = 16_000
         const val FRAME_SAMPLES = 512 // 32 ms window (matches Silero VAD)
+        private const val WARMUP_SKIP_FRAMES = 2 // Skip initial hardware ADC pop (~64 ms)
     }
 }

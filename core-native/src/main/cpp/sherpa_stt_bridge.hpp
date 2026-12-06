@@ -42,6 +42,8 @@ private:
     void* vad_ = nullptr;
     void* onlineRecognizer_ = nullptr;
     void* onlineStream_ = nullptr;
+    void* offlineRecognizer_ = nullptr;
+    std::string cachedWhisperKey_;
 };
 
 } // namespace localkey
