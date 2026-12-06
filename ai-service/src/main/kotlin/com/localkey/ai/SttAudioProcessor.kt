@@ -93,4 +93,31 @@ object SttAudioProcessor {
         val hasAlphanumeric = stripped.any { it.isLetterOrDigit() }
         return if (hasAlphanumeric) stripped else ""
     }
+
+    /**
+     * Stateful per-frame Automatic Gain Control for live 16 kHz frames.
+     * Lifts quiet phone microphones (e.g. `VOICE_RECOGNITION` at ~0.005 RMS) into a crisp
+     * ~0.08 RMS band before Silero VAD & ASR while leaving sub-noise-floor silence near 1.0x.
+     */
+    class StreamingAgc(
+        private val targetRms: Float = 0.08f,
+        private val noiseFloorRms: Float = 0.0012f,
+        private val minGain: Float = 1.0f,
+        private val maxGain: Float = 12.0f
+    ) {
+        private var currentGain: Float = 1.0f
+
+        fun process(frame: FloatArray): FloatArray {
+            if (frame.isEmpty()) return frame
+            val rms = VadSilenceTracker.computeRms(frame)
+            if (rms >= noiseFloorRms) {
+                val desired = (targetRms / rms).coerceIn(minGain, maxGain)
+                currentGain = currentGain * 0.60f + desired * 0.40f
+            } else {
+                currentGain = (currentGain * 0.90f + minGain * 0.10f).coerceAtLeast(minGain)
+            }
+            if (currentGain <= 1.05f) return frame
+            return FloatArray(frame.size) { i -> (frame[i] * currentGain).coerceIn(-0.95f, 0.95f) }
+        }
+    }
 }

@@ -326,6 +326,7 @@ private fun LocalKeyHomeScreen() {
                     Text("2b. Voice-to-Text Packs (VAD / Zipformer / Whisper)", style = MaterialTheme.typography.titleMedium)
                     listOf(
                         Triple("silero-vad", "Silero VAD (.onnx)", false),
+                        Triple("parakeet-tdt", "Parakeet TDT 0.6B v2 (.zip)", true),
                         Triple("zipformer-en", "Zipformer Streaming (.zip)", true),
                         Triple("whisper-small", "Whisper Small Quantized (.zip)", true)
                     ).forEach { (packId, label, isZip) ->

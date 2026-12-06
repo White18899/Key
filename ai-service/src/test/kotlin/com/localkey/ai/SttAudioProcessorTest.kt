@@ -34,4 +34,20 @@ class SttAudioProcessorTest {
         assertEquals("", SttAudioProcessor.cleanTranscript(" [BLANK_AUDIO] (music) "))
         assertEquals("Hello world", SttAudioProcessor.cleanTranscript("(static) Hello world [snicker]"))
     }
+
+    @Test
+    fun streamingAgcBoostsQuietSpeechWithoutBoostingAmbientSilence() {
+        val agc = SttAudioProcessor.StreamingAgc()
+        val roomNoise = FloatArray(512) { 0.0003f }
+        val quietSpeech = FloatArray(512) { i -> if (i % 2 == 0) 0.006f else -0.006f }
+
+        val noiseOut = agc.process(roomNoise)
+        assertTrue(VadSilenceTracker.computeRms(noiseOut) < 0.001f)
+
+        var lastRms = 0f
+        repeat(6) {
+            lastRms = VadSilenceTracker.computeRms(agc.process(quietSpeech))
+        }
+        assertTrue("Expected AGC to lift quiet 0.006 speech above 0.04, got $lastRms", lastRms >= 0.04f)
+    }
 }

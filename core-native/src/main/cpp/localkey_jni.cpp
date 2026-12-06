@@ -209,6 +209,33 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeTranscribeWhisper(
     return env->NewStringUTF(text.c_str());
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeTranscribeOfflineTransducer(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring encoderPath,
+    jstring decoderPath,
+    jstring joinerPath,
+    jstring tokensPath,
+    jstring modelType,
+    jfloatArray samples
+) {
+    if (!samples) return env->NewStringUTF("");
+    jsize len = env->GetArrayLength(samples);
+    jfloat* ptr = env->GetFloatArrayElements(samples, nullptr);
+    std::string text = gSttBridge.transcribeOfflineTransducer(
+        jstr(env, encoderPath),
+        jstr(env, decoderPath),
+        jstr(env, joinerPath),
+        jstr(env, tokensPath),
+        jstr(env, modelType),
+        ptr,
+        len
+    );
+    env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
+    return env->NewStringUTF(text.c_str());
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_localkey_nativebridge_NativeEngineBridge_nativeUnloadStt(
     JNIEnv* /* env */,

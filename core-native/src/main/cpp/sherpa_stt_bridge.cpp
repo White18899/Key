@@ -24,7 +24,7 @@ bool SherpaSttBridge::initVad(const std::string& vadModelPath) {
             reinterpret_cast<const SherpaOnnxOfflineRecognizer*>(offlineRecognizer_)
         );
         offlineRecognizer_ = nullptr;
-        cachedWhisperKey_.clear();
+        cachedOfflineKey_.clear();
     }
     if (vad_) {
         SherpaOnnxDestroyVoiceActivityDetector(
@@ -167,6 +167,39 @@ std::string SherpaSttBridge::finishZipformer() {
 #endif
 }
 
+std::string SherpaSttBridge::runOfflineLocked(
+    const void* recPtr,
+    const float* samples,
+    int numSamples,
+    const char* tag
+) {
+#ifdef LOCALKEY_HAS_SHERPA_ONNX
+    if (!recPtr || !samples || numSamples <= 0) return "";
+    float peakAbs = 0.0f;
+    for (int i = 0; i < numSamples; ++i) {
+        float a = samples[i] < 0.0f ? -samples[i] : samples[i];
+        if (a > peakAbs) peakAbs = a;
+    }
+
+    const auto* rec = reinterpret_cast<const SherpaOnnxOfflineRecognizer*>(recPtr);
+    const SherpaOnnxOfflineStream* stream = SherpaOnnxCreateOfflineStream(rec);
+    SherpaOnnxAcceptWaveformOffline(stream, 16000, samples, numSamples);
+    SherpaOnnxDecodeOfflineStream(rec, stream);
+    const SherpaOnnxOfflineRecognizerResult* res = SherpaOnnxGetOfflineStreamResult(stream);
+    std::string text = (res && res->text) ? res->text : "";
+    if (res) SherpaOnnxDestroyOfflineRecognizerResult(res);
+    SherpaOnnxDestroyOfflineStream(stream);
+    LOGW("%s samples=%d peak=%.4f text='%s'", tag, numSamples, peakAbs, text.c_str());
+    return text;
+#else
+    (void)recPtr;
+    (void)samples;
+    (void)numSamples;
+    (void)tag;
+    return "";
+#endif
+}
+
 std::string SherpaSttBridge::transcribeWhisper(
     const std::string& encoderPath,
     const std::string& decoderPath,
@@ -178,14 +211,14 @@ std::string SherpaSttBridge::transcribeWhisper(
     std::lock_guard<std::mutex> lock(mutex_);
 #ifdef LOCALKEY_HAS_SHERPA_ONNX
     if (!samples || numSamples <= 0) return "";
-    const std::string key = encoderPath + "|" + decoderPath + "|" + tokensPath + "|" + language;
-    if (!offlineRecognizer_ || cachedWhisperKey_ != key) {
+    const std::string key = "whisper|" + encoderPath + "|" + decoderPath + "|" + tokensPath + "|" + language;
+    if (!offlineRecognizer_ || cachedOfflineKey_ != key) {
         if (offlineRecognizer_) {
             SherpaOnnxDestroyOfflineRecognizer(
                 reinterpret_cast<const SherpaOnnxOfflineRecognizer*>(offlineRecognizer_)
             );
             offlineRecognizer_ = nullptr;
-            cachedWhisperKey_.clear();
+            cachedOfflineKey_.clear();
         }
         SherpaOnnxOfflineRecognizerConfig cfg;
         std::memset(&cfg, 0, sizeof(cfg));
@@ -207,26 +240,10 @@ std::string SherpaSttBridge::transcribeWhisper(
             LOGE("transcribeWhisper create recognizer FAILED (enc=%s)", encoderPath.c_str());
             return "";
         }
-        cachedWhisperKey_ = key;
+        cachedOfflineKey_ = key;
         LOGW("transcribeWhisper cached recognizer (%s)", encoderPath.c_str());
     }
-
-    float peakAbs = 0.0f;
-    for (int i = 0; i < numSamples; ++i) {
-        float a = samples[i] < 0.0f ? -samples[i] : samples[i];
-        if (a > peakAbs) peakAbs = a;
-    }
-
-    auto* rec = reinterpret_cast<const SherpaOnnxOfflineRecognizer*>(offlineRecognizer_);
-    const SherpaOnnxOfflineStream* stream = SherpaOnnxCreateOfflineStream(rec);
-    SherpaOnnxAcceptWaveformOffline(stream, 16000, samples, numSamples);
-    SherpaOnnxDecodeOfflineStream(rec, stream);
-    const SherpaOnnxOfflineRecognizerResult* res = SherpaOnnxGetOfflineStreamResult(stream);
-    std::string text = (res && res->text) ? res->text : "";
-    if (res) SherpaOnnxDestroyOfflineRecognizerResult(res);
-    SherpaOnnxDestroyOfflineStream(stream);
-    LOGW("transcribeWhisper samples=%d peak=%.4f text='%s'", numSamples, peakAbs, text.c_str());
-    return text;
+    return runOfflineLocked(offlineRecognizer_, samples, numSamples, "transcribeWhisper");
 #else
     (void)encoderPath;
     (void)decoderPath;
@@ -234,6 +251,63 @@ std::string SherpaSttBridge::transcribeWhisper(
     (void)samples;
     (void)numSamples;
     (void)language;
+    return "";
+#endif
+}
+
+std::string SherpaSttBridge::transcribeOfflineTransducer(
+    const std::string& encoderPath,
+    const std::string& decoderPath,
+    const std::string& joinerPath,
+    const std::string& tokensPath,
+    const std::string& modelType,
+    const float* samples,
+    int numSamples
+) {
+    std::lock_guard<std::mutex> lock(mutex_);
+#ifdef LOCALKEY_HAS_SHERPA_ONNX
+    if (!samples || numSamples <= 0) return "";
+    const std::string key = "transducer|" + modelType + "|" + encoderPath + "|" + decoderPath + "|" + joinerPath + "|" + tokensPath;
+    if (!offlineRecognizer_ || cachedOfflineKey_ != key) {
+        if (offlineRecognizer_) {
+            SherpaOnnxDestroyOfflineRecognizer(
+                reinterpret_cast<const SherpaOnnxOfflineRecognizer*>(offlineRecognizer_)
+            );
+            offlineRecognizer_ = nullptr;
+            cachedOfflineKey_.clear();
+        }
+        SherpaOnnxOfflineRecognizerConfig cfg;
+        std::memset(&cfg, 0, sizeof(cfg));
+        cfg.feat_config.sample_rate = 16000;
+        cfg.feat_config.feature_dim = 80;
+        cfg.model_config.transducer.encoder = encoderPath.c_str();
+        cfg.model_config.transducer.decoder = decoderPath.c_str();
+        cfg.model_config.transducer.joiner = joinerPath.c_str();
+        cfg.model_config.tokens = tokensPath.c_str();
+        cfg.model_config.model_type = modelType.c_str();
+        cfg.model_config.num_threads = 4;
+        cfg.model_config.provider = "cpu";
+        cfg.decoding_method = "greedy_search";
+
+        offlineRecognizer_ = const_cast<SherpaOnnxOfflineRecognizer*>(
+            SherpaOnnxCreateOfflineRecognizer(&cfg)
+        );
+        if (!offlineRecognizer_) {
+            LOGE("transcribeOfflineTransducer create FAILED (enc=%s, type=%s)", encoderPath.c_str(), modelType.c_str());
+            return "";
+        }
+        cachedOfflineKey_ = key;
+        LOGW("transcribeOfflineTransducer cached recognizer (%s, type=%s)", encoderPath.c_str(), modelType.c_str());
+    }
+    return runOfflineLocked(offlineRecognizer_, samples, numSamples, "transcribeOfflineTransducer");
+#else
+    (void)encoderPath;
+    (void)decoderPath;
+    (void)joinerPath;
+    (void)tokensPath;
+    (void)modelType;
+    (void)samples;
+    (void)numSamples;
     return "";
 #endif
 }
@@ -256,7 +330,7 @@ void SherpaSttBridge::unloadAll() {
             reinterpret_cast<const SherpaOnnxOfflineRecognizer*>(offlineRecognizer_)
         );
         offlineRecognizer_ = nullptr;
-        cachedWhisperKey_.clear();
+        cachedOfflineKey_.clear();
     }
     if (vad_) {
         SherpaOnnxDestroyVoiceActivityDetector(

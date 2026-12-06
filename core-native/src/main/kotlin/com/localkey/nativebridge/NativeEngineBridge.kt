@@ -111,6 +111,20 @@ object NativeEngineBridge {
         }.getOrDefault("")
     }
 
+    fun transcribeOfflineTransducer(
+        encoderPath: String,
+        decoderPath: String,
+        joinerPath: String,
+        tokensPath: String,
+        modelType: String = "nemo_transducer",
+        samples: FloatArray
+    ): String {
+        if (!isNativeLoaded) return ""
+        return runCatching {
+            nativeTranscribeOfflineTransducer(encoderPath, decoderPath, joinerPath, tokensPath, modelType, samples)
+        }.getOrDefault("")
+    }
+
     fun unloadSttModels() {
         if (!isNativeLoaded) return
         runCatching { nativeUnloadStt() }
@@ -189,6 +203,14 @@ object NativeEngineBridge {
         tokensPath: String,
         samples: FloatArray,
         language: String
+    ): String
+    private external fun nativeTranscribeOfflineTransducer(
+        encoderPath: String,
+        decoderPath: String,
+        joinerPath: String,
+        tokensPath: String,
+        modelType: String,
+        samples: FloatArray
     ): String
     private external fun nativeUnloadStt()
 

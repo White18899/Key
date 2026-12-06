@@ -9,7 +9,11 @@ import java.util.concurrent.atomic.AtomicLong
 
 enum class SttMode(val id: String, val displayName: String) {
     ZIPFORMER_STREAMING("zipformer", "Zipformer Live"),
+    PARAKEET_TDT("parakeet_tdt", "Parakeet TDT"),
     WHISPER_SMALL("whisper_small", "Whisper Small");
+
+    val isStreaming: Boolean
+        get() = this == ZIPFORMER_STREAMING
 
     companion object {
         fun fromId(id: String): SttMode = entries.firstOrNull { it.id == id } ?: ZIPFORMER_STREAMING
@@ -55,10 +59,10 @@ class SttEngine(
                 onFinished()
                 return@execute
             }
-            val slot = if (mode == SttMode.WHISPER_SMALL) {
-                ManagedModelSlot.WHISPER_SMALL
-            } else {
-                ManagedModelSlot.ZIPFORMER_STREAMING
+            val slot = when (mode) {
+                SttMode.PARAKEET_TDT -> ManagedModelSlot.PARAKEET_TDT
+                SttMode.WHISPER_SMALL -> ManagedModelSlot.WHISPER_SMALL
+                SttMode.ZIPFORMER_STREAMING -> ManagedModelSlot.ZIPFORMER_STREAMING
             }
             lifecycleManager.acquireSlot(slot)
             vadTracker.reset()
@@ -71,7 +75,11 @@ class SttEngine(
             Log.i("LocalKeyStt", "startListening mode=$mode native=${NativeEngineBridge.isNativeLoaded} vadReady=$vadReady sttPackReady=$sttPackReady")
             if (!sttPackReady) {
                 listening.set(false)
-                val missingPack = if (mode == SttMode.WHISPER_SMALL) PACK_WHISPER_SMALL else PACK_ZIPFORMER_EN
+                val missingPack = when (mode) {
+                    SttMode.PARAKEET_TDT -> PACK_PARAKEET_TDT
+                    SttMode.WHISPER_SMALL -> PACK_WHISPER_SMALL
+                    SttMode.ZIPFORMER_STREAMING -> PACK_ZIPFORMER_EN
+                }
                 val note = if (!NativeEngineBridge.isNativeLoaded) {
                     "Mic active; compile sherpa-onnx native bridge (NDK+CMake) to transcribe"
                 } else {
@@ -85,8 +93,9 @@ class SttEngine(
             }
 
             vadTracker.reset()
-            val whisperFrames = if (mode == SttMode.WHISPER_SMALL) ArrayList<FloatArray>(400) else null
-            val whisperSpeechFlags = if (mode == SttMode.WHISPER_SMALL) ArrayList<Boolean>(400) else null
+            val agc = SttAudioProcessor.StreamingAgc()
+            val batchFrames = if (!mode.isStreaming) ArrayList<FloatArray>(400) else null
+            val batchSpeechFlags = if (!mode.isStreaming) ArrayList<Boolean>(400) else null
             var lastSpeakingState = false
             var lastPartial = ""
             var frameCount = 0
@@ -98,7 +107,7 @@ class SttEngine(
                 onFrame = { rawFrame ->
                     if (!listening.get() || activeSessionId.get() != sessionId) return@captureLoop false
 
-                    val frame = SttAudioProcessor.removeDcOffset(rawFrame)
+                    val frame = agc.process(SttAudioProcessor.removeDcOffset(rawFrame))
                     val rms = VadSilenceTracker.computeRms(frame)
                     if (rms > peakRms) peakRms = rms
                     frameCount++
@@ -113,17 +122,17 @@ class SttEngine(
                         listener.onSpeechStateChanged(nowSpeaking)
                     }
 
-                    if (mode == SttMode.ZIPFORMER_STREAMING) {
+                    if (mode.isStreaming) {
                         val partial = NativeEngineBridge.feedZipformer(frame).trim()
                         if (partial.isNotEmpty() && partial != lastPartial) {
                             lastPartial = partial
                             listener.onPartialText(partial)
                         }
-                    } else if (whisperFrames != null && whisperSpeechFlags != null &&
-                        (whisperFrames.size * AudioRecorder16k.FRAME_SAMPLES) < MAX_WHISPER_SAMPLES
+                    } else if (batchFrames != null && batchSpeechFlags != null &&
+                        (batchFrames.size * AudioRecorder16k.FRAME_SAMPLES) < MAX_OFFLINE_SAMPLES
                     ) {
-                        whisperFrames.add(frame)
-                        whisperSpeechFlags.add(nowSpeaking || sileroResult == true || rms >= 0.01f)
+                        batchFrames.add(frame)
+                        batchSpeechFlags.add(nowSpeaking || sileroResult == true || rms >= 0.012f)
                     }
 
                     decision != VadDecision.STOP_SILENCE_AFTER_SPEECH &&
@@ -149,33 +158,9 @@ class SttEngine(
                 "capture ended mode=$mode frames=$frameCount speechFrames=$speechFrameCount peakRms=$peakRms"
             )
 
-            val finalText = if (mode == SttMode.ZIPFORMER_STREAMING) {
-                NativeEngineBridge.finishZipformer().trim()
-            } else {
-                val whisperFiles = findWhisperFiles()
-                val speechWindow = SttAudioProcessor.extractSpeechWindow(
-                    frames = whisperFrames.orEmpty(),
-                    speechFlags = whisperSpeechFlags.orEmpty()
-                )
-                val normalizedAudio = SttAudioProcessor.normalizeGain(speechWindow)
-                if (whisperFiles != null && normalizedAudio.isNotEmpty()) {
-                    val raw = NativeEngineBridge.transcribeWhisper(
-                        whisperFiles.first.absolutePath,
-                        whisperFiles.second.absolutePath,
-                        whisperFiles.third.absolutePath,
-                        normalizedAudio,
-                        "en"
-                    ).trim()
-                    val cleaned = SttAudioProcessor.cleanTranscript(raw)
-                    Log.w(
-                        "LocalKeyStt",
-                        "whisper samples=${normalizedAudio.size} raw='$raw' cleaned='$cleaned'"
-                    )
-                    cleaned
-                } else {
-                    Log.w("LocalKeyStt", "whisper skipped: speechSamples=${normalizedAudio.size}")
-                    ""
-                }
+            val finalText = when (mode) {
+                SttMode.ZIPFORMER_STREAMING -> NativeEngineBridge.finishZipformer().trim()
+                SttMode.PARAKEET_TDT, SttMode.WHISPER_SMALL -> transcribeBatch(mode, batchFrames, batchSpeechFlags)
             }
 
             lifecycleManager.touchSlot(slot)
@@ -205,52 +190,104 @@ class SttEngine(
         executor.shutdownNow()
     }
 
+    private fun transcribeBatch(
+        mode: SttMode,
+        frames: List<FloatArray>?,
+        speechFlags: List<Boolean>?
+    ): String {
+        val speechWindow = SttAudioProcessor.extractSpeechWindow(
+            frames = frames.orEmpty(),
+            speechFlags = speechFlags.orEmpty()
+        )
+        val normalizedAudio = SttAudioProcessor.normalizeGain(speechWindow)
+        if (normalizedAudio.isEmpty()) {
+            Log.w("LocalKeyStt", "$mode skipped: speechSamples=0")
+            return ""
+        }
+        val raw = when (mode) {
+            SttMode.PARAKEET_TDT -> {
+                val files = findTransducerFiles(PACK_PARAKEET_TDT) ?: return ""
+                NativeEngineBridge.transcribeOfflineTransducer(
+                    files.encoder.absolutePath,
+                    files.decoder.absolutePath,
+                    files.joiner.absolutePath,
+                    files.tokens.absolutePath,
+                    "nemo_transducer",
+                    normalizedAudio
+                ).trim()
+            }
+            SttMode.WHISPER_SMALL -> {
+                val files = findWhisperFiles() ?: return ""
+                NativeEngineBridge.transcribeWhisper(
+                    files.first.absolutePath,
+                    files.second.absolutePath,
+                    files.third.absolutePath,
+                    normalizedAudio,
+                    "en"
+                ).trim()
+            }
+            SttMode.ZIPFORMER_STREAMING -> ""
+        }
+        val cleaned = SttAudioProcessor.cleanTranscript(raw)
+        Log.w("LocalKeyStt", "$mode samples=${normalizedAudio.size} raw='$raw' cleaned='$cleaned'")
+        return cleaned
+    }
+
     private fun initializeRecognizerForMode(mode: SttMode): Boolean {
         if (!NativeEngineBridge.isNativeLoaded) return false
-        return if (mode == SttMode.ZIPFORMER_STREAMING) {
-            val enc = modelStore.findFileMatching(PACK_ZIPFORMER_EN) {
-                it.name.contains("encoder", true) && it.name.endsWith(".onnx", true)
+        return when (mode) {
+            SttMode.ZIPFORMER_STREAMING -> {
+                val files = findTransducerFiles(PACK_ZIPFORMER_EN) ?: return false
+                NativeEngineBridge.initZipformer(
+                    files.encoder.absolutePath,
+                    files.decoder.absolutePath,
+                    files.joiner.absolutePath,
+                    files.tokens.absolutePath
+                )
             }
-            val dec = modelStore.findFileMatching(PACK_ZIPFORMER_EN) {
-                it.name.contains("decoder", true) && it.name.endsWith(".onnx", true)
-            }
-            val joiner = modelStore.findFileMatching(PACK_ZIPFORMER_EN) {
-                it.name.contains("joiner", true) && it.name.endsWith(".onnx", true)
-            }
-            val tok = modelStore.findFileMatching(PACK_ZIPFORMER_EN) {
-                it.name.contains("tokens", true) && it.name.endsWith(".txt", true)
-            }
-            if (enc != null && dec != null && joiner != null && tok != null) {
-                NativeEngineBridge.initZipformer(enc.absolutePath, dec.absolutePath, joiner.absolutePath, tok.absolutePath)
-            } else {
-                false
-            }
+            SttMode.PARAKEET_TDT -> findTransducerFiles(PACK_PARAKEET_TDT) != null
+            SttMode.WHISPER_SMALL -> findWhisperFiles() != null
+        }
+    }
+
+    private data class TransducerFiles(
+        val encoder: java.io.File,
+        val decoder: java.io.File,
+        val joiner: java.io.File,
+        val tokens: java.io.File
+    )
+
+    private fun findPackFile(packId: String, keyword: String, extension: String): java.io.File? =
+        modelStore.findFileMatching(packId) {
+            it.name.contains(keyword, true) && it.name.endsWith(".int8$extension", true)
+        } ?: modelStore.findFileMatching(packId) {
+            it.name.contains(keyword, true) && it.name.endsWith(extension, true)
+        }
+
+    private fun findTransducerFiles(packId: String): TransducerFiles? {
+        val enc = findPackFile(packId, "encoder", ".onnx")
+        val dec = findPackFile(packId, "decoder", ".onnx")
+        val joiner = findPackFile(packId, "joiner", ".onnx")
+        val tok = findPackFile(packId, "tokens", ".txt")
+        return if (enc != null && dec != null && joiner != null && tok != null) {
+            TransducerFiles(enc, dec, joiner, tok)
         } else {
-            findWhisperFiles() != null
+            null
         }
     }
 
     private fun findWhisperFiles(): Triple<java.io.File, java.io.File, java.io.File>? {
-        val enc = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-            it.name.contains("encoder", true) && it.name.endsWith(".int8.onnx", true)
-        } ?: modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-            it.name.contains("encoder", true) && it.name.endsWith(".onnx", true)
-        }
-        val dec = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-            it.name.contains("decoder", true) && it.name.endsWith(".int8.onnx", true)
-        } ?: modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-            it.name.contains("decoder", true) && it.name.endsWith(".onnx", true)
-        }
-        val tok = modelStore.findFileMatching(PACK_WHISPER_SMALL) {
-            it.name.contains("tokens", true) && it.name.endsWith(".txt", true)
-        }
+        val enc = findPackFile(PACK_WHISPER_SMALL, "encoder", ".onnx")
+        val dec = findPackFile(PACK_WHISPER_SMALL, "decoder", ".onnx")
+        val tok = findPackFile(PACK_WHISPER_SMALL, "tokens", ".txt")
         return if (enc != null && dec != null && tok != null) Triple(enc, dec, tok) else null
     }
 
     companion object {
         const val PACK_SILERO_VAD = "silero-vad"
         const val PACK_ZIPFORMER_EN = "zipformer-en"
+        const val PACK_PARAKEET_TDT = "parakeet-tdt"
         const val PACK_WHISPER_SMALL = "whisper-small"
-        private const val MAX_WHISPER_SAMPLES = 16_000 * 60 // 60s max utterance
+        private const val MAX_OFFLINE_SAMPLES = 16_000 * 60 // 60s max utterance
     }
 }

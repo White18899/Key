@@ -163,9 +163,9 @@ class LocalModelStore(
             version = "1.0.0",
             license = "Apache-2.0",
             sha256 = sha256,
-            minRamMb = if (packId.contains("whisper") || packId.contains("1.7b")) 6144 else 4096,
+            minRamMb = if (packId.contains("whisper") || packId.contains("parakeet") || packId.contains("1.7b")) 6144 else 4096,
             estimatedRamMb = when {
-                packId.contains("whisper") -> 550
+                packId.contains("whisper") || packId.contains("parakeet") -> 550
                 packId.contains("zipformer") -> 150
                 packId.contains("kokoro") -> 250
                 else -> 100

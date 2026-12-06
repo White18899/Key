@@ -35,15 +35,26 @@ public:
         const std::string& language
     );
 
+    std::string transcribeOfflineTransducer(
+        const std::string& encoderPath,
+        const std::string& decoderPath,
+        const std::string& joinerPath,
+        const std::string& tokensPath,
+        const std::string& modelType,
+        const float* samples,
+        int numSamples
+    );
+
     void unloadAll();
 
 private:
+    std::string runOfflineLocked(const void* recPtr, const float* samples, int numSamples, const char* tag);
     mutable std::mutex mutex_;
     void* vad_ = nullptr;
     void* onlineRecognizer_ = nullptr;
     void* onlineStream_ = nullptr;
     void* offlineRecognizer_ = nullptr;
-    std::string cachedWhisperKey_;
+    std::string cachedOfflineKey_;
 };
 
 } // namespace localkey

@@ -260,7 +260,8 @@ class LocalAiService : Service() {
         lifecycleManager = ModelLifecycleManager { slot ->
             when (slot) {
                 ManagedModelSlot.QWEN3_0_6B, ManagedModelSlot.QWEN3_1_7B -> textAiEngine.unloadNative()
-                ManagedModelSlot.ZIPFORMER_STREAMING, ManagedModelSlot.WHISPER_SMALL -> sttEngine.unloadNative()
+                ManagedModelSlot.ZIPFORMER_STREAMING, ManagedModelSlot.WHISPER_SMALL, ManagedModelSlot.PARAKEET_TDT ->
+                    sttEngine.unloadNative()
                 ManagedModelSlot.KOKORO_82M_EN, ManagedModelSlot.PIPER_HI_IN -> ttsEngine.unloadNative()
             }
         }

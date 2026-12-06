@@ -83,6 +83,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var selectedTone: String = "concise"
     private var activeAiRequestId: Long = 0L
     private var activeSttRequestId: Long = 0L
+    private var hasUserChosenSttMode: Boolean = false
     private var activeSttMode: SttMode = SttMode.ZIPFORMER_STREAMING
     private var lastSpokenText: String = ""
     private var isMicListening: Boolean = false
@@ -91,6 +92,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private val aiConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             aiService = ILocalAiService.Stub.asInterface(service)
+            if (!hasUserChosenSttMode && runCatching { aiService?.isSttPackInstalled("parakeet-tdt") == true }.getOrDefault(false)) {
+                activeSttMode = SttMode.PARAKEET_TDT
+                keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = isMicListening, isSpeaking = false, partialText = lastVoicePartial)
+            }
             refreshStatusBanner()
         }
 
@@ -762,13 +767,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                     if (requestId != activeSttRequestId) return@post
                     if (speaking) {
                         heardSpeech = true
-                    } else if (activeSttMode == SttMode.WHISPER_SMALL && heardSpeech && isMicListening) {
+                    } else if (!activeSttMode.isStreaming && heardSpeech && isMicListening) {
                         isMicListening = false
                         keyboardView?.updateVoiceState(
                             activeSttMode.displayName,
                             isListening = false,
                             isSpeaking = false,
-                            partialText = "Transcribing with Whisper..."
+                            partialText = "Transcribing with ${activeSttMode.displayName}..."
                         )
                         return@post
                     }
@@ -843,12 +848,12 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onActionStopMic() {
         isMicListening = false
-        if (activeSttMode == SttMode.WHISPER_SMALL) {
+        if (!activeSttMode.isStreaming) {
             keyboardView?.updateVoiceState(
                 activeSttMode.displayName,
                 isListening = false,
                 isSpeaking = false,
-                partialText = "Transcribing with Whisper..."
+                partialText = "Transcribing with ${activeSttMode.displayName}..."
             )
         }
         runCatching { aiService?.stopListening() }
@@ -867,11 +872,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onToggleSttMode() {
-        val next = if (activeSttMode == SttMode.ZIPFORMER_STREAMING) {
-            SttMode.WHISPER_SMALL
-        } else {
-            SttMode.ZIPFORMER_STREAMING
-        }
+        hasUserChosenSttMode = true
+        val candidates = listOf(SttMode.PARAKEET_TDT, SttMode.ZIPFORMER_STREAMING, SttMode.WHISPER_SMALL)
+        val installed = candidates.filter { mode ->
+            val packId = when (mode) {
+                SttMode.PARAKEET_TDT -> "parakeet-tdt"
+                SttMode.ZIPFORMER_STREAMING -> "zipformer-en"
+                SttMode.WHISPER_SMALL -> "whisper-small"
+            }
+            runCatching { aiService?.isSttPackInstalled(packId) == true }.getOrDefault(false)
+        }.ifEmpty { candidates }
+        val idx = installed.indexOf(activeSttMode)
+        val next = installed[(idx + 1) % installed.size]
         activeSttMode = next
         if (isMicListening || controller.currentPage == KeyboardPage.VOICE) {
             activeSttRequestId += 1L
