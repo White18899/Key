@@ -97,7 +97,7 @@ class LocalKeyKeyboardView(
     private val keyCapTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private var activeGrid: MultiTouchKeyboardGrid? = null
 
-    private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.MATERIAL_OBSIDIAN)
+    private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.DYNAMIC_MATERIAL_YOU, context)
     private var showNumberRow = true
     private var heightPreset = KeyboardHeightPreset.TALL
     private var enterAction = EnterAction.RETURN
@@ -313,7 +313,7 @@ class LocalKeyKeyboardView(
         action: EnterAction,
         recents: List<String>
     ) {
-        palette = KeyboardThemePalette.forTheme(theme)
+        palette = KeyboardThemePalette.forTheme(theme, context)
         showNumberRow = numberRowEnabled
         this.heightPreset = heightPreset
         enterAction = action
@@ -628,21 +628,74 @@ class LocalKeyKeyboardView(
                 iconButton(R.drawable.ic_close, active = false) {
                     callbacks.onActionDiscardAiEdit()
                 },
-                LayoutParams(dp(36), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+                LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(4), 0) }
             )
+            val segmentedTrack = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(palette.surfaceCardBg)
+                    setStroke(dp(1), Color.argb(150, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
+                    cornerRadius = 999f
+                }
+            }
             AiPreviewMode.entries.forEach { mode ->
-                topStripContainer.addView(
-                    pillButton(mode.tabLabel, accent = aiPreviewState.mode == mode) {
+                val selected = aiPreviewState.mode == mode
+                val label = when (mode) {
+                    AiPreviewMode.FIX -> "✦ Fix"
+                    AiPreviewMode.REPLY -> "↩ Reply"
+                    AiPreviewMode.TONE -> "Tone"
+                }
+                val seg = TextView(context).apply {
+                    text = label
+                    setTextColor(if (selected) palette.accentHighlight else palette.mutedTextColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = keyTypeface
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 999f
+                        setColor(if (selected) palette.accentContainerBg else Color.TRANSPARENT)
+                        if (selected) {
+                            setStroke(dp(1), Color.argb(155, Color.red(palette.accentHighlight), Color.green(palette.accentHighlight), Color.blue(palette.accentHighlight)))
+                        }
+                    }
+                    setOnClickListener {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         callbacks.onOpenAiPreview(mode)
-                    },
-                    LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-                )
+                    }
+                }
+                segmentedTrack.addView(seg, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
             }
             topStripContainer.addView(
-                pillButton(activeLlmLabel, accent = false) {
+                segmentedTrack,
+                LayoutParams(0, dp(34), 1f).apply { setMargins(0, 0, dp(5), 0) }
+            )
+            val modelBadge = TextView(context).apply {
+                text = "$activeLlmLabel ▾"
+                setTextColor(palette.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = keyTypeface
+                gravity = Gravity.CENTER
+                maxLines = 1
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(palette.surfaceCardBg)
+                    setStroke(dp(1), Color.argb(145, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
+                    cornerRadius = 999f
+                }
+                setPadding(dp(8), 0, dp(8), 0)
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     callbacks.onToggleLlmProfile()
-                },
-                LayoutParams(dp(48), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+                }
+            }
+            topStripContainer.addView(
+                modelBadge,
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply { setMargins(0, 0, dp(2), 0) }
             )
             return
         }
@@ -653,7 +706,7 @@ class LocalKeyKeyboardView(
                     showAiDrawer = false
                     renderTopStrip()
                 },
-                LayoutParams(dp(36), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+                LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
             )
             val actions = listOf(
                 Triple(activeLlmLabel, false) { callbacks.onToggleLlmProfile() },
@@ -674,7 +727,7 @@ class LocalKeyKeyboardView(
                 }
                 topStripContainer.addView(
                     pill,
-                    LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
+                    LayoutParams(0, dp(32), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
                 )
             }
             return
@@ -707,7 +760,7 @@ class LocalKeyKeyboardView(
                 val isPrimary = index == 0 && candidate.isCorrection
                 val chip = TextView(context).apply {
                     text = candidate.text
-                    setTextColor(if (isPrimary) palette.accentBg else palette.textColor)
+                    setTextColor(if (isPrimary) palette.accentHighlight else palette.textColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     typeface = if (isPrimary) Typeface.DEFAULT_BOLD else keyTypeface
                     gravity = Gravity.CENTER
@@ -1011,13 +1064,18 @@ class LocalKeyKeyboardView(
     private fun iconButton(resId: Int, active: Boolean, onClick: () -> Unit): ImageView =
         ImageView(context).apply {
             setImageResource(resId)
-            setColorFilter(if (active) Color.WHITE else palette.mutedTextColor)
+            setColorFilter(if (active) palette.accentHighlight else palette.mutedTextColor)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(7), dp(7), dp(7), dp(7))
             background = if (active) {
-                roundedDrawable(palette.accentBg, dp(8).toFloat())
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(palette.accentContainerBg)
+                    setStroke(dp(1), Color.argb(130, Color.red(palette.accentHighlight), Color.green(palette.accentHighlight), Color.blue(palette.accentHighlight)))
+                    cornerRadius = dp(10).toFloat()
+                }
             } else {
-                roundedDrawable(Color.TRANSPARENT, dp(8).toFloat())
+                roundedDrawable(Color.TRANSPARENT, dp(10).toFloat())
             }
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -1028,12 +1086,20 @@ class LocalKeyKeyboardView(
     private fun pillButton(label: String, accent: Boolean, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
-            setTextColor(palette.textColor)
+            setTextColor(if (accent) palette.accentHighlight else palette.textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
             maxLines = 1
-            background = roundedDrawable(if (accent) palette.accentBg else palette.modKeyBg, dp(8).toFloat())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(if (accent) palette.accentContainerBg else palette.surfaceCardBg)
+                setStroke(
+                    dp(1),
+                    if (accent) palette.accentHighlight else palette.dividerColor
+                )
+            }
             setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)

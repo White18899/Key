@@ -30,7 +30,7 @@ class TtsStatusTabView(
     private val onDismissClick: () -> Unit
 ) : LinearLayout(context) {
 
-    private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.MATERIAL_OBSIDIAN)
+    private var palette = KeyboardThemePalette.forTheme(com.localkey.storage.ime.KeyboardTheme.DYNAMIC_MATERIAL_YOU, context)
     private var keyTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     private val card: LinearLayout
@@ -160,7 +160,7 @@ class TtsStatusTabView(
             cornerRadius = dp(10).toFloat()
         }
         updateVoiceBadgeStyle()
-        speedBadge.setTextColor(Color.parseColor("#8AB4F8"))
+        speedBadge.setTextColor(palette.accentHighlight)
         speedBadge.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(palette.keyBg)
@@ -262,10 +262,10 @@ class TtsStatusTabView(
     }
 
     private fun updateVoiceBadgeStyle() {
-        voiceBadge.setTextColor(if (isVoicePickerExpanded) Color.WHITE else palette.textColor)
+        voiceBadge.setTextColor(if (isVoicePickerExpanded) palette.accentHighlight else palette.textColor)
         voiceBadge.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(if (isVoicePickerExpanded) palette.accentBg else palette.modKeyBg)
+            setColor(if (isVoicePickerExpanded) palette.accentContainerBg else palette.modKeyBg)
             cornerRadius = dp(6).toFloat()
         }
     }
@@ -295,11 +295,11 @@ class TtsStatusTabView(
     }
 
     private fun updateActionButtonStyle() {
-        actionPill.setTextColor(if (isErrorOrDone) palette.textColor else Color.WHITE)
+        actionPill.setTextColor(if (isErrorOrDone) palette.textColor else palette.accentOnColor)
         actionPill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(if (isErrorOrDone) palette.modKeyBg else palette.accentBg)
-            cornerRadius = dp(7).toFloat()
+            cornerRadius = 999f
         }
     }
 
@@ -324,15 +324,16 @@ class TtsStatusTabView(
                 val isSelected = profile.id.equals(selectedVoiceId, ignoreCase = true)
                 val chip = TextView(row.context).apply {
                     text = profile.shortLabel
-                    setTextColor(if (isSelected) Color.WHITE else palette.textColor)
+                    setTextColor(if (isSelected) palette.accentHighlight else palette.textColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     typeface = if (isSelected) Typeface.DEFAULT_BOLD else keyTypeface
                     gravity = Gravity.CENTER
                     maxLines = 1
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
-                        setColor(if (isSelected) palette.accentBg else palette.keyBg)
-                        cornerRadius = dpFn(7).toFloat()
+                        setColor(if (isSelected) palette.accentContainerBg else palette.keyBg)
+                        if (isSelected) setStroke(dpFn(1), palette.accentHighlight)
+                        cornerRadius = 999f
                     }
                     setPadding(dpFn(9), dpFn(4), dpFn(9), dpFn(4))
                     setOnClickListener {

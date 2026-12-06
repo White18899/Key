@@ -85,12 +85,12 @@ class ClipboardSheetView(
         tabs.addView(
             ImageView(context).apply {
                 setImageResource(R.drawable.ic_search)
-                setColorFilter(if (searchQuery.isNotBlank()) Color.WHITE else palette.mutedTextColor)
+                setColorFilter(if (searchQuery.isNotBlank()) palette.accentHighlight else palette.mutedTextColor)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 setPadding(dp(7), dp(7), dp(7), dp(7))
                 background = roundedDrawable(
-                    if (searchQuery.isNotBlank()) palette.accentBg else palette.modKeyBg,
-                    dp(8).toFloat()
+                    if (searchQuery.isNotBlank()) palette.accentContainerBg else palette.modKeyBg,
+                    dp(9).toFloat()
                 )
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -129,7 +129,7 @@ class ClipboardSheetView(
         )
         ttsBar.addView(
             pillButton(speechSpeedLabel, accent = false) { onCycleSpeed() }.apply {
-                setTextColor(Color.parseColor("#8AB4F8"))
+                setTextColor(palette.accentHighlight)
                 setPadding(dp(9), 0, dp(9), 0)
             },
             LayoutParams(LayoutParams.WRAP_CONTENT, dp(26))
@@ -364,13 +364,21 @@ class ClipboardSheetView(
     private fun pillButton(label: String, accent: Boolean, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
-            setTextColor(palette.textColor)
+            setTextColor(if (accent) palette.accentHighlight else palette.textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
             maxLines = 1
-            background = roundedDrawable(if (accent) palette.accentBg else palette.modKeyBg, dp(8).toFloat())
-            setPadding(dp(5), 0, dp(5), 0)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(if (accent) palette.accentContainerBg else palette.surfaceCardBg)
+                setStroke(
+                    dp(1),
+                    if (accent) palette.accentHighlight else palette.dividerColor
+                )
+            }
+            setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onClick()

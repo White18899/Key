@@ -10,14 +10,16 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import com.localkey.ime.R
 import com.localkey.storage.ime.KeyboardTheme
 
 /**
- * Compact, semi-transparent Live VTT floating mini-tab shown above the keyboard while
- * dictating so the QWERTY keys and underlying context remain visible.
+ * Compact studio-grade Live VTT capsule bar featuring a real-time Canvas waveform,
+ * clean model switcher chip, and tonal stop/cancel controls.
  */
 @SuppressLint("ViewConstructor")
 class VttStatusTabView(
@@ -27,16 +29,17 @@ class VttStatusTabView(
     private val onCancelClick: () -> Unit
 ) : LinearLayout(context) {
 
-    private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.MATERIAL_OBSIDIAN)
+    private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.DYNAMIC_MATERIAL_YOU, context)
     private var keyTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     private val card: LinearLayout
+    private val modelPill: LinearLayout
     private val stateDot: View
-    private val modeBadge: TextView
-    private val statusText: TextView
+    private val modeLabelView: TextView
+    private val waveformView: VoiceWaveformView
+    private val statusLabel: TextView
     private val actionPill: TextView
-    private val closePill: TextView
-    private val levelBar: ProgressBar
+    private val closeIcon: ImageView
     private val transcriptText: TextView
 
     private var isListening = false
@@ -45,91 +48,96 @@ class VttStatusTabView(
 
     init {
         orientation = VERTICAL
-        setPadding(dp(4), dp(2), dp(4), dp(4))
+        setPadding(dp(6), dp(2), dp(6), dp(6))
         visibility = View.GONE
 
         card = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(8), dp(7), dp(8), dp(7))
         }
 
-        val headerRow = LinearLayout(context).apply {
+        val mainRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        stateDot = View(context)
-        headerRow.addView(stateDot, LayoutParams(dp(8), dp(8)).apply {
-            setMargins(0, 0, dp(6), 0)
-        })
-
-        modeBadge = TextView(context).apply {
-            text = "Parakeet TDT ▾"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = keyTypeface
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(2), dp(8), dp(2))
+        modelPill = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(4))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onToggleModeClick()
             }
         }
-        headerRow.addView(modeBadge, LayoutParams(LayoutParams.WRAP_CONTENT, dp(23)).apply {
-            setMargins(0, 0, dp(7), 0)
+        stateDot = View(context)
+        modelPill.addView(stateDot, LayoutParams(dp(7), dp(7)).apply {
+            setMargins(0, 0, dp(6), 0)
+        })
+        modeLabelView = TextView(context).apply {
+            text = "Parakeet ▾"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = keyTypeface
+            maxLines = 1
+        }
+        modelPill.addView(modeLabelView)
+        mainRow.addView(modelPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
+            setMargins(0, 0, dp(8), 0)
         })
 
-        statusText = TextView(context).apply {
-            text = "Listening..."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        val centerStack = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        waveformView = VoiceWaveformView(context)
+        centerStack.addView(waveformView, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
+
+        statusLabel = TextView(context).apply {
+            text = "Listening"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = keyTypeface
+            gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        headerRow.addView(statusText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        centerStack.addView(statusLabel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        mainRow.addView(centerStack, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(0, 0, dp(8), 0)
+        })
 
         actionPill = TextView(context).apply {
-            text = "Stop"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            text = "Done"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(dp(12), 0, dp(12), 0)
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onPrimaryActionClick()
             }
         }
-        headerRow.addView(actionPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(25)).apply {
-            setMargins(dp(6), 0, 0, 0)
+        mainRow.addView(actionPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
+            setMargins(0, 0, dp(4), 0)
         })
 
-        closePill = TextView(context).apply {
-            text = "✕"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = keyTypeface
-            gravity = Gravity.CENTER
-            setPadding(dp(7), 0, dp(7), 0)
+        closeIcon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_close)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onCancelClick()
             }
         }
-        headerRow.addView(closePill, LayoutParams(dp(26), dp(25)).apply {
-            setMargins(dp(4), 0, 0, 0)
-        })
-        card.addView(headerRow)
-
-        levelBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 6
-        }
-        card.addView(levelBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(7)).apply {
-            setMargins(0, dp(4), 0, dp(3))
-        })
+        mainRow.addView(closeIcon, LayoutParams(dp(30), dp(30)))
+        card.addView(mainRow)
 
         transcriptText = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = keyTypeface
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(4), dp(5), dp(4), dp(1))
             visibility = View.GONE
         }
         card.addView(transcriptText)
@@ -141,27 +149,29 @@ class VttStatusTabView(
     fun applyPalette(newPalette: KeyboardThemePalette, newTypeface: Typeface) {
         palette = newPalette
         keyTypeface = newTypeface
-        val translucentBg = (palette.topBarBg and 0x00FFFFFF) or (0xBF shl 24)
-        val translucentBorder = (palette.dividerColor and 0x00FFFFFF) or (0xD0 shl 24)
+
         card.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(translucentBg)
-            setStroke(dp(1), translucentBorder)
-            cornerRadius = dp(12).toFloat()
+            setColor(ColorUtils.setAlphaComponent(palette.surfaceCardBg, 240))
+            setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 180))
+            cornerRadius = dp(16).toFloat()
         }
-        modeBadge.setTextColor(palette.textColor)
-        modeBadge.background = GradientDrawable().apply {
+        modelPill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor((palette.modKeyBg and 0x00FFFFFF) or (0xCC shl 24))
-            cornerRadius = dp(6).toFloat()
+            setColor(palette.keyBg)
+            setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 140))
+            cornerRadius = 999f
         }
-        statusText.setTextColor(palette.textColor)
-        transcriptText.setTextColor(Color.parseColor("#8AB4F8"))
-        closePill.setTextColor(palette.mutedTextColor)
-        closePill.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor((palette.modKeyBg and 0x00FFFFFF) or (0xC0 shl 24))
-            cornerRadius = dp(7).toFloat()
+        modeLabelView.setTextColor(palette.textColor)
+        modeLabelView.typeface = keyTypeface
+        statusLabel.setTextColor(palette.mutedTextColor)
+        statusLabel.typeface = keyTypeface
+        transcriptText.setTextColor(palette.accentHighlight)
+        transcriptText.typeface = keyTypeface
+        closeIcon.setColorFilter(palette.mutedTextColor)
+        closeIcon.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(ColorUtils.setAlphaComponent(palette.modKeyBg, 180))
         }
         updateStateVisuals()
     }
@@ -171,41 +181,33 @@ class VttStatusTabView(
         isListening = listening
         isSpeaking = speaking
         isTranscribing = partialText.startsWith("Transcribing")
-        modeBadge.text = "$modeLabel ▾"
+        modeLabelView.text = "${shortModelName(modeLabel)} ▾"
 
-        statusText.text = when {
+        statusLabel.text = when {
             isTranscribing -> "Transcribing..."
-            speaking -> "Hearing voice..."
-            listening -> "Listening..."
-            else -> "Tap Mic to speak"
+            speaking -> "Hearing voice"
+            listening -> "Listening"
+            else -> "Ready"
         }
 
-        if (isTranscribing) {
-            levelBar.isIndeterminate = true
-        } else {
-            levelBar.isIndeterminate = false
-        }
+        waveformView.setMode(listening = listening, speaking = speaking, transcribing = isTranscribing)
 
-        if (partialText.isNotBlank() && !isTranscribing) {
-            transcriptText.text = partialText
-            transcriptText.visibility = View.VISIBLE
-        } else if (isTranscribing) {
+        if (partialText.isNotBlank()) {
             transcriptText.text = partialText
             transcriptText.visibility = View.VISIBLE
         } else {
             transcriptText.visibility = View.GONE
         }
 
-        actionPill.text = if (listening) "Done" else if (isTranscribing) "..." else "Mic"
+        actionPill.text = if (listening) "✓ Done" else if (isTranscribing) "..." else "Mic"
         actionPill.isEnabled = !isTranscribing
-        actionPill.alpha = if (isTranscribing) 0.5f else 1.0f
+        actionPill.alpha = if (isTranscribing) 0.55f else 1.0f
         updateStateVisuals()
     }
 
     fun updateAudioLevel(rms: Float) {
         if (!isTranscribing) {
-            levelBar.isIndeterminate = false
-            levelBar.progress = (rms * 1500f).toInt().coerceIn(5, 100)
+            waveformView.pushAmplitude(rms)
         }
     }
 
@@ -215,29 +217,41 @@ class VttStatusTabView(
         isListening = false
         isSpeaking = false
         isTranscribing = false
-        levelBar.isIndeterminate = false
-        levelBar.progress = 5
+        waveformView.setMode(listening = false, speaking = false, transcribing = false)
         visibility = View.GONE
     }
 
     private fun updateStateVisuals() {
         val dotColor = when {
-            isTranscribing -> Color.parseColor("#60A5FA")
-            isSpeaking -> Color.parseColor("#34D399")
-            isListening -> Color.parseColor("#F87171")
+            isTranscribing -> palette.accentHighlight
+            isSpeaking -> palette.successColor
+            isListening -> palette.dangerColor
             else -> palette.mutedTextColor
         }
         stateDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(dotColor)
         }
-        actionPill.setTextColor(if (isListening) Color.WHITE else palette.textColor)
+        val waveColor = if (isSpeaking) palette.successColor else palette.accentHighlight
+        waveformView.setColors(
+            active = waveColor,
+            idle = ColorUtils.setAlphaComponent(palette.mutedTextColor, 110)
+        )
+        actionPill.setTextColor(if (isListening) palette.accentOnColor else palette.textColor)
         actionPill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(if (isListening) palette.accentBg else palette.modKeyBg)
-            cornerRadius = dp(7).toFloat()
+            setColor(if (isListening) palette.accentBg else palette.keyBg)
+            cornerRadius = 999f
         }
     }
+
+    private fun shortModelName(modeLabel: String): String =
+        when {
+            modeLabel.contains("Parakeet", ignoreCase = true) -> "Parakeet"
+            modeLabel.contains("Whisper", ignoreCase = true) -> "Whisper"
+            modeLabel.contains("Zipformer", ignoreCase = true) -> "Zipformer"
+            else -> modeLabel
+        }
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(

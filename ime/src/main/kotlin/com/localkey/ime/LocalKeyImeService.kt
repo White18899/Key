@@ -1173,7 +1173,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     private fun applyVisualPreferences(editorInfo: EditorInfo?) {
         val theme = imePreferences.getTheme()
-        val palette = KeyboardThemePalette.forTheme(theme)
+        val palette = KeyboardThemePalette.forTheme(theme, this)
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         imeRootContainer?.setLandscapeMode(isLandscape)
         runCatching {

@@ -223,10 +223,14 @@ private fun LocalKeyHomeScreen() {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("1b. Keyboard Appearance & Layout", style = MaterialTheme.typography.titleMedium)
                     Text("Theme: ${selectedTheme.displayName}", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         KeyboardTheme.entries.forEach { theme ->
                             val isSelected = theme == selectedTheme
                             val shortName = when (theme) {
+                                KeyboardTheme.DYNAMIC_MATERIAL_YOU -> "Dynamic"
                                 KeyboardTheme.MATERIAL_OBSIDIAN -> "Obsidian"
                                 KeyboardTheme.AMOLED_BLACK -> "AMOLED"
                                 KeyboardTheme.MINIMAL_BORDERLESS -> "Borderless"

@@ -2,6 +2,7 @@ package com.localkey.ime.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -19,15 +20,17 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import com.localkey.ime.ai.AiPreviewMode
 import com.localkey.ime.ai.AiPreviewState
 import com.localkey.ime.ai.AiPreviewStatus
 import com.localkey.ime.ai.DiffSegmentType
 import com.localkey.ime.ai.TextDiffUtil
+import com.localkey.storage.ime.KeyboardTheme
 
 /**
- * Compact collapsible AI Preview Tab docked between the top mode strip and the keyboard body.
- * Supports Fix Text, Smart Reply cards, and Tone Rewriting with inline diff highlighting.
+ * Compact studio-style AI Command Deck docked cleanly between the mode bar and keys.
+ * Avoids heavy nested boxes by using inline prompt states, tonal chips, and capsule CTAs.
  */
 @SuppressLint("ViewConstructor")
 class AiPreviewTabView(
@@ -35,7 +38,7 @@ class AiPreviewTabView(
     private val callbacks: KeyboardCallbacks
 ) : LinearLayout(context) {
 
-    private var palette = KeyboardThemePalette.forTheme(com.localkey.storage.ime.KeyboardTheme.MATERIAL_OBSIDIAN)
+    private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.DYNAMIC_MATERIAL_YOU, context)
     private var keyTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private var currentState = AiPreviewState()
     private var showDiffMarkup = true
@@ -43,7 +46,7 @@ class AiPreviewTabView(
 
     init {
         orientation = VERTICAL
-        setPadding(dp(4), dp(2), dp(4), dp(4))
+        setPadding(dp(6), dp(2), dp(6), dp(6))
         visibility = View.GONE
     }
 
@@ -71,9 +74,9 @@ class AiPreviewTabView(
             orientation = VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(palette.topBarBg)
-                setStroke(dp(1), palette.dividerColor)
-                cornerRadius = dp(12).toFloat()
+                setColor(palette.surfaceCardBg)
+                setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 175))
+                cornerRadius = dp(14).toFloat()
             }
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
@@ -84,18 +87,19 @@ class AiPreviewTabView(
 
         when (state.status) {
             AiPreviewStatus.LOADING -> card.addView(buildLoadingSection(state))
-            AiPreviewStatus.READY, AiPreviewStatus.APPLIED -> {
+            AiPreviewStatus.READY -> {
                 if (state.mode == AiPreviewMode.REPLY) {
                     card.addView(buildReplyReadySection(state))
                 } else {
                     card.addView(buildEditReadySection(state))
                 }
+                card.addView(buildReadyFooterActions(state))
             }
-            AiPreviewStatus.EMPTY_INPUT, AiPreviewStatus.ERROR -> card.addView(buildMessageSection(state))
+            AiPreviewStatus.APPLIED -> card.addView(buildAppliedInlineBar())
+            AiPreviewStatus.EMPTY_INPUT, AiPreviewStatus.ERROR -> card.addView(buildInlineStatusRow(state))
             AiPreviewStatus.IDLE -> Unit
         }
 
-        card.addView(buildFooterActions(state))
         addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
@@ -114,15 +118,24 @@ class AiPreviewTabView(
         LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, dp(7))
             TONE_OPTIONS.forEachIndexed { index, tone ->
                 val selected = tone.equals(activeTone, ignoreCase = true)
                 addView(
-                    pill(tone.replaceFirstChar { it.uppercase() }, accent = selected, heightDp = 28) {
+                    tonalChip(
+                        label = tone.replaceFirstChar { it.uppercase() },
+                        selected = selected,
+                        heightDp = 28
+                    ) {
                         callbacks.onActionRewriteTone(tone)
                     },
                     LayoutParams(0, dp(28), 1f).apply {
-                        setMargins(if (index == 0) 0 else dp(3), 0, if (index == TONE_OPTIONS.lastIndex) 0 else dp(3), 0)
+                        setMargins(
+                            if (index == 0) 0 else dp(3),
+                            0,
+                            if (index == TONE_OPTIONS.lastIndex) 0 else dp(3),
+                            0
+                        )
                     }
                 )
             }
@@ -132,9 +145,12 @@ class AiPreviewTabView(
         LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(8), dp(2), dp(8))
+            setPadding(dp(2), dp(4), dp(2), dp(4))
             addView(
-                ProgressBar(context).apply { isIndeterminate = true },
+                ProgressBar(context).apply {
+                    isIndeterminate = true
+                    indeterminateTintList = ColorStateList.valueOf(palette.accentHighlight)
+                },
                 LayoutParams(dp(18), dp(18)).apply { setMargins(0, 0, dp(10), 0) }
             )
             val sanitized = TextDiffUtil.sanitizeStreamingPreview(state.streamingText)
@@ -147,11 +163,82 @@ class AiPreviewTabView(
                 setTextColor(palette.textColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = keyTypeface
-                maxLines = 3
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.START
             }
             streamingTextView = previewTv
-            addView(previewTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(previewTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, dp(8), 0)
+            })
+            addView(
+                ghostPill("Stop", heightDp = 28) { callbacks.onActionDiscardAiEdit() },
+                LayoutParams(dp(58), dp(28))
+            )
+        }
+
+    private fun buildInlineStatusRow(state: AiPreviewState): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedDrawable(
+                ColorUtils.setAlphaComponent(palette.keyBg, 185),
+                dp(10).toFloat()
+            )
+            setPadding(dp(10), dp(7), dp(7), dp(7))
+
+            addView(
+                TextView(context).apply {
+                    text = state.statusMessage.ifBlank { "Type text above, then tap Retry." }
+                    setTextColor(palette.mutedTextColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(0, 0, dp(8), 0)
+                }
+            )
+
+            if (state.status == AiPreviewStatus.ERROR) {
+                addView(
+                    ghostPill("Models", heightDp = 28) { callbacks.onOpenSettings() },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply {
+                        setMargins(0, 0, dp(5), 0)
+                    }
+                )
+            }
+
+            addView(
+                primaryCapsule("↻ Retry", heightDp = 28) { callbacks.onRetryAiPreview() },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(28))
+            )
+        }
+
+    private fun buildAppliedInlineBar(): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+
+            addView(
+                TextView(context).apply {
+                    text = "✓ Applied locally"
+                    setTextColor(palette.successColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = keyTypeface
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(
+                tonalChip("↺ Undo", selected = true, heightDp = 28) { callbacks.onActionUndoAiEdit() },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply {
+                    setMargins(dp(6), 0, dp(5), 0)
+                }
+            )
+            addView(
+                ghostPill("Done", heightDp = 28) { callbacks.onActionDiscardAiEdit() },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(28))
+            )
         }
 
     private fun buildEditReadySection(state: AiPreviewState): LinearLayout {
@@ -160,7 +247,7 @@ class AiPreviewTabView(
         val metaRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(4))
+            setPadding(dp(2), 0, dp(2), dp(5))
         }
         val diffSummary = TextDiffUtil.summarizeWordDiff(state.originalText, state.proposedText)
         val headerMeta = if (state.sourceLabel.isNotBlank()) {
@@ -180,11 +267,15 @@ class AiPreviewTabView(
         )
         if (state.originalText.trim() != state.proposedText.trim()) {
             metaRow.addView(
-                pill(if (showDiffMarkup) "Diff" else "Clean", accent = showDiffMarkup, heightDp = 22) {
+                tonalChip(
+                    label = if (showDiffMarkup) "Diff" else "Clean",
+                    selected = showDiffMarkup,
+                    heightDp = 22
+                ) {
                     showDiffMarkup = !showDiffMarkup
                     render(currentState, palette, keyTypeface)
                 },
-                LayoutParams(dp(50), dp(22)).apply { setMargins(dp(6), 0, 0, 0) }
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply { setMargins(dp(6), 0, 0, 0) }
             )
         }
         wrapper.addView(metaRow)
@@ -196,18 +287,18 @@ class AiPreviewTabView(
                 state.proposedText
             }
             setTextColor(palette.textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = keyTypeface
             setLineSpacing(dp(2).toFloat(), 1.1f)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
         }
 
         val scroll = ScrollView(context).apply {
-            background = roundedDrawable(palette.keyBg, dp(8).toFloat())
+            background = roundedDrawable(palette.keyBg, dp(10).toFloat())
             isVerticalScrollBarEnabled = true
             addView(previewTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        wrapper.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(74)))
+        wrapper.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(68)))
         return wrapper
     }
 
@@ -216,7 +307,7 @@ class AiPreviewTabView(
         if (state.replyContext.isNotBlank()) {
             wrapper.addView(
                 TextView(context).apply {
-                    text = "Replying to: \"${state.replyContext.trim()}\""
+                    text = "Replying to \"${state.replyContext.trim()}\""
                     setTextColor(palette.mutedTextColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     maxLines = 1
@@ -231,8 +322,13 @@ class AiPreviewTabView(
             val cardRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = roundedDrawable(palette.keyBg, dp(8).toFloat())
-                setPadding(dp(10), dp(7), dp(8), dp(7))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(palette.keyBg)
+                    setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 140))
+                    cornerRadius = dp(10).toFloat()
+                }
+                setPadding(dp(10), dp(7), dp(9), dp(7))
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     callbacks.onApplyAiReply(reply)
@@ -251,11 +347,11 @@ class AiPreviewTabView(
             )
             cardRow.addView(
                 TextView(context).apply {
-                    text = "Insert"
-                    setTextColor(Color.parseColor("#8AB4F8"))
+                    text = "↗ Insert"
+                    setTextColor(palette.accentHighlight)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     typeface = keyTypeface
-                    setPadding(dp(8), 0, dp(2), 0)
+                    setPadding(dp(8), 0, 0, 0)
                 }
             )
             list.addView(
@@ -270,108 +366,40 @@ class AiPreviewTabView(
             isVerticalScrollBarEnabled = true
             addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        wrapper.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(98)))
+        wrapper.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(94)))
         return wrapper
     }
 
-    private fun buildMessageSection(state: AiPreviewState): LinearLayout =
+    private fun buildReadyFooterActions(state: AiPreviewState): LinearLayout =
         LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = roundedDrawable(palette.keyBg, dp(8).toFloat())
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            addView(
-                TextView(context).apply {
-                    text = state.statusMessage.ifBlank { "Nothing to preview yet." }
-                    setTextColor(palette.mutedTextColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    maxLines = 3
-                    ellipsize = TextUtils.TruncateAt.END
-                }
-            )
-        }
-
-    private fun buildFooterActions(state: AiPreviewState): LinearLayout {
-        val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, 0)
-        }
+            setPadding(0, dp(7), 0, 0)
 
-        when (state.status) {
-            AiPreviewStatus.LOADING -> {
-                row.addView(
-                    TextView(context).apply {
-                        text = "On-device Qwen3 (${state.llmLabel})"
-                        setTextColor(palette.mutedTextColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    },
-                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                )
-                row.addView(
-                    pill("Cancel", accent = false, heightDp = 30) { callbacks.onActionDiscardAiEdit() },
-                    LayoutParams(dp(74), dp(30))
-                )
-            }
-            AiPreviewStatus.READY -> {
-                row.addView(
-                    pill("Discard", accent = false, heightDp = 30) { callbacks.onActionDiscardAiEdit() },
-                    LayoutParams(0, dp(30), 1f).apply { setMargins(0, 0, dp(4), 0) }
-                )
-                row.addView(
-                    pill("Retry", accent = false, heightDp = 30) { callbacks.onRetryAiPreview() },
-                    LayoutParams(0, dp(30), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-                )
-                if (state.mode != AiPreviewMode.REPLY) {
-                    row.addView(
-                        pill("Apply", accent = true, heightDp = 30) { callbacks.onActionApplyAiEdit() },
-                        LayoutParams(0, dp(30), 1.3f).apply { setMargins(dp(4), 0, 0, 0) }
-                    )
+            addView(
+                ghostPill("Discard", heightDp = 29) { callbacks.onActionDiscardAiEdit() },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(29))
+            )
+            addView(View(context), LayoutParams(0, 1, 1f))
+            addView(
+                tonalChip("↻ Retry", selected = false, heightDp = 29) { callbacks.onRetryAiPreview() },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(29)).apply {
+                    setMargins(0, 0, dp(6), 0)
                 }
-            }
-            AiPreviewStatus.APPLIED -> {
-                row.addView(
-                    TextView(context).apply {
-                        text = "Applied locally"
-                        setTextColor(palette.mutedTextColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    },
-                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                )
-                row.addView(
-                    pill("Undo", accent = true, heightDp = 30) { callbacks.onActionUndoAiEdit() },
-                    LayoutParams(dp(76), dp(30)).apply { setMargins(dp(4), 0, dp(4), 0) }
-                )
-                row.addView(
-                    pill("Done", accent = false, heightDp = 30) { callbacks.onActionDiscardAiEdit() },
-                    LayoutParams(dp(68), dp(30))
+            )
+            if (state.mode != AiPreviewMode.REPLY) {
+                addView(
+                    primaryCapsule("✓ Apply", heightDp = 29) { callbacks.onActionApplyAiEdit() },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, dp(29))
                 )
             }
-            AiPreviewStatus.EMPTY_INPUT, AiPreviewStatus.ERROR -> {
-                row.addView(
-                    pill("Close", accent = false, heightDp = 30) { callbacks.onActionDiscardAiEdit() },
-                    LayoutParams(0, dp(30), 1f).apply { setMargins(0, 0, dp(4), 0) }
-                )
-                if (state.status == AiPreviewStatus.ERROR) {
-                    row.addView(
-                        pill("Models", accent = false, heightDp = 30) { callbacks.onOpenSettings() },
-                        LayoutParams(0, dp(30), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-                    )
-                }
-                row.addView(
-                    pill("Retry", accent = true, heightDp = 30) { callbacks.onRetryAiPreview() },
-                    LayoutParams(0, dp(30), 1f).apply { setMargins(dp(4), 0, 0, 0) }
-                )
-            }
-            AiPreviewStatus.IDLE -> Unit
         }
-        return row
-    }
 
     private fun buildDiffSpannable(original: String, corrected: String): SpannableStringBuilder {
         val builder = SpannableStringBuilder()
         val segments = TextDiffUtil.computeWordDiffSegments(original, corrected)
-        val removedColor = Color.parseColor("#F87171")
-        val addedColor = Color.parseColor("#8AB4F8")
+        val removedColor = palette.dangerColor
+        val addedColor = palette.successColor
 
         segments.forEachIndexed { index, seg ->
             if (index > 0) builder.append(" ")
@@ -393,16 +421,61 @@ class AiPreviewTabView(
         return builder
     }
 
-    private fun pill(label: String, accent: Boolean, heightDp: Int, onClick: () -> Unit): TextView =
+    private fun primaryCapsule(label: String, heightDp: Int, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
-            setTextColor(palette.textColor)
+            setTextColor(palette.accentOnColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = keyTypeface
+            gravity = Gravity.CENTER
+            maxLines = 1
+            background = roundedDrawable(palette.accentBg, 999f)
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+        }
+
+    private fun tonalChip(label: String, selected: Boolean, heightDp: Int, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            setTextColor(if (selected) palette.accentHighlight else palette.mutedTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (heightDp <= 24) 11f else 11.5f)
+            typeface = keyTypeface
+            gravity = Gravity.CENTER
+            maxLines = 1
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(
+                    if (selected) palette.accentContainerBg
+                    else ColorUtils.setAlphaComponent(palette.keyBg, 165)
+                )
+                if (selected) {
+                    setStroke(dp(1), ColorUtils.setAlphaComponent(palette.accentHighlight, 170))
+                }
+            }
+            setPadding(dp(11), 0, dp(11), 0)
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+        }
+
+    private fun ghostPill(label: String, heightDp: Int, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            setTextColor(palette.mutedTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (heightDp <= 24) 11f else 12f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
             maxLines = 1
-            background = roundedDrawable(if (accent) palette.accentBg else palette.modKeyBg, dp(7).toFloat())
-            setPadding(dp(6), 0, dp(6), 0)
+            background = roundedDrawable(
+                ColorUtils.setAlphaComponent(palette.modKeyBg, 190),
+                999f
+            )
+            setPadding(dp(11), 0, dp(11), 0)
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onClick()

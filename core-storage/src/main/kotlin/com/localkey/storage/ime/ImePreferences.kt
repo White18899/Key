@@ -4,13 +4,14 @@ import android.content.Context
 import android.content.SharedPreferences
 
 enum class KeyboardTheme(val id: String, val displayName: String) {
-    MATERIAL_OBSIDIAN("obsidian", "Material Obsidian"),
+    DYNAMIC_MATERIAL_YOU("dynamic", "Dynamic (Material You)"),
+    MATERIAL_OBSIDIAN("obsidian", "Graphite Obsidian"),
     AMOLED_BLACK("amoled", "AMOLED Pure Black"),
     MINIMAL_BORDERLESS("borderless", "Minimal Borderless");
 
     companion object {
         fun fromId(id: String?): KeyboardTheme =
-            entries.firstOrNull { it.id == id } ?: MATERIAL_OBSIDIAN
+            entries.firstOrNull { it.id == id } ?: DYNAMIC_MATERIAL_YOU
     }
 }
 
@@ -41,7 +42,7 @@ class ImePreferences(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun getTheme(): KeyboardTheme =
-        KeyboardTheme.fromId(prefs.getString(KEY_THEME, KeyboardTheme.MATERIAL_OBSIDIAN.id))
+        KeyboardTheme.fromId(prefs.getString(KEY_THEME, KeyboardTheme.DYNAMIC_MATERIAL_YOU.id))
 
     fun setTheme(theme: KeyboardTheme) {
         prefs.edit().putString(KEY_THEME, theme.id).apply()

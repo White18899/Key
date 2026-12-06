@@ -149,8 +149,8 @@ class MultiTouchKeyboardGrid(
         holder.iconView?.setImageResource(iconRes)
         holder.iconView?.setColorFilter(
             when {
-                isCapsLock -> android.graphics.Color.WHITE
-                isSingleUpper -> palette.accentBg
+                isCapsLock -> palette.accentOnColor
+                isSingleUpper -> palette.accentHighlight
                 else -> palette.textColor
             }
         )
@@ -572,7 +572,7 @@ class MultiTouchKeyboardGrid(
         if (iconRes != null) {
             val icon = ImageView(context).apply {
                 setImageResource(iconRes)
-                setColorFilter(palette.textColor)
+                setColorFilter(if (isEnter) palette.accentOnColor else palette.textColor)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
             }
             iconView = icon
