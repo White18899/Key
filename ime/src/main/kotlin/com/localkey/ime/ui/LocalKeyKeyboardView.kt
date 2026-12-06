@@ -872,7 +872,7 @@ class LocalKeyKeyboardView(
         val bubble = TextView(context).apply {
             text = glyph
             setTextColor(palette.textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
             typeface = keyCapTypeface
             gravity = Gravity.CENTER
             background = roundedDrawable(palette.popupBg, dp(10).toFloat())

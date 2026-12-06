@@ -105,10 +105,18 @@ class MultiTouchKeyboardGrid(
         super.onDetachedFromWindow()
     }
 
+    private fun charTextSizeSp(upper: Boolean, isNumberRow: Boolean): Float {
+        val scale = if (compactHeight) 0.94f else heightPreset.fontScale
+        return when {
+            isNumberRow -> 19.5f * scale
+            upper -> 23f * scale
+            else -> 26.5f * scale
+        }
+    }
+
     fun syncShiftVisuals() {
         if (!isQwerty) return
         val upper = controller.shiftState.isUpper() || isChordedShiftHeld()
-        val scale = if (compactHeight) 0.94f else heightPreset.fontScale
         keyHolders.forEach { holder ->
             when (holder.spec.role) {
                 KeyRole.CHAR -> {
@@ -116,7 +124,7 @@ class MultiTouchKeyboardGrid(
                     if (!holder.isNumberRow) {
                         holder.labelView?.setTextSize(
                             TypedValue.COMPLEX_UNIT_SP,
-                            (if (upper) 20f else 22.5f) * scale
+                            charTextSizeSp(upper = upper, isNumberRow = false)
                         )
                     }
                 }
@@ -581,13 +589,10 @@ class MultiTouchKeyboardGrid(
                 includeFontPadding = false
                 letterSpacing = 0f
                 gravity = Gravity.CENTER
-                val scale = if (compactHeight) 0.94f else heightPreset.fontScale
                 val sp = when {
-                    key.role == KeyRole.SPACE -> 12f
-                    isNumberRow -> 17f * scale
-                    isModifier -> 13.5f
-                    controller.shiftState.isUpper() -> 20f * scale
-                    else -> 22.5f * scale
+                    key.role == KeyRole.SPACE -> 13f
+                    isModifier -> 15f
+                    else -> charTextSizeSp(upper = controller.shiftState.isUpper(), isNumberRow = isNumberRow)
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
             }
@@ -605,7 +610,7 @@ class MultiTouchKeyboardGrid(
                 includeFontPadding = false
                 setTextColor(palette.mutedTextColor)
                 alpha = 0.68f
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setPadding(0, dp(2), dp(4), 0)
             }
             container.addView(
