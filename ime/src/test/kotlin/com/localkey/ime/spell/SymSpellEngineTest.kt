@@ -96,4 +96,21 @@ class SymSpellEngineTest {
         assertNull(sample.bestAutoCorrection("v2", null))
         assertEquals("the", sample.bestAutoCorrection("teh", null))
     }
+
+    @Test
+    fun prioritizesAdjacentQwertyKeySlipsAndPredictsNextChars() {
+        val spatial = SymSpellEngine().apply {
+            loadFromStreams(
+                ByteArrayInputStream("hat 100000\nhad 100000\nhello 400000\nhelp 300000".toByteArray()),
+                null
+            )
+        }
+        // 's' is right next to 'a' (d='has' vs 'had'? Test 'hzd' where 'z' neighbors 'a' vs 'd')
+        // 'has' -> 'g' neighbors 'h', 'w' neighbors 's'; for "haw" vs "hat": w is adjacent to s/q, d is far from w
+        // Direct neighbor test: "hrllo" ('r' neighbors 'e') -> "hello"
+        assertEquals("hello", spatial.bestAutoCorrection("hrllo", null))
+
+        val boosts = spatial.nextCharLikelihoods("he", null)
+        assertTrue("Expected 'l' boosted after 'he'", (boosts['l'] ?: 0f) > 0.8f)
+    }
 }

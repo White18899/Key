@@ -119,16 +119,17 @@ class SymSpellEngine(
         val scored = ArrayList<SuggestionCandidate>(candidateIds.size + 8)
         val seenWords = HashSet<String>()
 
-        // Exact + Edit-distance <= maxEditDistance matches
+        // Exact + Edit-distance <= maxEditDistance matches (weighted by QWERTY neighbor geometry)
         for (id in candidateIds) {
             val entry = entries[id]
             val dist = damerauLevenshtein(queryLower, entry.word, maxEditDistance)
             if (dist <= maxEditDistance) {
                 seenWords.add(entry.word)
+                val weightedDist = weightedEditDistance(queryLower, entry.word, maxEditDistance)
                 val baseScore = ln(1.0 + entry.freq.toDouble())
                 val personal = personalStore.unigramBonus(entry.word)
                 val bigram = bigramScore(prevLower, entry.word)
-                val distPenalty = dist * 8.5
+                val distPenalty = weightedDist * 8.5
                 val total = baseScore + personal + bigram - distPenalty
                 scored.add(
                     SuggestionCandidate(
@@ -165,8 +166,43 @@ class SymSpellEngine(
         }
 
         return scored
-            .sortedWith(compareBy<SuggestionCandidate> { it.editDistance }.thenByDescending { it.score })
+            .sortedWith(compareByDescending<SuggestionCandidate> { if (it.editDistance == 0) 1 else 0 }.thenByDescending { it.score })
             .take(limit)
+    }
+
+    /**
+     * Computes normalized likelihoods [0f..1f] for the next character a user is likely
+     * to type given [currentWord] and [previousWord], used to expand ambiguous edge hitboxes.
+     */
+    fun nextCharLikelihoods(currentWord: String, previousWord: String? = null): Map<Char, Float> {
+        val weights = HashMap<Char, Double>()
+        if (currentWord.isBlank()) {
+            val preds = predictNextWords(previousWord, limit = 10)
+            preds.forEach { cand ->
+                val ch = cand.text.firstOrNull()?.lowercaseChar() ?: return@forEach
+                if (ch in 'a'..'z') {
+                    weights[ch] = maxOf(weights[ch] ?: 0.0, cand.score.coerceAtLeast(1.0))
+                }
+            }
+        } else {
+            val prefix = currentWord.lowercase()
+            val targetIdx = prefix.length
+            var scanned = 0
+            for (entry in entries) {
+                if (entry.word.length > targetIdx && entry.word.startsWith(prefix)) {
+                    val ch = entry.word[targetIdx]
+                    if (ch in 'a'..'z') {
+                        val score = ln(1.0 + entry.freq.toDouble()) + personalStore.unigramBonus(entry.word)
+                        weights[ch] = (weights[ch] ?: 0.0) + score
+                        scanned++
+                        if (scanned >= 80) break
+                    }
+                }
+            }
+        }
+        val maxW = weights.values.maxOrNull() ?: return emptyMap()
+        if (maxW <= 0.0) return emptyMap()
+        return weights.mapValues { (_, w) -> (w / maxW).toFloat().coerceIn(0f, 1f) }
     }
 
     fun predictNextWords(previousWord: String?, limit: Int = 3): List<SuggestionCandidate> {
@@ -225,13 +261,53 @@ class SymSpellEngine(
         if (currentWord.length < 3) return null
         if (currentWord.any { !it.isLetter() && it != '\'' }) return null
         val lower = currentWord.lowercase()
+        if (lower in PROTECTED_SHORT_WORDS) return null
         if (wordToId.containsKey(lower)) return null
         if (personalStore.unigramBonus(lower) > 0.0) return null
         val maxAllowedDist = if (lower.length >= 5) 2 else 1
         val top = suggest(currentWord, previousWord, limit = 1).firstOrNull() ?: return null
         if (!top.isCorrection || top.editDistance > maxAllowedDist) return null
         if (kotlin.math.abs(top.text.length - lower.length) > 1 && lower.length < 5) return null
+        // For short 3-letter words, only auto-correct confident neighbor-key slips / transpositions
+        if (lower.length == 3) {
+            val wDist = weightedEditDistance(lower, top.text.lowercase(), 1)
+            if (wDist > 0.85) return null
+        }
         return top.text
+    }
+
+    private fun weightedEditDistance(a: String, b: String, maxLimit: Int): Double {
+        if (a == b) return 0.0
+        val lenA = a.length
+        val lenB = b.length
+        if (kotlin.math.abs(lenA - lenB) > maxLimit) return (maxLimit + 1).toDouble()
+
+        val dp = Array(lenA + 1) { DoubleArray(lenB + 1) }
+        for (i in 0..lenA) dp[i][0] = i.toDouble()
+        for (j in 0..lenB) dp[0][j] = j.toDouble()
+
+        for (i in 1..lenA) {
+            for (j in 1..lenB) {
+                val subCost = QwertySpatialModel.substitutionCost(a[i - 1], b[j - 1])
+                var value = min(
+                    min(dp[i - 1][j] + 1.0, dp[i][j - 1] + 1.0),
+                    dp[i - 1][j - 1] + subCost
+                )
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    value = min(value, dp[i - 2][j - 2] + 0.55)
+                }
+                dp[i][j] = value
+            }
+        }
+        return dp[lenA][lenB]
+    }
+
+    companion object {
+        private val PROTECTED_SHORT_WORDS = setOf(
+            "dev", "api", "apk", "upi", "csm", "bro", "ok", "lol", "idk", "brb",
+            "dm", "pm", "ai", "ui", "ux", "tts", "stt", "vtt", "gpu", "cpu",
+            "ram", "adb", "git", "pr", "qa", "raww", "idhi", "adhi", "niku", "repu"
+        )
     }
 
     private fun bigramScore(prevLower: String?, candidateLower: String): Double {

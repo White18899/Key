@@ -26,6 +26,7 @@ import com.localkey.ime.R
 import com.localkey.ime.ai.AiPreviewMode
 import com.localkey.ime.ai.AiPreviewState
 import com.localkey.ime.clipboard.ClipboardAnalyzer
+import com.localkey.ime.layout.AdaptiveHitboxTracker
 import com.localkey.ime.layout.EmojiCatalog
 import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.KeyRowSpec
@@ -35,6 +36,7 @@ import com.localkey.ime.layout.KeyboardPage
 import com.localkey.ime.spell.SuggestionCandidate
 import com.localkey.storage.history.DecodedHistoryItem
 import com.localkey.storage.history.HistoryEntryType
+import com.localkey.storage.ime.KeyboardHeightPreset
 import com.localkey.storage.ime.KeyboardTheme
 
 interface KeyboardCallbacks {
@@ -96,8 +98,12 @@ class LocalKeyKeyboardView(
 
     private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.MATERIAL_OBSIDIAN)
     private var showNumberRow = true
+    private var heightPreset = KeyboardHeightPreset.TALL
     private var enterAction = EnterAction.RETURN
     private var recentEmojis: List<String> = emptyList()
+
+    val adaptiveTracker = AdaptiveHitboxTracker()
+    var onCharTapPoint: ((Char, Float, Float) -> Unit)? = null
 
     private enum class ActiveSearchMode { NONE, EMOJI, CLIPBOARD }
 
@@ -302,11 +308,13 @@ class LocalKeyKeyboardView(
     fun applyConfig(
         theme: KeyboardTheme,
         numberRowEnabled: Boolean,
+        heightPreset: KeyboardHeightPreset,
         action: EnterAction,
         recents: List<String>
     ) {
         palette = KeyboardThemePalette.forTheme(theme)
         showNumberRow = numberRowEnabled
+        this.heightPreset = heightPreset
         enterAction = action
         recentEmojis = recents
         setBackgroundColor(palette.background)
@@ -340,6 +348,16 @@ class LocalKeyKeyboardView(
             showTransientBanner(transientMessage)
         }
         renderTopStrip()
+    }
+
+    fun updateNextCharBoosts(boosts: Map<Char, Float>) {
+        adaptiveTracker.nextCharBoosts = boosts
+    }
+
+    fun calibrateCharSample(intendedChar: Char, tapX: Float, tapY: Float): Boolean {
+        val deltaDp = activeGrid?.computeDeltaFromKeyCenterDp(intendedChar, tapX, tapY) ?: return false
+        adaptiveTracker.recordCorrectionSample(intendedChar.toString(), deltaDp.first, deltaDp.second)
+        return true
     }
 
     fun updateTtsPrefs(voiceId: String, speedLabel: String) {
@@ -836,6 +854,9 @@ class LocalKeyKeyboardView(
             keyTypeface = keyTypeface,
             callbacks = callbacks,
             compactHeight = isFloatingMode,
+            heightPreset = heightPreset,
+            adaptiveTracker = adaptiveTracker,
+            onCharTapPoint = onCharTapPoint,
             onShowKeyPreview = { anchor, glyph -> showKeyPreview(anchor, glyph) },
             onDismissKeyPreview = { dismissKeyPreview() },
             onShowAlternates = { anchor, alts -> showAlternatesPopup(anchor, alts) },

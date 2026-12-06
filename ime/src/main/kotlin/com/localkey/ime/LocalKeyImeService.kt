@@ -33,6 +33,7 @@ import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.KeyboardInputController
 import com.localkey.ime.layout.KeyboardPage
 import com.localkey.ime.security.InputSecurityGuard
+import com.localkey.ime.spell.QwertySpatialModel
 import com.localkey.ime.spell.SuggestionCandidate
 import com.localkey.ime.spell.SymSpellEngine
 import com.localkey.ime.ui.FloatingImeContainer
@@ -88,6 +89,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var lastSpokenText: String = ""
     private var isMicListening: Boolean = false
     private var lastVoicePartial: String = ""
+    private val recentCharTaps = ArrayList<Triple<Char, Float, Float>>(16)
 
     private val aiConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -138,7 +140,15 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onCreateInputView(): View {
-        val view = LocalKeyKeyboardView(this, controller, this)
+        val view = LocalKeyKeyboardView(this, controller, this).apply {
+            adaptiveTracker.updateOffsets(imePreferences.getTouchCalibration())
+            onCharTapPoint = { ch, x, y ->
+                if (!isSensitiveContext()) {
+                    if (recentCharTaps.size >= 32) recentCharTaps.removeAt(0)
+                    recentCharTaps.add(Triple(ch, x, y))
+                }
+            }
+        }
         val container = FloatingImeContainer(this, view).apply {
             setLandscapeMode(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
         }
@@ -182,6 +192,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        recentCharTaps.clear()
+        keyboardView?.adaptiveTracker?.updateOffsets(imePreferences.getTouchCalibration())
         val before = currentInputConnection?.getTextBeforeCursor(128, 0)?.toString()
         controller.onContextStart(before)
         applyVisualPreferences(info)
@@ -191,6 +203,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        recentCharTaps.clear()
         controller.clearPendingUndo()
         keyboardView?.exitInlineSearch()
         keyboardView?.hideTransientBanner()
@@ -265,11 +278,15 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
         }
         ic.deleteSurroundingText(1, 0)
+        if (recentCharTaps.isNotEmpty()) {
+            recentCharTaps.removeAt(recentCharTaps.lastIndex)
+        }
         refreshSuggestionsAsync()
     }
 
     override fun onBackspaceWord() {
         val ic = currentInputConnection ?: return
+        recentCharTaps.clear()
         controller.clearPendingUndo()
         val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
         val deleteCount = KeyboardInputController.previousWordDeleteCount(before)
@@ -289,25 +306,59 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val wordCtx = KeyboardInputController.extractWordContext(before)
         val allowLearning = !isSensitiveContext()
 
+        if (!applyAutoCorrectIfConfident(ic, wordCtx, allowLearning, trailing = " ")) {
+            if (wordCtx.currentWord.isNotEmpty()) {
+                spellEngine.recordCommittedWord(wordCtx.previousWord, wordCtx.currentWord, allowLearning)
+            }
+            controller.clearPendingUndo()
+            ic.commitText(" ", 1)
+        }
+        recentCharTaps.clear()
+        refreshSuggestionsAsync()
+    }
+
+    private fun applyAutoCorrectIfConfident(
+        ic: android.view.inputmethod.InputConnection,
+        wordCtx: com.localkey.ime.layout.WordContext,
+        allowLearning: Boolean,
+        trailing: String
+    ): Boolean {
         if (wordCtx.currentWord.isNotEmpty() && dictionariesLoaded && allowLearning) {
             val correction = spellEngine.bestAutoCorrection(wordCtx.currentWord, wordCtx.previousWord)
             if (correction != null && correction != wordCtx.currentWord) {
+                maybeCalibrateFromNeighborSlip(wordCtx.currentWord, correction)
                 ic.deleteSurroundingText(wordCtx.currentWord.length, 0)
-                val replacementWithSpace = "$correction "
-                ic.commitText(replacementWithSpace, 1)
-                controller.recordAutoCorrect(wordCtx.currentWord, replacementWithSpace)
+                val replacementWithTrailing = "$correction$trailing"
+                ic.commitText(replacementWithTrailing, 1)
+                controller.recordAutoCorrect(wordCtx.currentWord, replacementWithTrailing)
                 spellEngine.recordCommittedWord(wordCtx.previousWord, correction, allowLearning = true)
-                refreshSuggestionsAsync()
-                return
+                return true
             }
         }
+        return false
+    }
 
-        if (wordCtx.currentWord.isNotEmpty()) {
-            spellEngine.recordCommittedWord(wordCtx.previousWord, wordCtx.currentWord, allowLearning)
+    private fun maybeCalibrateFromNeighborSlip(typed: String, corrected: String) {
+        if (typed.length != corrected.length || recentCharTaps.size < typed.length) return
+        val startOffset = recentCharTaps.size - typed.length
+        var diffIndex = -1
+        for (i in typed.indices) {
+            if (typed[i].lowercaseChar() != corrected[i].lowercaseChar()) {
+                if (diffIndex >= 0) return
+                diffIndex = i
+            }
         }
-        controller.clearPendingUndo()
-        ic.commitText(" ", 1)
-        refreshSuggestionsAsync()
+        if (diffIndex < 0) return
+        val wrongChar = typed[diffIndex]
+        val intendedChar = corrected[diffIndex]
+        if (!QwertySpatialModel.isNeighbor(wrongChar, intendedChar)) return
+        val tap = recentCharTaps[startOffset + diffIndex]
+        if (keyboardView?.calibrateCharSample(intendedChar, tap.second, tap.third) == true) {
+            val updated = keyboardView?.adaptiveTracker?.exportOffsets() ?: return
+            storageExecutor.execute {
+                imePreferences.saveTouchCalibration(updated)
+            }
+        }
     }
 
     override fun onMoveCursor(steps: Int) {
@@ -319,13 +370,22 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onEnter() {
-        controller.clearPendingUndo()
         val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val wordCtx = KeyboardInputController.extractWordContext(before)
+        val sensitive = isSensitiveContext()
+        if (!applyAutoCorrectIfConfident(ic, wordCtx, !sensitive, trailing = "")) {
+            if (wordCtx.currentWord.isNotEmpty()) {
+                spellEngine.recordCommittedWord(wordCtx.previousWord, wordCtx.currentWord, !sensitive)
+            }
+            controller.clearPendingUndo()
+        }
+        recentCharTaps.clear()
+
         val editorInfo = currentInputEditorInfo
         val action = editorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
             ?: EditorInfo.IME_ACTION_NONE
         val draftBeforeEnter = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
-        val sensitive = isSensitiveContext()
         if (!sensitive && draftBeforeEnter.isNotBlank()) {
             storageExecutor.execute {
                 historyRepository.save(HistoryEntryType.TYPED, draftBeforeEnter, isSensitiveContext = false)
@@ -361,8 +421,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val wordCtx = KeyboardInputController.extractWordContext(before)
 
         if (wordCtx.currentWord.isNotEmpty()) {
+            maybeCalibrateFromNeighborSlip(wordCtx.currentWord, candidate.text)
             ic.deleteSurroundingText(wordCtx.currentWord.length, 0)
         }
+        recentCharTaps.clear()
         val committed = "${candidate.text} "
         ic.commitText(committed, 1)
         spellEngine.recordCommittedWord(wordCtx.previousWord, candidate.text, !isSensitiveContext())
@@ -1085,7 +1147,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 previousWord = wordCtx.previousWord,
                 limit = 3
             )
+            val charBoosts = spellEngine.nextCharLikelihoods(wordCtx.currentWord, wordCtx.previousWord)
             mainHandler.post {
+                keyboardView?.updateNextCharBoosts(charBoosts)
                 keyboardView?.updateSuggestions(candidates, typingActive = typingActive)
             }
         }
@@ -1120,6 +1184,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         keyboardView?.applyConfig(
             theme = theme,
             numberRowEnabled = imePreferences.isNumberRowEnabled(),
+            heightPreset = imePreferences.getHeightPreset(),
             action = EnterAction.fromEditorInfo(editorInfo),
             recents = imePreferences.getRecentEmojis()
         )

@@ -99,11 +99,10 @@ object KeyboardLayouts {
                     charKey("p", if (showHints) "0" else null, listOf("0"))
                 )
             ),
-            // 0.5u symmetric side inset so A..L keep exact 1u key width matching Q..P
+            // Give edge keys A & L 1.5u touch targets instead of dead side margins while preserving A..L alignment
             KeyRowSpec(
-                horizontalInsetWeight = 0.5f,
                 keys = listOf(
-                    charKey("a", null, listOf("à", "á", "â", "ä", "ã", "å", "æ")),
+                    charKey("a", null, listOf("à", "á", "â", "ä", "ã", "å", "æ"), weight = 1.5f),
                     charKey("s", null, listOf("ß", "ś", "š")),
                     charKey("d", null, listOf("ð")),
                     charKey("f"),
@@ -111,30 +110,30 @@ object KeyboardLayouts {
                     charKey("h"),
                     charKey("j"),
                     charKey("k"),
-                    charKey("l", null, listOf("ł"))
+                    charKey("l", null, listOf("ł"), weight = 1.5f)
                 )
             ),
             KeyRowSpec(
                 keys = listOf(
-                    KeySpec("SHIFT", "", weight = 1.5f, role = KeyRole.SHIFT),
-                    charKey("z", null, listOf("ž", "ź", "ż")),
-                    charKey("x"),
-                    charKey("c", null, listOf("ç", "ć", "č")),
-                    charKey("v"),
-                    charKey("b"),
-                    charKey("n", null, listOf("ñ", "ń")),
-                    charKey("m"),
-                    KeySpec("DEL", "", weight = 1.5f, role = KeyRole.DELETE)
+                    KeySpec("SHIFT", "", weight = 1.45f, role = KeyRole.SHIFT),
+                    charKey("z", null, listOf("ž", "ź", "ż"), weight = 1.015f),
+                    charKey("x", weight = 1.015f),
+                    charKey("c", null, listOf("ç", "ć", "č"), weight = 1.015f),
+                    charKey("v", weight = 1.015f),
+                    charKey("b", weight = 1.015f),
+                    charKey("n", null, listOf("ñ", "ń"), weight = 1.015f),
+                    charKey("m", weight = 1.015f),
+                    KeySpec("DEL", "", weight = 1.45f, role = KeyRole.DELETE)
                 )
             ),
             KeyRowSpec(
                 keys = listOf(
-                    KeySpec("MODE_SYM", "?123", weight = 1.35f, role = KeyRole.MODE_SYMBOLS),
-                    KeySpec("EMOJI", "", weight = 1.0f, role = KeyRole.MODE_EMOJI),
-                    KeySpec("COMMA", ",", weight = 0.9f, role = KeyRole.COMMA),
-                    KeySpec("SPACE", "LocalKey", weight = 4.25f, role = KeyRole.SPACE),
-                    KeySpec("PERIOD", ".", alternates = listOf(",", "?", "!", ":", ";", "'", "\"", "/"), weight = 0.9f, role = KeyRole.PERIOD),
-                    KeySpec("ENTER", "", weight = 1.6f, role = KeyRole.ENTER)
+                    KeySpec("MODE_SYM", "?123", weight = 1.25f, role = KeyRole.MODE_SYMBOLS),
+                    KeySpec("EMOJI", "", weight = 0.95f, role = KeyRole.MODE_EMOJI),
+                    KeySpec("COMMA", ",", weight = 0.85f, role = KeyRole.COMMA),
+                    KeySpec("SPACE", "LocalKey", weight = 4.5f, role = KeyRole.SPACE),
+                    KeySpec("PERIOD", ".", alternates = listOf(",", "?", "!", ":", ";", "'", "\"", "/"), weight = 0.95f, role = KeyRole.PERIOD),
+                    KeySpec("ENTER", "", weight = 1.5f, role = KeyRole.ENTER)
                 )
             )
         )

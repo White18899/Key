@@ -49,6 +49,7 @@ import com.localkey.storage.cache.TtsCacheCleaner
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
 import com.localkey.storage.ime.ImePreferences
+import com.localkey.storage.ime.KeyboardHeightPreset
 import com.localkey.storage.ime.KeyboardTheme
 import com.localkey.storage.models.LocalModelStore
 import com.localkey.storage.tts.TtsPreferences
@@ -80,6 +81,7 @@ private fun LocalKeyHomeScreen() {
     val modelStore = remember { LocalModelStore.forContext(context) }
     val coroutineScope = rememberCoroutineScope()
     var selectedTheme by remember { mutableStateOf(imePrefs.getTheme()) }
+    var selectedHeightPreset by remember { mutableStateOf(imePrefs.getHeightPreset()) }
     var numberRowEnabled by remember { mutableStateOf(imePrefs.isNumberRowEnabled()) }
     var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_0_6B) }
     var selectedVoice by remember { mutableStateOf(ttsPrefs.getSelectedVoiceId()) }
@@ -258,6 +260,32 @@ private fun LocalKeyHomeScreen() {
                                 imePrefs.setNumberRowEnabled(checked)
                             }
                         )
+                    }
+                    Text(
+                        "Key Size / Height: ${selectedHeightPreset.displayName}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        KeyboardHeightPreset.entries.forEach { preset ->
+                            val isSelected = preset == selectedHeightPreset
+                            val onSelect = {
+                                selectedHeightPreset = preset
+                                imePrefs.setHeightPreset(preset)
+                            }
+                            if (isSelected) {
+                                Button(onClick = onSelect) { Text(preset.displayName) }
+                            } else {
+                                OutlinedButton(onClick = onSelect) { Text(preset.displayName) }
+                            }
+                        }
+                    }
+                    OutlinedButton(onClick = { imePrefs.saveTouchCalibration(emptyMap()) }) {
+                        Text("Reset Adaptive Touch Calibration")
                     }
                 }
             }

@@ -18,13 +18,17 @@ import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
 import com.localkey.ime.R
+import com.localkey.ime.layout.AdaptiveHitboxTracker
 import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.KeyRole
 import com.localkey.ime.layout.KeyRowSpec
 import com.localkey.ime.layout.KeySpec
 import com.localkey.ime.layout.KeyboardInputController
 import com.localkey.ime.layout.ShiftState
+import com.localkey.storage.ime.KeyboardHeightPreset
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
 
 /**
  * Multi-touch keyboard grid supporting simultaneous two-thumb roll-over typing,
@@ -42,6 +46,9 @@ class MultiTouchKeyboardGrid(
     private val keyTypeface: Typeface,
     private val callbacks: KeyboardCallbacks,
     private val compactHeight: Boolean = false,
+    private val heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.TALL,
+    private val adaptiveTracker: AdaptiveHitboxTracker? = null,
+    private val onCharTapPoint: ((Char, Float, Float) -> Unit)? = null,
     private val onShowKeyPreview: (anchor: View, glyph: String) -> Unit,
     private val onDismissKeyPreview: () -> Unit,
     private val onShowAlternates: (anchor: View, alternates: List<String>) -> Unit,
@@ -60,7 +67,9 @@ class MultiTouchKeyboardGrid(
     private data class PointerSession(
         val pointerId: Int,
         val startX: Float,
+        val startY: Float,
         var lastX: Float,
+        var lastY: Float,
         var currentKey: KeyHolder,
         var longPressTriggered: Boolean = false,
         var swipedOrDragged: Boolean = false,
@@ -74,6 +83,7 @@ class MultiTouchKeyboardGrid(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val keyHolders = mutableListOf<KeyHolder>()
     private val rowViews = mutableListOf<LinearLayout>()
+    private var cachedKeyBounds: List<AdaptiveHitboxTracker.KeyBounds>? = null
     private val activePointers = LinkedHashMap<Int, PointerSession>()
     private val tempRect = Rect()
 
@@ -81,6 +91,13 @@ class MultiTouchKeyboardGrid(
         orientation = VERTICAL
         isMotionEventSplittingEnabled = true
         buildRows()
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        if (changed) {
+            cachedKeyBounds = null
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -143,7 +160,7 @@ class MultiTouchKeyboardGrid(
                 val x = event.getX(index)
                 val y = event.getY(index)
                 val hit = findKeyAt(x, y) ?: return true
-                handlePointerDown(pointerId, x, hit)
+                handlePointerDown(pointerId, x, y, hit)
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
@@ -165,7 +182,7 @@ class MultiTouchKeyboardGrid(
         return true
     }
 
-    private fun handlePointerDown(pointerId: Int, x: Float, hit: KeyHolder) {
+    private fun handlePointerDown(pointerId: Int, x: Float, y: Float, hit: KeyHolder) {
         onDismissAlternates()
         flushPendingCharPointersOnRollover(incomingKey = hit.spec)
         hit.container.isPressed = true
@@ -174,7 +191,9 @@ class MultiTouchKeyboardGrid(
         val session = PointerSession(
             pointerId = pointerId,
             startX = x,
+            startY = y,
             lastX = x,
+            lastY = y,
             currentKey = hit
         )
         activePointers[pointerId] = session
@@ -250,6 +269,10 @@ class MultiTouchKeyboardGrid(
             }
             KeyRole.CHAR -> {
                 if (session.longPressTriggered) return
+                session.lastX = x
+                session.lastY = y
+                val dragThreshold = max(touchSlop * 1.4f, dp(18).toFloat())
+                if (hypot(x - session.startX, y - session.startY) <= dragThreshold) return
                 val movedHit = findKeyAt(x, y)
                 if (movedHit != null && movedHit !== session.currentKey && movedHit.spec.role == KeyRole.CHAR) {
                     session.pendingRunnable?.let { handler.removeCallbacks(it) }
@@ -290,7 +313,7 @@ class MultiTouchKeyboardGrid(
             else -> {
                 if (!session.longPressTriggered && !session.alreadyCommitted) {
                     markAnyHeldShiftAsUsed()
-                    dispatchKeyAction(key)
+                    dispatchKeyAction(key, session.lastX, session.lastY)
                 }
             }
         }
@@ -312,14 +335,18 @@ class MultiTouchKeyboardGrid(
                 prev.alreadyCommitted = true
                 prev.currentKey.container.isPressed = false
                 markAnyHeldShiftAsUsed()
-                dispatchKeyAction(prev.currentKey.spec)
+                dispatchKeyAction(prev.currentKey.spec, prev.lastX, prev.lastY)
             }
         }
     }
 
-    private fun dispatchKeyAction(key: KeySpec) {
+    private fun dispatchKeyAction(key: KeySpec, tapX: Float = 0f, tapY: Float = 0f) {
         when (key.role) {
-            KeyRole.CHAR -> callbacks.onCommitChar(resolvedCharLabel(key))
+            KeyRole.CHAR -> {
+                val committed = resolvedCharLabel(key)
+                committed.firstOrNull()?.let { onCharTapPoint?.invoke(it, tapX, tapY) }
+                callbacks.onCommitChar(committed)
+            }
             KeyRole.COMMA, KeyRole.PERIOD -> callbacks.onCommitChar(key.label)
             KeyRole.SHIFT -> callbacks.onShiftTap()
             KeyRole.MODE_SYMBOLS -> callbacks.onSwitchPage(com.localkey.ime.layout.KeyboardPage.SYMBOLS_1)
@@ -359,7 +386,52 @@ class MultiTouchKeyboardGrid(
         onDismissAlternates()
     }
 
+    fun computeDeltaFromKeyCenterDp(intendedChar: Char, tapX: Float, tapY: Float): Pair<Float, Float>? {
+        val target = keyHolders.firstOrNull {
+            it.spec.role == KeyRole.CHAR && it.spec.label.equals(intendedChar.toString(), ignoreCase = true)
+        } ?: return null
+        val cx = target.rowView.left + (target.container.left + target.container.right) * 0.5f
+        val cy = (target.rowView.top + target.rowView.bottom) * 0.5f
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        return ((tapX - cx) / density) to ((tapY - cy) / density)
+    }
+
+    private fun getOrBuildKeyBounds(): List<AdaptiveHitboxTracker.KeyBounds> {
+        cachedKeyBounds?.let { return it }
+        val built = keyHolders.mapIndexed { idx, holder ->
+            val rIdx = rowViews.indexOf(holder.rowView).coerceAtLeast(0)
+            AdaptiveHitboxTracker.KeyBounds(
+                index = idx,
+                id = holder.spec.id,
+                role = holder.spec.role,
+                rowIndex = rIdx,
+                totalRows = rowViews.size,
+                left = (holder.rowView.left + holder.container.left).toFloat(),
+                top = (holder.rowView.top + holder.container.top).toFloat(),
+                right = (holder.rowView.left + holder.container.right).toFloat(),
+                bottom = (holder.rowView.top + holder.container.bottom).toFloat()
+            )
+        }
+        if (built.isNotEmpty() && rowViews.firstOrNull()?.height ?: 0 > 0) {
+            cachedKeyBounds = built
+        }
+        return built
+    }
+
     private fun findKeyAt(x: Float, y: Float): KeyHolder? {
+        if (adaptiveTracker != null && keyHolders.isNotEmpty()) {
+            val idx = adaptiveTracker.resolveKeyIndex(
+                x = x,
+                y = y,
+                keys = getOrBuildKeyBounds(),
+                density = resources.displayMetrics.density,
+                applyAdaptiveBias = isQwerty
+            )
+            if (idx != null && idx in keyHolders.indices) {
+                return keyHolders[idx]
+            }
+        }
+
         val ix = x.toInt()
         val iy = y.toInt()
         for (holder in keyHolders) {
@@ -371,7 +443,7 @@ class MultiTouchKeyboardGrid(
             if (tempRect.contains(ix, iy)) return holder
         }
 
-        // Forgiving nearest-key fallback for 3dp gaps between keys
+        // Forgiving nearest-key fallback for gaps between keys
         var best: KeyHolder? = null
         var bestDistSq = Float.MAX_VALUE
         for (holder in keyHolders) {
@@ -392,13 +464,20 @@ class MultiTouchKeyboardGrid(
     }
 
     private fun buildRows() {
+        cachedKeyBounds = null
         val keyHeightDp = when {
             compactHeight && rows.size >= 5 -> 33
             compactHeight -> 37
-            rows.size >= 5 -> 43
-            else -> 49
+            rows.size >= 5 -> heightPreset.keyHeightDp
+            else -> heightPreset.keyHeightDp + 3
         }
-        val rowPadDp = if (compactHeight) 2 else 3
+        val rowPadDp = 2
+        val keySideMarginPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            if (compactHeight) 1.5f else 1.75f,
+            resources.displayMetrics
+        ).toInt().coerceAtLeast(1)
+
         rows.forEachIndexed { rowIndex, rowSpec ->
             val rowLayout = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -412,7 +491,7 @@ class MultiTouchKeyboardGrid(
             val isNumberRow = rows.size >= 5 && rowIndex == 0
             val heightDp = when {
                 isNumberRow && compactHeight -> 29
-                isNumberRow -> 37
+                isNumberRow -> heightPreset.numberRowHeightDp
                 else -> keyHeightDp
             }
 
@@ -422,7 +501,7 @@ class MultiTouchKeyboardGrid(
                 rowLayout.addView(
                     holder.container,
                     LayoutParams(0, dp(heightDp), key.weight).apply {
-                        setMargins(dp(3), 0, dp(3), 0)
+                        setMargins(keySideMarginPx, 0, keySideMarginPx, 0)
                     }
                 )
             }
@@ -488,12 +567,13 @@ class MultiTouchKeyboardGrid(
                 setTextColor(if (key.role == KeyRole.SPACE) palette.mutedTextColor else palette.textColor)
                 typeface = keyTypeface
                 gravity = Gravity.CENTER
+                val scale = if (compactHeight) 0.94f else heightPreset.fontScale
                 val sp = when {
                     key.role == KeyRole.SPACE -> 12f
-                    isNumberRow -> 16f
+                    isNumberRow -> 16f * scale
                     isModifier -> 13f
-                    controller.shiftState.isUpper() -> 18f
-                    else -> 20f
+                    controller.shiftState.isUpper() -> 18.5f * scale
+                    else -> 20.5f * scale
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
             }

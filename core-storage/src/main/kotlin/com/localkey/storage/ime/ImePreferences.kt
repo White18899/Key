@@ -14,8 +14,27 @@ enum class KeyboardTheme(val id: String, val displayName: String) {
     }
 }
 
+enum class KeyboardHeightPreset(
+    val id: String,
+    val displayName: String,
+    val keyHeightDp: Int,
+    val numberRowHeightDp: Int,
+    val fontScale: Float
+) {
+    COMPACT("compact", "Compact", 41, 34, 0.95f),
+    STANDARD("standard", "Standard", 47, 38, 1.0f),
+    TALL("tall", "Tall", 52, 42, 1.06f),
+    EXTRA_TALL("xl", "Extra Tall", 57, 45, 1.12f);
+
+    companion object {
+        fun fromId(id: String?): KeyboardHeightPreset =
+            entries.firstOrNull { it.id == id } ?: TALL
+    }
+}
+
 /**
- * Shared preferences for keyboard theme, 5th number row toggle, and recent emojis.
+ * Shared preferences for keyboard theme, height preset, 5th number row toggle,
+ * recent emojis, and private per-key touch calibration offsets.
  */
 class ImePreferences(context: Context) {
     private val prefs: SharedPreferences =
@@ -26,6 +45,13 @@ class ImePreferences(context: Context) {
 
     fun setTheme(theme: KeyboardTheme) {
         prefs.edit().putString(KEY_THEME, theme.id).apply()
+    }
+
+    fun getHeightPreset(): KeyboardHeightPreset =
+        KeyboardHeightPreset.fromId(prefs.getString(KEY_HEIGHT_PRESET, KeyboardHeightPreset.TALL.id))
+
+    fun setHeightPreset(preset: KeyboardHeightPreset) {
+        prefs.edit().putString(KEY_HEIGHT_PRESET, preset.id).apply()
     }
 
     fun isNumberRowEnabled(): Boolean =
@@ -49,11 +75,37 @@ class ImePreferences(context: Context) {
         prefs.edit().putString(KEY_RECENT_EMOJIS, trimmed.joinToString("\t")).apply()
     }
 
+    fun getTouchCalibration(): Map<String, Pair<Float, Float>> {
+        val raw = prefs.getString(KEY_TOUCH_CALIBRATION, "") ?: ""
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, Pair<Float, Float>>()
+        raw.split(';').forEach { entry ->
+            val parts = entry.split(':')
+            if (parts.size == 3 && parts[0].isNotBlank()) {
+                val dx = parts[1].toFloatOrNull()
+                val dy = parts[2].toFloatOrNull()
+                if (dx != null && dy != null) {
+                    out[parts[0]] = dx to dy
+                }
+            }
+        }
+        return out
+    }
+
+    fun saveTouchCalibration(offsets: Map<String, Pair<Float, Float>>) {
+        val encoded = offsets.entries.joinToString(";") { (k, v) ->
+            "$k:${"%.2f".format(v.first)}:${"%.2f".format(v.second)}"
+        }
+        prefs.edit().putString(KEY_TOUCH_CALIBRATION, encoded).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "localkey_ime_prefs"
         private const val KEY_THEME = "keyboard_theme"
+        private const val KEY_HEIGHT_PRESET = "keyboard_height_preset"
         private const val KEY_NUMBER_ROW = "show_number_row"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
+        private const val KEY_TOUCH_CALIBRATION = "touch_calibration_dp"
         private const val MAX_RECENTS = 32
 
         private val DEFAULT_RECENTS = listOf("😂", "❤️", "👍", "🔥", "😭", "🙏", "😊", "✨")
