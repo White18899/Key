@@ -107,11 +107,13 @@ class SttEngine(
                 onFrame = { rawFrame ->
                     if (!listening.get() || activeSessionId.get() != sessionId) return@captureLoop false
 
-                    val frame = agc.process(SttAudioProcessor.removeDcOffset(rawFrame))
+                    val cleanRaw = SttAudioProcessor.removeDcOffset(rawFrame)
+                    val rawRms = VadSilenceTracker.computeRms(cleanRaw)
+                    val frame = agc.process(cleanRaw)
                     val rms = VadSilenceTracker.computeRms(frame)
                     if (rms > peakRms) peakRms = rms
                     frameCount++
-                    listener.onAudioLevel(rms)
+                    listener.onAudioLevel(rawRms)
 
                     val sileroResult = if (vadReady) NativeEngineBridge.processVad(frame) else null
                     val decision = vadTracker.update(frame, sileroResult)

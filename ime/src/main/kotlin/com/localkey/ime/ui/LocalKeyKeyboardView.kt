@@ -733,14 +733,25 @@ class LocalKeyKeyboardView(
             return
         }
 
-        // Left AI trigger
-        topStripContainer.addView(
-            iconButton(R.drawable.ic_sparkle, active = false) {
-                showAiDrawer = true
-                renderTopStrip()
-            },
-            LayoutParams(dp(36), dp(34)).apply { setMargins(0, 0, dp(2), 0) }
-        )
+        // Left AI trigger: full "✦ AI" capsule when idle, compact "✦" circle when typing suggestions
+        val showExpandedAiPill = !(hasTypedInField && currentSuggestions.isNotEmpty())
+        if (showExpandedAiPill) {
+            topStripContainer.addView(
+                aiTriggerCapsule {
+                    showAiDrawer = true
+                    renderTopStrip()
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply { setMargins(dp(4), 0, dp(6), 0) }
+            )
+        } else {
+            topStripContainer.addView(
+                iconButton(R.drawable.ic_sparkle, active = true) {
+                    showAiDrawer = true
+                    renderTopStrip()
+                },
+                LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
+            )
+        }
 
         if (hasTypedInField && currentSuggestions.isNotEmpty()) {
             // Keep Clipboard 1 tap away even while typing suggestions are shown
@@ -748,7 +759,7 @@ class LocalKeyKeyboardView(
                 iconButton(R.drawable.ic_clipboard, active = controller.currentPage == KeyboardPage.CLIPBOARD) {
                     toggleClipboardSheet()
                 },
-                LayoutParams(dp(36), dp(34)).apply { setMargins(0, 0, dp(2), 0) }
+                LayoutParams(dp(34), dp(34)).apply { setMargins(0, 0, dp(2), 0) }
             )
 
             // Sleek borderless typographic suggestion strip
@@ -774,7 +785,7 @@ class LocalKeyKeyboardView(
                 topStripContainer.addView(chip, LayoutParams(0, dp(34), 1f))
             }
         } else {
-            // Clean evenly-spaced idle tools (zero debug clutter)
+            // Clean evenly-spaced circular idle tools
             val tools = listOf(
                 Triple(R.drawable.ic_clipboard, controller.currentPage == KeyboardPage.CLIPBOARD) {
                     toggleClipboardSheet()
@@ -792,17 +803,18 @@ class LocalKeyKeyboardView(
             tools.forEach { (iconRes, active, action) ->
                 val wrapper = FrameLayout(context)
                 val btn = iconButton(iconRes, active = active, onClick = action)
-                wrapper.addView(btn, FrameLayout.LayoutParams(dp(38), dp(34), Gravity.CENTER))
+                wrapper.addView(btn, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
                 topStripContainer.addView(wrapper, LayoutParams(0, dp(34), 1f))
             }
         }
 
-        // Right-pinned Mic button (Gboard style)
+        // Right-pinned tonal circular Mic button
+        val micActive = vttStatusTabView.isVisibleNow() || controller.currentPage == KeyboardPage.VOICE
         topStripContainer.addView(
-            iconButton(R.drawable.ic_mic, active = vttStatusTabView.isVisibleNow() || controller.currentPage == KeyboardPage.VOICE) {
+            micCircleButton(active = micActive) {
                 callbacks.onActionMic()
             },
-            LayoutParams(dp(36), dp(34)).apply { setMargins(dp(2), 0, 0, 0) }
+            LayoutParams(dp(34), dp(34)).apply { setMargins(dp(4), 0, dp(4), 0) }
         )
     }
 
@@ -1061,6 +1073,67 @@ class LocalKeyKeyboardView(
         return root
     }
 
+    private fun aiTriggerCapsule(onClick: () -> Unit): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(11), 0)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(palette.accentContainerBg)
+                setStroke(
+                    dp(1),
+                    Color.argb(
+                        115,
+                        Color.red(palette.accentHighlight),
+                        Color.green(palette.accentHighlight),
+                        Color.blue(palette.accentHighlight)
+                    )
+                )
+                cornerRadius = 999f
+            }
+            addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_sparkle)
+                    setColorFilter(palette.accentHighlight)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                },
+                LayoutParams(dp(15), dp(15)).apply { setMargins(0, 0, dp(4), 0) }
+            )
+            addView(
+                TextView(context).apply {
+                    text = "AI"
+                    setTextColor(palette.accentHighlight)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = keyTypeface
+                    includeFontPadding = false
+                }
+            )
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+        }
+
+    private fun micCircleButton(active: Boolean, onClick: () -> Unit): ImageView =
+        ImageView(context).apply {
+            setImageResource(R.drawable.ic_mic)
+            setColorFilter(if (active) palette.accentOnColor else palette.accentHighlight)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (active) palette.accentBg else palette.surfaceCardBg)
+                if (!active) {
+                    setStroke(dp(1), Color.argb(145, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
+                }
+            }
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+        }
+
     private fun iconButton(resId: Int, active: Boolean, onClick: () -> Unit): ImageView =
         ImageView(context).apply {
             setImageResource(resId)
@@ -1069,13 +1142,11 @@ class LocalKeyKeyboardView(
             setPadding(dp(7), dp(7), dp(7), dp(7))
             background = if (active) {
                 GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
+                    shape = GradientDrawable.OVAL
                     setColor(palette.accentContainerBg)
-                    setStroke(dp(1), Color.argb(130, Color.red(palette.accentHighlight), Color.green(palette.accentHighlight), Color.blue(palette.accentHighlight)))
-                    cornerRadius = dp(10).toFloat()
                 }
             } else {
-                roundedDrawable(Color.TRANSPARENT, dp(10).toFloat())
+                roundedDrawable(Color.TRANSPARENT, 999f)
             }
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)

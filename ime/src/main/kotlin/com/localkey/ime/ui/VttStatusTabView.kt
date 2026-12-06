@@ -2,7 +2,6 @@ package com.localkey.ime.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -18,8 +17,8 @@ import com.localkey.ime.R
 import com.localkey.storage.ime.KeyboardTheme
 
 /**
- * Compact studio-grade Live VTT capsule bar featuring a real-time Canvas waveform,
- * clean model switcher chip, and tonal stop/cancel controls.
+ * Compact studio-grade Live VTT capsule bar featuring a real-time scrolling log-dB
+ * vocal waveform, clean model switcher chip, and tonal Done / Retry / Cancel controls.
  */
 @SuppressLint("ViewConstructor")
 class VttStatusTabView(
@@ -37,7 +36,6 @@ class VttStatusTabView(
     private val stateDot: View
     private val modeLabelView: TextView
     private val waveformView: VoiceWaveformView
-    private val statusLabel: TextView
     private val actionPill: TextView
     private val closeIcon: ImageView
     private val transcriptText: TextView
@@ -64,7 +62,7 @@ class VttStatusTabView(
         modelPill = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(9), dp(4), dp(9), dp(4))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onToggleModeClick()
@@ -81,32 +79,17 @@ class VttStatusTabView(
             maxLines = 1
         }
         modelPill.addView(modeLabelView)
-        mainRow.addView(modelPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
+        mainRow.addView(modelPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
             setMargins(0, 0, dp(8), 0)
         })
 
-        val centerStack = LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
         waveformView = VoiceWaveformView(context)
-        centerStack.addView(waveformView, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
-
-        statusLabel = TextView(context).apply {
-            text = "Listening"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = keyTypeface
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        centerStack.addView(statusLabel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        mainRow.addView(centerStack, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+        mainRow.addView(waveformView, LayoutParams(0, dp(28), 1f).apply {
             setMargins(0, 0, dp(8), 0)
         })
 
         actionPill = TextView(context).apply {
-            text = "Done"
+            text = "✓ Done"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
@@ -116,24 +99,24 @@ class VttStatusTabView(
                 onPrimaryActionClick()
             }
         }
-        mainRow.addView(actionPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
-            setMargins(0, 0, dp(4), 0)
+        mainRow.addView(actionPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
+            setMargins(0, 0, dp(5), 0)
         })
 
         closeIcon = ImageView(context).apply {
             setImageResource(R.drawable.ic_close)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(7), dp(7), dp(7), dp(7))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onCancelClick()
             }
         }
-        mainRow.addView(closeIcon, LayoutParams(dp(30), dp(30)))
+        mainRow.addView(closeIcon, LayoutParams(dp(32), dp(32)))
         card.addView(mainRow)
 
         transcriptText = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = keyTypeface
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -152,7 +135,7 @@ class VttStatusTabView(
 
         card.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(ColorUtils.setAlphaComponent(palette.surfaceCardBg, 240))
+            setColor(ColorUtils.setAlphaComponent(palette.surfaceCardBg, 242))
             setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 180))
             cornerRadius = dp(16).toFloat()
         }
@@ -164,14 +147,11 @@ class VttStatusTabView(
         }
         modeLabelView.setTextColor(palette.textColor)
         modeLabelView.typeface = keyTypeface
-        statusLabel.setTextColor(palette.mutedTextColor)
-        statusLabel.typeface = keyTypeface
-        transcriptText.setTextColor(palette.accentHighlight)
         transcriptText.typeface = keyTypeface
         closeIcon.setColorFilter(palette.mutedTextColor)
         closeIcon.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(ColorUtils.setAlphaComponent(palette.modKeyBg, 180))
+            setColor(ColorUtils.setAlphaComponent(palette.modKeyBg, 195))
         }
         updateStateVisuals()
     }
@@ -183,23 +163,31 @@ class VttStatusTabView(
         isTranscribing = partialText.startsWith("Transcribing")
         modeLabelView.text = "${shortModelName(modeLabel)} ▾"
 
-        statusLabel.text = when {
-            isTranscribing -> "Transcribing..."
-            speaking -> "Hearing voice"
-            listening -> "Listening"
-            else -> "Ready"
-        }
-
         waveformView.setMode(listening = listening, speaking = speaking, transcribing = isTranscribing)
 
-        if (partialText.isNotBlank()) {
-            transcriptText.text = partialText
-            transcriptText.visibility = View.VISIBLE
-        } else {
-            transcriptText.visibility = View.GONE
+        when {
+            partialText.isNotBlank() -> {
+                transcriptText.text = partialText
+                transcriptText.setTextColor(
+                    if (!listening && !isTranscribing) palette.dangerColor else palette.accentHighlight
+                )
+                transcriptText.visibility = View.VISIBLE
+            }
+            speaking -> {
+                transcriptText.text = "Hearing voice..."
+                transcriptText.setTextColor(palette.successColor)
+                transcriptText.visibility = View.VISIBLE
+            }
+            else -> {
+                transcriptText.visibility = View.GONE
+            }
         }
 
-        actionPill.text = if (listening) "✓ Done" else if (isTranscribing) "..." else "Mic"
+        actionPill.text = when {
+            isTranscribing -> "..."
+            listening -> "✓ Done"
+            else -> "↻ Retry"
+        }
         actionPill.isEnabled = !isTranscribing
         actionPill.alpha = if (isTranscribing) 0.55f else 1.0f
         updateStateVisuals()
@@ -218,6 +206,7 @@ class VttStatusTabView(
         isSpeaking = false
         isTranscribing = false
         waveformView.setMode(listening = false, speaking = false, transcribing = false)
+        transcriptText.visibility = View.GONE
         visibility = View.GONE
     }
 
@@ -235,12 +224,12 @@ class VttStatusTabView(
         val waveColor = if (isSpeaking) palette.successColor else palette.accentHighlight
         waveformView.setColors(
             active = waveColor,
-            idle = ColorUtils.setAlphaComponent(palette.mutedTextColor, 110)
+            idle = ColorUtils.setAlphaComponent(palette.mutedTextColor, 100)
         )
-        actionPill.setTextColor(if (isListening) palette.accentOnColor else palette.textColor)
+        actionPill.setTextColor(if (isListening) palette.accentOnColor else palette.accentHighlight)
         actionPill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(if (isListening) palette.accentBg else palette.keyBg)
+            setColor(if (isListening) palette.accentBg else palette.accentContainerBg)
             cornerRadius = 999f
         }
     }
