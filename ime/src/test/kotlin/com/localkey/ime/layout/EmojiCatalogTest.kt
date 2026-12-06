@@ -7,7 +7,8 @@ class EmojiCatalogTest {
 
     @Test
     fun catalogHasComprehensiveEmojisAndKeywordSearchWorks() {
-        assertTrue("Expected >= 400 emojis", EmojiCatalog.totalCount() >= 400)
+        assertTrue("Expected >= 600 emojis, got ${EmojiCatalog.totalCount()}", EmojiCatalog.totalCount() >= 600)
+        assertTrue("Expected allSection to match totalCount", EmojiCatalog.allSection.items.size == EmojiCatalog.totalCount())
 
         val fireResults = EmojiCatalog.search("fire")
         assertTrue(fireResults.contains("🔥"))

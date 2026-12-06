@@ -26,7 +26,7 @@ import com.localkey.ime.layout.EmojiSection
 /**
  * Modern Material-3 Emoji Sheet:
  *  - Pill-shaped keyword search bar at top
- *  - Tracked uppercase category section header + 7-column grid with ripple press states
+ *  - Continuous "All Emojis" section with inline category headers + individual category tabs
  *  - Bottom thumb dock with ABC, monochrome vector category tabs + active underline pill, and Backspace
  */
 @SuppressLint("ViewConstructor")
@@ -42,6 +42,11 @@ class EmojiSheetView(
     private val onBackspace: () -> Unit
 ) : LinearLayout(context) {
 
+    private sealed class GridRow {
+        data class Header(val title: String) : GridRow()
+        data class Emoji(val glyph: String) : GridRow()
+    }
+
     private val uiTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     init {
@@ -54,8 +59,8 @@ class EmojiSheetView(
             title = "Recent",
             items = recentEmojis.map { com.localkey.ime.layout.EmojiEntry(it, "recent") }
         )
-        val sections = listOf(recentSection) + EmojiCatalog.categories
-        val currentSection = sections.firstOrNull { it.id == activeCategoryId } ?: sections[1]
+        val sections = listOf(recentSection, EmojiCatalog.allSection) + EmojiCatalog.categories
+        val currentSection = sections.firstOrNull { it.id == activeCategoryId } ?: EmojiCatalog.allSection
 
         // 1. Sleek search capsule bar
         val searchCapsule = LinearLayout(context).apply {
@@ -83,7 +88,7 @@ class EmojiSheetView(
         )
         searchCapsule.addView(
             TextView(context).apply {
-                text = "Search emojis..."
+                text = "Search ${EmojiCatalog.totalCount()} emojis..."
                 setTextColor(palette.mutedTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -93,27 +98,54 @@ class EmojiSheetView(
         addView(
             searchCapsule,
             LayoutParams(LayoutParams.MATCH_PARENT, dp(34)).apply {
-                setMargins(dp(6), dp(2), dp(6), dp(6))
+                setMargins(dp(6), dp(2), dp(6), dp(5))
             }
         )
 
-        // 2. Tracked category title
-        addView(
-            TextView(context).apply {
-                text = currentSection.title.uppercase()
-                setTextColor(palette.mutedTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                typeface = uiTypeface
-                letterSpacing = 0.08f
-                setPadding(dp(10), 0, dp(10), dp(4))
-            }
-        )
+        // 2. Top label (single category title or All Emojis header)
+        if (currentSection.id != EmojiCatalog.ALL_ID) {
+            addView(
+                TextView(context).apply {
+                    text = currentSection.title.uppercase()
+                    setTextColor(palette.mutedTextColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = uiTypeface
+                    letterSpacing = 0.08f
+                    setPadding(dp(10), 0, dp(10), dp(4))
+                }
+            )
+        }
 
-        // 3. Spacious 7-column emoji grid
+        // 3. Build unified grid rows (grouped section headers when All Emojis is active)
+        val gridRows: List<GridRow> = if (currentSection.id == EmojiCatalog.ALL_ID) {
+            buildList {
+                if (recentSection.items.isNotEmpty()) {
+                    add(GridRow.Header("RECENTLY USED"))
+                    recentSection.items.forEach { add(GridRow.Emoji(it.glyph)) }
+                }
+                EmojiCatalog.categories.forEach { cat ->
+                    add(GridRow.Header(cat.title.uppercase()))
+                    cat.items.forEach { add(GridRow.Emoji(it.glyph)) }
+                }
+            }
+        } else {
+            currentSection.items.map { GridRow.Emoji(it.glyph) }
+        }
+
+        val gridLayoutManager = GridLayoutManager(context, 7).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int =
+                    if (gridRows.getOrNull(position) is GridRow.Header) 7 else 1
+            }
+        }
+
+        val gridHeightDp = if (currentSection.id == EmojiCatalog.ALL_ID) 190 else 172
         val recycler = RecyclerView(context).apply {
-            layoutManager = GridLayoutManager(context, 7)
+            layoutManager = gridLayoutManager
             adapter = EmojiGridAdapter(
-                items = currentSection.items.map { it.glyph },
+                rows = gridRows,
+                headerColor = palette.mutedTextColor,
+                headerTypeface = uiTypeface,
                 pressedColor = palette.keyPressedBg
             ) { emoji ->
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -123,7 +155,7 @@ class EmojiSheetView(
             overScrollMode = OVER_SCROLL_IF_CONTENT_SCROLLS
             setPadding(dp(2), 0, dp(2), 0)
         }
-        addView(recycler, LayoutParams(LayoutParams.MATCH_PARENT, dp(172)))
+        addView(recycler, LayoutParams(LayoutParams.MATCH_PARENT, dp(gridHeightDp)))
 
         // 4. Subtle top hairline above bottom dock
         addView(
@@ -135,7 +167,7 @@ class EmojiSheetView(
             }
         )
 
-        // 5. Bottom Thumb Dock: ABC | Monochrome Vector Categories | Backspace
+        // 5. Bottom Thumb Dock: ABC | Monochrome Vector Categories (with All) | Backspace
         val bottomDock = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -146,7 +178,7 @@ class EmojiSheetView(
             TextView(context).apply {
                 text = "ABC"
                 setTextColor(palette.textColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = uiTypeface
                 gravity = Gravity.CENTER
                 background = roundedDrawable(palette.modKeyBg, 999f)
@@ -155,7 +187,7 @@ class EmojiSheetView(
                     onBackToAbc()
                 }
             },
-            LayoutParams(dp(48), dp(34)).apply { setMargins(0, 0, dp(4), 0) }
+            LayoutParams(dp(44), dp(34)).apply { setMargins(0, 0, dp(3), 0) }
         )
 
         sections.forEach { section ->
@@ -164,7 +196,7 @@ class EmojiSheetView(
                 if (selected) {
                     background = roundedDrawable(
                         ColorUtils.setAlphaComponent(palette.accentContainerBg, 175),
-                        dp(10).toFloat()
+                        dp(9).toFloat()
                     )
                 }
                 setOnClickListener {
@@ -180,7 +212,7 @@ class EmojiSheetView(
             }
             tabCell.addView(
                 iconView,
-                FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER)
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
             )
             if (selected) {
                 val indicator = View(context).apply {
@@ -188,7 +220,7 @@ class EmojiSheetView(
                 }
                 tabCell.addView(
                     indicator,
-                    FrameLayout.LayoutParams(dp(16), dp(2)).apply {
+                    FrameLayout.LayoutParams(dp(14), dp(2)).apply {
                         gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                         bottomMargin = dp(2)
                     }
@@ -202,14 +234,14 @@ class EmojiSheetView(
                 setImageResource(R.drawable.ic_backspace)
                 setColorFilter(palette.textColor)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dp(10), dp(7), dp(10), dp(7))
+                setPadding(dp(9), dp(7), dp(9), dp(7))
                 background = roundedDrawable(palette.modKeyBg, 999f)
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     onBackspace()
                 }
             },
-            LayoutParams(dp(46), dp(34)).apply { setMargins(dp(4), 0, 0, 0) }
+            LayoutParams(dp(42), dp(34)).apply { setMargins(dp(3), 0, 0, 0) }
         )
 
         addView(bottomDock, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
@@ -217,6 +249,7 @@ class EmojiSheetView(
 
     private fun iconForCategory(id: String): Int = when (id) {
         RECENT_ID -> R.drawable.ic_emoji_recent
+        EmojiCatalog.ALL_ID -> R.drawable.ic_emoji_all
         "smileys" -> R.drawable.ic_emoji
         "people" -> R.drawable.ic_emoji_people
         "nature" -> R.drawable.ic_emoji_nature
@@ -259,17 +292,41 @@ class EmojiSheetView(
     }
 
     private class EmojiGridAdapter(
-        private val items: List<String>,
+        private val rows: List<GridRow>,
+        private val headerColor: Int,
+        private val headerTypeface: Typeface,
         private val pressedColor: Int,
         private val onClick: (String) -> Unit
-    ) : RecyclerView.Adapter<EmojiGridAdapter.Holder>() {
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-        class Holder(val tv: TextView) : RecyclerView.ViewHolder(tv)
+        class HeaderHolder(val tv: TextView) : RecyclerView.ViewHolder(tv)
+        class EmojiHolder(val tv: TextView) : RecyclerView.ViewHolder(tv)
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val radiusPx = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 12f, parent.resources.displayMetrics
-            )
+        override fun getItemViewType(position: Int): Int =
+            if (rows[position] is GridRow.Header) TYPE_HEADER else TYPE_EMOJI
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val dm = parent.resources.displayMetrics
+            if (viewType == TYPE_HEADER) {
+                val tv = TextView(parent.context).apply {
+                    setTextColor(headerColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = headerTypeface
+                    letterSpacing = 0.08f
+                    val padH = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 8f, dm).toInt()
+                    val padTop = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 8f, dm).toInt()
+                    val padBot = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 3f, dm).toInt()
+                    setPadding(padH, padTop, padH, padBot)
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                return HeaderHolder(tv)
+            }
+
+            val radiusPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 12f, dm)
+            val pad = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 6f, dm).toInt()
             val tv = TextView(parent.context).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 26.5f)
                 gravity = Gravity.CENTER
@@ -291,25 +348,32 @@ class EmojiSheetView(
                         }
                     )
                 }
-                val pad = TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP, 6f, parent.resources.displayMetrics
-                ).toInt()
                 setPadding(0, pad, 0, pad)
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             }
-            return Holder(tv)
+            return EmojiHolder(tv)
         }
 
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            val glyph = items[position]
-            holder.tv.text = glyph
-            holder.tv.setOnClickListener { onClick(glyph) }
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val row = rows[position]) {
+                is GridRow.Header -> (holder as HeaderHolder).tv.text = row.title
+                is GridRow.Emoji -> {
+                    val h = holder as EmojiHolder
+                    h.tv.text = row.glyph
+                    h.tv.setOnClickListener { onClick(row.glyph) }
+                }
+            }
         }
 
-        override fun getItemCount(): Int = items.size
+        override fun getItemCount(): Int = rows.size
+
+        companion object {
+            private const val TYPE_HEADER = 0
+            private const val TYPE_EMOJI = 1
+        }
     }
 
     private class EmojiHorizontalAdapter(

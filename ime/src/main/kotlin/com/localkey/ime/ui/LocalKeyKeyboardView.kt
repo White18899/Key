@@ -130,7 +130,7 @@ class LocalKeyKeyboardView(
     private var inlineSearchQuery = ""
     private var clipboardFilterQuery = ""
     private var aiPreviewState = AiPreviewState()
-    private var activeEmojiCategoryId = "smileys"
+    private var activeEmojiCategoryId = EmojiCatalog.ALL_ID
     private var activeHistoryType: HistoryEntryType = HistoryEntryType.CLIPBOARD
     private var historyItems: List<DecodedHistoryItem> = emptyList()
     private var sttModeLabel: String = "Zipformer Live"
@@ -610,7 +610,7 @@ class LocalKeyKeyboardView(
             val matches = if (inlineSearchQuery.isBlank()) {
                 recentEmojis.ifEmpty { listOf("🔥", "😂", "❤️", "👍", "✨", "🚀") }
             } else {
-                EmojiCatalog.search(inlineSearchQuery, limit = 24)
+                EmojiCatalog.search(inlineSearchQuery, limit = 64)
             }
             EmojiSheetView.createHorizontalSearchStrip(context, palette, matches) { emoji ->
                 callbacks.onCommitEmoji(emoji)

@@ -209,9 +209,32 @@ class ClipboardSheetView(
                 }
             )
         } else {
-            filtered.forEach { item ->
+            filtered.chunked(2).forEach { pair ->
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.TOP
+                }
+                row.addView(
+                    buildClipCard(pair[0], nowMs),
+                    LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                        setMargins(0, 0, dp(3), 0)
+                    }
+                )
+                if (pair.size > 1) {
+                    row.addView(
+                        buildClipCard(pair[1], nowMs),
+                        LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                            setMargins(dp(3), 0, 0, 0)
+                        }
+                    )
+                } else {
+                    row.addView(
+                        android.view.View(context),
+                        LayoutParams(0, dp(1), 1f).apply { setMargins(dp(3), 0, 0, 0) }
+                    )
+                }
                 listContainer.addView(
-                    buildClipCard(item, nowMs),
+                    row,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                         setMargins(0, dp(3), 0, dp(3))
                     }
@@ -233,126 +256,143 @@ class ClipboardSheetView(
         val insights = ClipboardAnalyzer.analyze(item.text, item.createdAtMs, nowMs)
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = roundedDrawable(palette.keyBg, dp(10).toFloat())
-            setPadding(dp(10), dp(7), dp(6), dp(7))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(palette.keyBg)
+                setStroke(
+                    dp(1),
+                    if (item.isPinned) palette.accentHighlight else palette.dividerColor
+                )
+                cornerRadius = dp(12).toFloat()
+            }
+            setPadding(dp(9), dp(8), dp(7), dp(6))
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onPasteText(item.text)
+            }
         }
 
-        val mainRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        mainRow.addView(
+        // Top: readable 3-line clip preview (tap anywhere on card to paste)
+        card.addView(
             TextView(context).apply {
                 text = item.text
                 setTextColor(palette.textColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = keyTypeface
-                maxLines = 2
+                maxLines = 3
+                minLines = 2
                 ellipsize = TextUtils.TruncateAt.END
-                setOnClickListener {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    onPasteText(item.text)
-                }
+                setLineSpacing(dp(1).toFloat(), 1.05f)
             },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
         )
-        mainRow.addView(
-            ImageView(context).apply {
-                setImageResource(R.drawable.ic_volume)
-                setColorFilter(palette.textColor)
-                scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-                background = roundedDrawable(palette.modKeyBg, dp(8).toFloat())
-                setOnClickListener {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    onSpeakClip(item.text)
-                }
-            },
-            LayoutParams(dp(30), dp(30)).apply { setMargins(dp(4), 0, dp(2), 0) }
-        )
-        mainRow.addView(
-            ImageView(context).apply {
-                setImageResource(R.drawable.ic_sparkle)
-                setColorFilter(Color.parseColor("#8AB4F8"))
-                scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-                background = roundedDrawable(palette.modKeyBg, dp(8).toFloat())
-                setOnClickListener {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    onAnalyzeClipWithAi(item.text)
-                }
-            },
-            LayoutParams(dp(30), dp(30)).apply { setMargins(dp(2), 0, dp(2), 0) }
-        )
-        mainRow.addView(
-            pillButton(if (item.isPinned) "Pinned" else "Pin", accent = item.isPinned) {
-                onTogglePin(item.id, item.entryType)
-            },
-            LayoutParams(dp(48), dp(30)).apply { setMargins(dp(2), 0, dp(2), 0) }
-        )
-        mainRow.addView(
-            pillButton("✕", accent = false) {
-                onDeleteItem(item.id, item.entryType)
-            },
-            LayoutParams(dp(30), dp(30)).apply { setMargins(dp(2), 0, 0, 0) }
-        )
-        card.addView(mainRow)
 
-        val metaRow = LinearLayout(context).apply {
+        // Optional inline smart chip (OTP or Clean URL)
+        val otp = insights.otpCode
+        val cleanUrl = insights.cleanUrl
+        if (otp != null || cleanUrl != null) {
+            val chipRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                setPadding(0, dp(5), 0, 0)
+            }
+            if (otp != null) {
+                chipRow.addView(
+                    smartChip("OTP: $otp", accent = true) { onPasteText(otp) },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply { setMargins(0, 0, dp(4), 0) }
+                )
+            } else if (cleanUrl != null) {
+                chipRow.addView(
+                    smartChip("Clean URL", accent = false) { onPasteText(cleanUrl.cleanUrl) },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, dp(22))
+                )
+            }
+            card.addView(chipRow)
+        }
+
+        // Bottom: timestamp + compact action icons
+        val footerRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(5), 0, 0)
+            setPadding(0, dp(6), 0, 0)
         }
-        val metaText = buildString {
-            append(insights.relativeTime)
-            if (item.isPinned) append(" • Pinned")
-        }
-        metaRow.addView(
+        val metaText = if (item.isPinned) "${insights.relativeTime} • ★" else insights.relativeTime
+        footerRow.addView(
             TextView(context).apply {
                 text = metaText
-                setTextColor(palette.mutedTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(if (item.isPinned) palette.accentHighlight else palette.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
-
-        val otp = insights.otpCode
-        if (otp != null) {
-            metaRow.addView(
-                smartChip("OTP: $otp", accent = true) { onPasteText(otp) },
-                LayoutParams(LayoutParams.WRAP_CONTENT, dp(24)).apply { setMargins(dp(4), 0, 0, 0) }
-            )
-        }
-
-        val cleanUrl = insights.cleanUrl
-        if (cleanUrl != null) {
-            metaRow.addView(
-                smartChip("Clean URL (-${cleanUrl.removedTrackerCount})", accent = false) {
-                    onPasteText(cleanUrl.cleanUrl)
-                },
-                LayoutParams(LayoutParams.WRAP_CONTENT, dp(24)).apply { setMargins(dp(4), 0, 0, 0) }
-            )
-        }
-        card.addView(metaRow)
+        footerRow.addView(
+            miniIconAction(R.drawable.ic_volume, palette.mutedTextColor) {
+                onSpeakClip(item.text)
+            },
+            LayoutParams(dp(24), dp(24)).apply { setMargins(dp(2), 0, dp(2), 0) }
+        )
+        footerRow.addView(
+            miniIconAction(R.drawable.ic_sparkle, palette.accentHighlight) {
+                onAnalyzeClipWithAi(item.text)
+            },
+            LayoutParams(dp(24), dp(24)).apply { setMargins(dp(1), 0, dp(2), 0) }
+        )
+        footerRow.addView(
+            TextView(context).apply {
+                text = if (item.isPinned) "★" else "☆"
+                setTextColor(if (item.isPinned) palette.accentHighlight else palette.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                gravity = Gravity.CENTER
+                background = roundedDrawable(
+                    if (item.isPinned) palette.accentContainerBg else palette.modKeyBg,
+                    dp(7).toFloat()
+                )
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onTogglePin(item.id, item.entryType)
+                }
+            },
+            LayoutParams(dp(24), dp(24)).apply { setMargins(dp(1), 0, dp(2), 0) }
+        )
+        footerRow.addView(
+            miniIconAction(R.drawable.ic_close, palette.mutedTextColor) {
+                onDeleteItem(item.id, item.entryType)
+            },
+            LayoutParams(dp(24), dp(24))
+        )
+        card.addView(footerRow)
         return card
     }
+
+    private fun miniIconAction(resId: Int, tint: Int, onClick: () -> Unit): ImageView =
+        ImageView(context).apply {
+            setImageResource(resId)
+            setColorFilter(tint)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = roundedDrawable(palette.modKeyBg, dp(7).toFloat())
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+        }
 
     private fun smartChip(label: String, accent: Boolean, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
-            setTextColor(if (accent) Color.WHITE else Color.parseColor("#8AB4F8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(if (accent) palette.accentOnColor else palette.accentHighlight)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
             maxLines = 1
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(if (accent) palette.accentBg else palette.topBarBg)
+                setColor(if (accent) palette.accentBg else palette.surfaceCardBg)
                 if (!accent) {
                     setStroke(dp(1), palette.dividerColor)
                 }
-                cornerRadius = dp(6).toFloat()
+                cornerRadius = 999f
             }
             setPadding(dp(8), 0, dp(8), 0)
             setOnClickListener {
