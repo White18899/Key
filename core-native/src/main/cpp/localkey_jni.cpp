@@ -184,6 +184,42 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeFinishZipformer(
     return env->NewStringUTF(text.c_str());
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeWarmWhisper(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring encoderPath,
+    jstring decoderPath,
+    jstring tokensPath,
+    jstring language
+) {
+    return gSttBridge.warmWhisper(
+        jstr(env, encoderPath),
+        jstr(env, decoderPath),
+        jstr(env, tokensPath),
+        jstr(env, language)
+    ) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeWarmOfflineTransducer(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring encoderPath,
+    jstring decoderPath,
+    jstring joinerPath,
+    jstring tokensPath,
+    jstring modelType
+) {
+    return gSttBridge.warmOfflineTransducer(
+        jstr(env, encoderPath),
+        jstr(env, decoderPath),
+        jstr(env, joinerPath),
+        jstr(env, tokensPath),
+        jstr(env, modelType)
+    ) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_localkey_nativebridge_NativeEngineBridge_nativeTranscribeWhisper(
     JNIEnv* env,

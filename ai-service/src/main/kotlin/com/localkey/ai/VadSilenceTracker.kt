@@ -12,8 +12,8 @@ enum class VadDecision {
 /**
  * Pure-Kotlin state machine coordinating Silero VAD (or energy threshold fallback)
  * with auto-stop timers:
- *  - 2.0s silence after speech ends -> auto-stop & commit
- *  - 6.0s initial silence without speech -> auto-stop
+ *  - 0.95s silence after speech ends -> auto-stop & commit
+ *  - 10.0s initial silence without speech -> auto-stop
  */
 class VadSilenceTracker(
     private val postSpeechSilenceMs: Long = DEFAULT_POST_SPEECH_SILENCE_MS,
@@ -63,7 +63,7 @@ class VadSilenceTracker(
     }
 
     companion object {
-        const val DEFAULT_POST_SPEECH_SILENCE_MS = 2_000L
+        const val DEFAULT_POST_SPEECH_SILENCE_MS = 950L
         const val DEFAULT_INITIAL_TIMEOUT_MS = 10_000L
         const val DEFAULT_RMS_THRESHOLD = 0.012f
 

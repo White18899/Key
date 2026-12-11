@@ -98,6 +98,31 @@ object NativeEngineBridge {
         return runCatching { nativeFinishZipformer() }.getOrDefault("")
     }
 
+    fun warmWhisper(
+        encoderPath: String,
+        decoderPath: String,
+        tokensPath: String,
+        language: String = "en"
+    ): Boolean {
+        if (!isNativeLoaded) return false
+        return runCatching {
+            nativeWarmWhisper(encoderPath, decoderPath, tokensPath, language)
+        }.getOrDefault(false)
+    }
+
+    fun warmOfflineTransducer(
+        encoderPath: String,
+        decoderPath: String,
+        joinerPath: String,
+        tokensPath: String,
+        modelType: String = "nemo_transducer"
+    ): Boolean {
+        if (!isNativeLoaded) return false
+        return runCatching {
+            nativeWarmOfflineTransducer(encoderPath, decoderPath, joinerPath, tokensPath, modelType)
+        }.getOrDefault(false)
+    }
+
     fun transcribeWhisper(
         encoderPath: String,
         decoderPath: String,
@@ -197,6 +222,19 @@ object NativeEngineBridge {
     ): Boolean
     private external fun nativeFeedZipformer(samples: FloatArray): String
     private external fun nativeFinishZipformer(): String
+    private external fun nativeWarmWhisper(
+        encoderPath: String,
+        decoderPath: String,
+        tokensPath: String,
+        language: String
+    ): Boolean
+    private external fun nativeWarmOfflineTransducer(
+        encoderPath: String,
+        decoderPath: String,
+        joinerPath: String,
+        tokensPath: String,
+        modelType: String
+    ): Boolean
     private external fun nativeTranscribeWhisper(
         encoderPath: String,
         decoderPath: String,

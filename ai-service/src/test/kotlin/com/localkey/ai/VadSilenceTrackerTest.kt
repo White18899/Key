@@ -42,4 +42,16 @@ class VadSilenceTrackerTest {
         now += 6_100L
         assertEquals(VadDecision.STOP_INITIAL_TIMEOUT, tracker.update(quietFrame, sileroSpeechDetected = false))
     }
+
+    @Test
+    fun defaultPostSpeechSilenceIsFastUnderOneSecond() {
+        var now = 1_000L
+        val fastTracker = VadSilenceTracker(nowProvider = { now })
+        val loud = FloatArray(512) { 0.1f }
+        val quiet = FloatArray(512) { 0.001f }
+
+        assertEquals(VadDecision.SPEECH_ACTIVE, fastTracker.update(loud, sileroSpeechDetected = true))
+        now += 1_000L
+        assertEquals(VadDecision.STOP_SILENCE_AFTER_SPEECH, fastTracker.update(quiet, sileroSpeechDetected = false))
+    }
 }

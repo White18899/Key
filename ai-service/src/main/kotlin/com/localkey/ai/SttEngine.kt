@@ -37,6 +37,7 @@ class SttEngine(
     private val lifecycleManager: ModelLifecycleManager
 ) {
     private val executor = Executors.newSingleThreadExecutor()
+    private val warmupExecutor = Executors.newSingleThreadExecutor()
     private val recorder = AudioRecorder16k()
     private val listening = AtomicBoolean(false)
     private val activeSessionId = AtomicLong(0L)
@@ -93,6 +94,7 @@ class SttEngine(
             }
 
             vadTracker.reset()
+            prewarmOfflineRecognizerAsync(mode, sessionId)
             val agc = SttAudioProcessor.StreamingAgc()
             val batchFrames = if (!mode.isStreaming) ArrayList<FloatArray>(400) else null
             val batchSpeechFlags = if (!mode.isStreaming) ArrayList<Boolean>(400) else null
@@ -189,7 +191,37 @@ class SttEngine(
 
     fun shutdown() {
         unloadNative()
+        warmupExecutor.shutdownNow()
         executor.shutdownNow()
+    }
+
+    private fun prewarmOfflineRecognizerAsync(mode: SttMode, sessionId: Long) {
+        if (mode.isStreaming || !NativeEngineBridge.isNativeLoaded) return
+        warmupExecutor.execute {
+            if (activeSessionId.get() != sessionId) return@execute
+            when (mode) {
+                SttMode.PARAKEET_TDT -> {
+                    val files = findTransducerFiles(PACK_PARAKEET_TDT) ?: return@execute
+                    NativeEngineBridge.warmOfflineTransducer(
+                        files.encoder.absolutePath,
+                        files.decoder.absolutePath,
+                        files.joiner.absolutePath,
+                        files.tokens.absolutePath,
+                        "nemo_transducer"
+                    )
+                }
+                SttMode.WHISPER_SMALL -> {
+                    val files = findWhisperFiles() ?: return@execute
+                    NativeEngineBridge.warmWhisper(
+                        files.first.absolutePath,
+                        files.second.absolutePath,
+                        files.third.absolutePath,
+                        "en"
+                    )
+                }
+                SttMode.ZIPFORMER_STREAMING -> Unit
+            }
+        }
     }
 
     private fun transcribeBatch(

@@ -152,6 +152,9 @@ class LocalKeyKeyboardView(
     private var activeVoiceId: String = "af_heart"
     private var activeSpeedLabel: String = "1.0x"
     private var clipboardVoicePickerExpanded: Boolean = false
+    private var holdToTalkActive: Boolean = false
+    private var holdStartRunnable: Runnable? = null
+    private var activeMicCircleView: ImageView? = null
     private var alternatesPopup: PopupWindow? = null
     private var keyPreviewPopup: PopupWindow? = null
 
@@ -496,7 +499,11 @@ class LocalKeyKeyboardView(
             showAiDrawer = false
             hideTransientBanner()
             vttStatusTabView.showState(modeLabel, isListening, isSpeaking, partialText)
-            renderTopStrip()
+            if (!holdToTalkActive) {
+                renderTopStrip()
+            } else {
+                activeMicCircleView?.let { styleMicCircleView(it, active = true) }
+            }
         }
         if (controller.currentPage == KeyboardPage.VOICE) {
             sttStatusText?.text = when {
@@ -505,12 +512,15 @@ class LocalKeyKeyboardView(
                 partialText.startsWith("Transcribing") -> "Transcribing ($modeLabel)..."
                 else -> "Tap Start to dictate ($modeLabel)"
             }
-            sttTranscriptText?.text = partialText.ifEmpty { "Speak naturally — auto-stops after 2s silence" }
+            sttTranscriptText?.text = partialText.ifEmpty { "Speak naturally — auto-stops in 1s (or hold Mic & release)" }
             sttActionButton?.text = if (isListening) "Stop & Insert" else "Start Mic"
         }
     }
 
     fun hideVttStatusTab() {
+        holdToTalkActive = false
+        holdStartRunnable?.let { handler.removeCallbacks(it) }
+        holdStartRunnable = null
         sttListening = false
         sttSpeaking = false
         sttTranscriptPreview = ""
@@ -1184,24 +1194,82 @@ class LocalKeyKeyboardView(
             }
         }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun micCircleButton(active: Boolean, onClick: () -> Unit): ImageView =
         ImageView(context).apply {
             setImageResource(R.drawable.ic_mic)
-            setColorFilter(if (active) palette.accentOnColor else palette.accentHighlight)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (active) palette.accentBg else palette.surfaceCardBg)
-                if (!active) {
-                    setStroke(dp(1), Color.argb(145, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
+            styleMicCircleView(this, active)
+            activeMicCircleView = this
+
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        holdStartRunnable?.let { handler.removeCallbacks(it) }
+                        holdToTalkActive = false
+                        v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80L).start()
+                        if (!active && !sttListening) {
+                            val runnable = Runnable {
+                                holdToTalkActive = true
+                                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                styleMicCircleView(this, active = true)
+                                callbacks.onActionMic()
+                            }
+                            holdStartRunnable = runnable
+                            handler.postDelayed(runnable, 240L)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(80L).start()
+                        holdStartRunnable?.let { handler.removeCallbacks(it) }
+                        holdStartRunnable = null
+                        if (holdToTalkActive) {
+                            holdToTalkActive = false
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            callbacks.onActionStopMic()
+                            renderTopStrip()
+                        } else {
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onClick()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(80L).start()
+                        holdStartRunnable?.let { handler.removeCallbacks(it) }
+                        holdStartRunnable = null
+                        if (holdToTalkActive) {
+                            holdToTalkActive = false
+                            callbacks.onActionStopMic()
+                            renderTopStrip()
+                        }
+                        true
+                    }
+                    else -> false
                 }
             }
-            setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                onClick()
+        }
+
+    private fun styleMicCircleView(view: ImageView, active: Boolean) {
+        view.setColorFilter(if (active) palette.accentOnColor else palette.accentHighlight)
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (active) palette.accentBg else palette.surfaceCardBg)
+            if (!active) {
+                setStroke(
+                    dp(1),
+                    Color.argb(
+                        145,
+                        Color.red(palette.dividerColor),
+                        Color.green(palette.dividerColor),
+                        Color.blue(palette.dividerColor)
+                    )
+                )
             }
         }
+    }
 
     private fun iconButton(resId: Int, active: Boolean, onClick: () -> Unit): ImageView =
         ImageView(context).apply {
