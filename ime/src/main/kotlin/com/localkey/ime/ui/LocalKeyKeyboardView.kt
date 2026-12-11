@@ -29,6 +29,7 @@ import com.localkey.ime.clipboard.ClipboardAnalyzer
 import com.localkey.ime.layout.AdaptiveHitboxTracker
 import com.localkey.ime.layout.EmojiCatalog
 import com.localkey.ime.layout.EnterAction
+import com.localkey.ime.layout.GesturePathDecoder
 import com.localkey.ime.layout.KeyRowSpec
 import com.localkey.ime.layout.KeyboardInputController
 import com.localkey.ime.layout.KeyboardLayouts
@@ -105,6 +106,7 @@ class LocalKeyKeyboardView(
 
     val adaptiveTracker = AdaptiveHitboxTracker()
     var onCharTapPoint: ((Char, Float, Float) -> Unit)? = null
+    var onSwipeCompleted: ((List<GesturePathDecoder.PathPoint>, Map<Char, Pair<Float, Float>>, Float) -> Unit)? = null
 
     private enum class ActiveSearchMode { NONE, EMOJI, CLIPBOARD }
 
@@ -923,6 +925,7 @@ class LocalKeyKeyboardView(
             heightPreset = heightPreset,
             adaptiveTracker = adaptiveTracker,
             onCharTapPoint = onCharTapPoint,
+            onSwipeCompleted = onSwipeCompleted,
             onShowKeyPreview = { anchor, glyph -> showKeyPreview(anchor, glyph) },
             onDismissKeyPreview = { dismissKeyPreview() },
             onShowAlternates = { anchor, alts -> showAlternatesPopup(anchor, alts) },

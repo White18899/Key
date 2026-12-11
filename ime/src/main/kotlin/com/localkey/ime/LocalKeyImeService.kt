@@ -30,8 +30,10 @@ import com.localkey.ime.ai.PendingAiEdit
 import com.localkey.ime.ai.TextDiffUtil
 import com.localkey.ime.clipboard.ClipboardWatcher
 import com.localkey.ime.layout.EnterAction
+import com.localkey.ime.layout.GesturePathDecoder
 import com.localkey.ime.layout.KeyboardInputController
 import com.localkey.ime.layout.KeyboardPage
+import com.localkey.ime.layout.ShiftState
 import com.localkey.ime.security.InputSecurityGuard
 import com.localkey.ime.spell.QwertySpatialModel
 import com.localkey.ime.spell.SuggestionCandidate
@@ -147,6 +149,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                     if (recentCharTaps.size >= 32) recentCharTaps.removeAt(0)
                     recentCharTaps.add(Triple(ch, x, y))
                 }
+            }
+            onSwipeCompleted = { points, charCenters, keyWidthPx ->
+                handleSwipeCompleted(points, charCenters, keyWidthPx)
             }
         }
         val container = FloatingImeContainer(this, view).apply {
@@ -271,8 +276,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             val before = ic.getTextBeforeCursor(undo.correctedWordWithTrailing.length, 0)?.toString()
             if (before == undo.correctedWordWithTrailing) {
                 ic.deleteSurroundingText(undo.correctedWordWithTrailing.length, 0)
-                ic.commitText(undo.originalWord, 1)
-                spellEngine.recordCommittedWord(null, undo.originalWord, allowLearning = !isSensitiveContext())
+                if (undo.originalWord.isNotEmpty()) {
+                    ic.commitText(undo.originalWord, 1)
+                    spellEngine.recordCommittedWord(null, undo.originalWord, allowLearning = !isSensitiveContext())
+                }
                 refreshSuggestionsAsync()
                 return
             }
@@ -1128,6 +1135,64 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 }
             }
             historyRepository.pruneExpired()
+        }
+    }
+
+    private fun handleSwipeCompleted(
+        points: List<GesturePathDecoder.PathPoint>,
+        charCenters: Map<Char, Pair<Float, Float>>,
+        keyWidthPx: Float
+    ) {
+        if (keyboardView?.isInlineSearchActive() == true || !dictionariesLoaded) return
+        val icSnapshot = currentInputConnection ?: return
+        val before = icSnapshot.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val shiftSnapshot = controller.shiftState
+        val wordCtx = KeyboardInputController.extractWordContext(before)
+        val prevWordForBigram = if (wordCtx.currentWord.isNotEmpty()) wordCtx.currentWord else wordCtx.previousWord
+        val trailingChar = before.lastOrNull()
+        val needsLeadingSpace = trailingChar != null &&
+            (trailingChar.isLetterOrDigit() || trailingChar in charArrayOf('.', ',', '!', '?', ':', ';', ')', ']', '"', '\''))
+
+        spellExecutor.execute {
+            val decoded = GesturePathDecoder.decode(
+                points = points,
+                charKeyCenters = charCenters,
+                keyWidthPx = keyWidthPx,
+                spellEngine = spellEngine,
+                previousWord = prevWordForBigram,
+                limit = 3
+            )
+            if (decoded.isEmpty()) return@execute
+
+            val cased = decoded.map { cand ->
+                val text = when (shiftSnapshot) {
+                    ShiftState.CAPS_LOCK -> cand.text.uppercase()
+                    ShiftState.SINGLE -> cand.text.replaceFirstChar { it.titlecase() }
+                    ShiftState.OFF -> cand.text
+                }
+                cand.copy(text = text)
+            }
+            val primary = cased.first().text
+            val committed = if (needsLeadingSpace) " $primary" else primary
+
+            mainHandler.post {
+                val ic = currentInputConnection ?: return@post
+                ic.commitText(committed, 1)
+                controller.onCharacterCommitted()
+                controller.recordAutoCorrect("", committed)
+                recentCharTaps.clear()
+                if (controller.currentPage == KeyboardPage.QWERTY) {
+                    keyboardView?.syncShiftVisuals()
+                }
+                val allowLearning = !isSensitiveContext()
+                spellEngine.recordCommittedWord(prevWordForBigram, primary, allowLearning = allowLearning)
+                val charBoosts = spellEngine.nextCharLikelihoods("", primary)
+                keyboardView?.updateNextCharBoosts(charBoosts)
+                keyboardView?.updateSuggestions(
+                    if (allowLearning) cased else emptyList(),
+                    typingActive = true
+                )
+            }
         }
     }
 

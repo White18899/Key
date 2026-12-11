@@ -237,6 +237,57 @@ class SymSpellEngine(
             }
     }
 
+    data class SwipeLexiconEntry(
+        val word: String,
+        val baseScore: Double
+    )
+
+    /**
+     * Returns top-scored alphabetic dictionary + personal words matching candidate
+     * [startChars] and [endChars] for offline swipe/glide path decoding.
+     */
+    fun swipeCandidates(
+        startChars: Set<Char>,
+        endChars: Set<Char>,
+        previousWord: String? = null,
+        maxWords: Int = 260
+    ): List<SwipeLexiconEntry> {
+        if (startChars.isEmpty() || endChars.isEmpty()) return emptyList()
+        val prevLower = previousWord?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val collected = ArrayList<SwipeLexiconEntry>(maxWords)
+        val seen = HashSet<String>(maxWords)
+
+        for (entry in entries) {
+            val w = entry.word
+            if (w.length < 2) continue
+            val first = w[0]
+            val last = w[w.length - 1]
+            if (first !in startChars || last !in endChars) continue
+            if (!w.all { it in 'a'..'z' }) continue
+            if (seen.add(w)) {
+                val score = ln(1.0 + entry.freq.toDouble()) +
+                    personalStore.unigramBonus(w) +
+                    bigramScore(prevLower, w)
+                collected.add(SwipeLexiconEntry(w, score))
+            }
+        }
+
+        val (personalUnigrams, _) = personalStore.exportSnapshot()
+        for ((w, count) in personalUnigrams) {
+            if (w.length < 2 || w[0] !in startChars || w[w.length - 1] !in endChars) continue
+            if (!w.all { it in 'a'..'z' }) continue
+            if (seen.add(w)) {
+                val score = ln(1.0 + count.toDouble()) * 2.0 +
+                    personalStore.unigramBonus(w) +
+                    bigramScore(prevLower, w)
+                collected.add(SwipeLexiconEntry(w, score))
+            }
+        }
+
+        collected.sortByDescending { it.baseScore }
+        return if (collected.size > maxWords) collected.subList(0, maxWords) else collected
+    }
+
     fun recordCommittedWord(previousWord: String?, word: String, allowLearning: Boolean) {
         if (!allowLearning) return
         personalStore.recordWord(previousWord, word)

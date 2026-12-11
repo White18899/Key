@@ -2,6 +2,8 @@ package com.localkey.ime.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Handler
@@ -17,9 +19,11 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import com.localkey.ime.R
 import com.localkey.ime.layout.AdaptiveHitboxTracker
 import com.localkey.ime.layout.EnterAction
+import com.localkey.ime.layout.GesturePathDecoder
 import com.localkey.ime.layout.KeyRole
 import com.localkey.ime.layout.KeyRowSpec
 import com.localkey.ime.layout.KeySpec
@@ -49,6 +53,7 @@ class MultiTouchKeyboardGrid(
     private val heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.TALL,
     private val adaptiveTracker: AdaptiveHitboxTracker? = null,
     private val onCharTapPoint: ((Char, Float, Float) -> Unit)? = null,
+    private val onSwipeCompleted: ((List<GesturePathDecoder.PathPoint>, Map<Char, Pair<Float, Float>>, Float) -> Unit)? = null,
     private val onShowKeyPreview: (anchor: View, glyph: String) -> Unit,
     private val onDismissKeyPreview: () -> Unit,
     private val onShowAlternates: (anchor: View, alternates: List<String>) -> Unit,
@@ -76,6 +81,7 @@ class MultiTouchKeyboardGrid(
         var repeatStarted: Boolean = false,
         var chordedShiftUsed: Boolean = false,
         var alreadyCommitted: Boolean = false,
+        var isGliding: Boolean = false,
         var pendingRunnable: Runnable? = null
     )
 
@@ -86,10 +92,20 @@ class MultiTouchKeyboardGrid(
     private var cachedKeyBounds: List<AdaptiveHitboxTracker.KeyBounds>? = null
     private val activePointers = LinkedHashMap<Int, PointerSession>()
     private val tempRect = Rect()
+    private val activeGlidePoints = ArrayList<GesturePathDecoder.PathPoint>(64)
+    private val fadeGlidePoints = ArrayList<GesturePathDecoder.PathPoint>(64)
+    private var fadeAlphaMultiplier = 0f
+    private var trailFadeRunnable: Runnable? = null
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
 
     init {
         orientation = VERTICAL
         isMotionEventSplittingEnabled = true
+        setWillNotDraw(false)
         buildRows()
     }
 
@@ -199,9 +215,20 @@ class MultiTouchKeyboardGrid(
 
     private fun handlePointerDown(pointerId: Int, x: Float, y: Float, hit: KeyHolder) {
         onDismissAlternates()
+        val wasEmpty = activePointers.isEmpty()
         flushPendingCharPointersOnRollover(incomingKey = hit.spec)
         hit.container.isPressed = true
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+
+        if (wasEmpty && isQwerty && onSwipeCompleted != null && hit.spec.role == KeyRole.CHAR && !hit.isNumberRow) {
+            trailFadeRunnable?.let { handler.removeCallbacks(it) }
+            fadeGlidePoints.clear()
+            fadeAlphaMultiplier = 0f
+            activeGlidePoints.clear()
+            activeGlidePoints.add(GesturePathDecoder.PathPoint(x, y, System.currentTimeMillis()))
+        } else if (!wasEmpty && activePointers.values.none { it.isGliding }) {
+            activeGlidePoints.clear()
+        }
 
         val session = PointerSession(
             pointerId = pointerId,
@@ -286,8 +313,44 @@ class MultiTouchKeyboardGrid(
                 if (session.longPressTriggered) return
                 session.lastX = x
                 session.lastY = y
+                val nowMs = System.currentTimeMillis()
+                val distFromStart = hypot(x - session.startX, y - session.startY)
+
+                if (!session.isGliding && isQwerty && onSwipeCompleted != null &&
+                    !session.currentKey.isNumberRow && activePointers.size == 1
+                ) {
+                    val lastPt = activeGlidePoints.lastOrNull()
+                    if (lastPt == null || hypot(x - lastPt.x, y - lastPt.y) >= dp(5)) {
+                        activeGlidePoints.add(GesturePathDecoder.PathPoint(x, y, nowMs))
+                    }
+                    val glideThreshold = max(touchSlop * 2.0f, dp(22).toFloat())
+                    val movedHit = if (distFromStart > dp(16)) findKeyAt(x, y) else null
+                    val crossedToOtherChar = movedHit != null &&
+                        movedHit !== session.currentKey &&
+                        movedHit.spec.role == KeyRole.CHAR &&
+                        !movedHit.isNumberRow
+                    if (distFromStart > glideThreshold && (crossedToOtherChar || distFromStart > dp(34))) {
+                        session.isGliding = true
+                        session.pendingRunnable?.let { handler.removeCallbacks(it) }
+                        session.pendingRunnable = null
+                        session.currentKey.container.isPressed = false
+                        onDismissKeyPreview()
+                        invalidate()
+                        return
+                    }
+                }
+
+                if (session.isGliding) {
+                    val lastPt = activeGlidePoints.lastOrNull()
+                    if (lastPt == null || hypot(x - lastPt.x, y - lastPt.y) >= dp(4)) {
+                        activeGlidePoints.add(GesturePathDecoder.PathPoint(x, y, nowMs))
+                        invalidate()
+                    }
+                    return
+                }
+
                 val dragThreshold = max(touchSlop * 1.4f, dp(18).toFloat())
-                if (hypot(x - session.startX, y - session.startY) <= dragThreshold) return
+                if (distFromStart <= dragThreshold) return
                 val movedHit = findKeyAt(x, y)
                 if (movedHit != null && movedHit !== session.currentKey && movedHit.spec.role == KeyRole.CHAR) {
                     session.pendingRunnable?.let { handler.removeCallbacks(it) }
@@ -326,7 +389,20 @@ class MultiTouchKeyboardGrid(
                 }
             }
             else -> {
-                if (!session.longPressTriggered && !session.alreadyCommitted) {
+                if (session.isGliding) {
+                    val lastPt = activeGlidePoints.lastOrNull()
+                    if (lastPt == null || hypot(session.lastX - lastPt.x, session.lastY - lastPt.y) >= dp(3)) {
+                        activeGlidePoints.add(GesturePathDecoder.PathPoint(session.lastX, session.lastY, System.currentTimeMillis()))
+                    }
+                    val pointsSnapshot = activeGlidePoints.toList()
+                    startSwipeTrailFade(pointsSnapshot)
+                    activeGlidePoints.clear()
+                    val (centers, avgKeyWidthPx) = collectQwertyCharCenters()
+                    if (pointsSnapshot.size >= 2 && centers.isNotEmpty()) {
+                        onSwipeCompleted?.invoke(pointsSnapshot, centers, avgKeyWidthPx)
+                    }
+                } else if (!session.longPressTriggered && !session.alreadyCommitted) {
+                    activeGlidePoints.clear()
                     markAnyHeldShiftAsUsed()
                     dispatchKeyAction(key, session.lastX, session.lastY)
                 }
@@ -397,8 +473,80 @@ class MultiTouchKeyboardGrid(
             session.currentKey.container.isPressed = false
         }
         activePointers.clear()
+        activeGlidePoints.clear()
+        fadeGlidePoints.clear()
+        trailFadeRunnable?.let { handler.removeCallbacks(it) }
+        fadeAlphaMultiplier = 0f
+        invalidate()
         onDismissKeyPreview()
         onDismissAlternates()
+    }
+
+    private fun startSwipeTrailFade(points: List<GesturePathDecoder.PathPoint>) {
+        trailFadeRunnable?.let { handler.removeCallbacks(it) }
+        fadeGlidePoints.clear()
+        fadeGlidePoints.addAll(points)
+        fadeAlphaMultiplier = 1.0f
+        invalidate()
+        val stepper = object : Runnable {
+            override fun run() {
+                fadeAlphaMultiplier -= 0.16f
+                if (fadeAlphaMultiplier <= 0.02f) {
+                    fadeAlphaMultiplier = 0f
+                    fadeGlidePoints.clear()
+                    invalidate()
+                } else {
+                    invalidate()
+                    handler.postDelayed(this, 20L)
+                }
+            }
+        }
+        trailFadeRunnable = stepper
+        handler.postDelayed(stepper, 35L)
+    }
+
+    private fun collectQwertyCharCenters(): Pair<Map<Char, Pair<Float, Float>>, Float> {
+        val bounds = getOrBuildKeyBounds()
+        val centers = LinkedHashMap<Char, Pair<Float, Float>>(26)
+        var widthSum = 0f
+        var widthCount = 0
+        for (b in bounds) {
+            if (b.role == KeyRole.CHAR && b.id.length == 1 && b.id[0] in 'a'..'z') {
+                centers[b.id[0]] = b.centerX to b.centerY
+                widthSum += b.width
+                widthCount++
+            }
+        }
+        val avgWidth = if (widthCount > 0) widthSum / widthCount else dp(36).toFloat()
+        return centers to avgWidth
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        when {
+            activeGlidePoints.size >= 2 -> drawTrail(canvas, activeGlidePoints, 1.0f)
+            fadeGlidePoints.size >= 2 && fadeAlphaMultiplier > 0f -> drawTrail(canvas, fadeGlidePoints, fadeAlphaMultiplier)
+        }
+    }
+
+    private fun drawTrail(canvas: Canvas, points: List<GesturePathDecoder.PathPoint>, alphaScale: Float) {
+        val count = points.size
+        if (count < 2) return
+        val maxStrokePx = dpF(7f).toFloat()
+        val minStrokePx = dpF(2.2f).toFloat()
+        val baseColor = palette.accentHighlight
+        val startIdx = max(0, count - 32)
+        val span = (count - 1 - startIdx).coerceAtLeast(1)
+
+        for (i in (startIdx + 1) until count) {
+            val p0 = points[i - 1]
+            val p1 = points[i]
+            val t = (i - startIdx).toFloat() / span
+            val alpha = ((0.14f + 0.72f * t) * alphaScale * 255f).toInt().coerceIn(0, 255)
+            trailPaint.color = ColorUtils.setAlphaComponent(baseColor, alpha)
+            trailPaint.strokeWidth = minStrokePx + (maxStrokePx - minStrokePx) * t
+            canvas.drawLine(p0.x, p0.y, p1.x, p1.y, trailPaint)
+        }
     }
 
     fun computeDeltaFromKeyCenterDp(intendedChar: Char, tapX: Float, tapY: Float): Pair<Float, Float>? {
