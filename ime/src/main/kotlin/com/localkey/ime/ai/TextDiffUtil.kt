@@ -36,6 +36,7 @@ data class AiPreviewState(
     val isVisible: Boolean = false,
     val mode: AiPreviewMode = AiPreviewMode.FIX,
     val tone: String = "concise",
+    val replyStance: String = "auto",
     val status: AiPreviewStatus = AiPreviewStatus.IDLE,
     val llmLabel: String = "0.6B",
     val sourceLabel: String = "",

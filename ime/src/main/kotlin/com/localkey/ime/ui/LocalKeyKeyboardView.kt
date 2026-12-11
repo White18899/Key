@@ -58,6 +58,9 @@ interface KeyboardCallbacks {
     fun onApplyAiReply(replyText: String)
     fun onActionFixGrammar()
     fun onActionSuggestReplies()
+    fun onSelectReplyStance(stanceId: String)
+    fun onReplyToClip(clipText: String)
+    fun onDismissFreshReplyClip()
     fun onActionRewriteTone(tone: String)
     fun onActionApplyAiEdit()
     fun onActionUndoAiEdit()
@@ -134,6 +137,7 @@ class LocalKeyKeyboardView(
     private var activeSearchMode = ActiveSearchMode.NONE
     private var inlineSearchQuery = ""
     private var clipboardFilterQuery = ""
+    private var freshReplyClipText: String? = null
     private var aiPreviewState = AiPreviewState()
     private var activeEmojiCategoryId = EmojiCatalog.ALL_ID
     private var activeHistoryType: HistoryEntryType = HistoryEntryType.CLIPBOARD
@@ -447,6 +451,15 @@ class LocalKeyKeyboardView(
         renderTopStrip()
     }
 
+    fun setFreshReplyClip(clipText: String?) {
+        val normalized = clipText?.trim()?.takeIf { it.isNotEmpty() }
+        if (freshReplyClipText == normalized) return
+        freshReplyClipText = normalized
+        if (!showAiDrawer && !aiPreviewState.isVisible && !(hasTypedInField && currentSuggestions.isNotEmpty())) {
+            renderTopStrip()
+        }
+    }
+
     fun showAiPreviewState(state: AiPreviewState) {
         aiPreviewState = state.copy(llmLabel = state.llmLabel.ifBlank { activeLlmLabel })
         showAiDrawer = false
@@ -758,8 +771,9 @@ class LocalKeyKeyboardView(
             return
         }
 
-        // Left AI trigger: full "✦ AI" capsule when idle, compact "✦" circle when typing suggestions
-        val showExpandedAiPill = !(hasTypedInField && currentSuggestions.isNotEmpty())
+        // Left AI trigger: full "✦ AI" capsule when idle, compact "✦" circle when typing suggestions or showing quick reply
+        val replyClipPrompt = freshReplyClipText?.takeIf { controller.currentPage != KeyboardPage.CLIPBOARD }
+        val showExpandedAiPill = !(hasTypedInField && currentSuggestions.isNotEmpty()) && replyClipPrompt == null
         if (showExpandedAiPill) {
             topStripContainer.addView(
                 aiTriggerCapsule {
@@ -809,6 +823,17 @@ class LocalKeyKeyboardView(
                 }
                 topStripContainer.addView(chip, LayoutParams(0, dp(34), 1f))
             }
+        } else if (replyClipPrompt != null) {
+            topStripContainer.addView(
+                iconButton(R.drawable.ic_clipboard, active = false) {
+                    toggleClipboardSheet()
+                },
+                LayoutParams(dp(34), dp(34)).apply { setMargins(0, 0, dp(4), 0) }
+            )
+            topStripContainer.addView(
+                buildFreshReplyCapsule(replyClipPrompt),
+                LayoutParams(0, dp(32), 1f).apply { setMargins(0, 0, dp(4), 0) }
+            )
         } else {
             // Clean evenly-spaced circular idle tools
             val tools = listOf(
@@ -922,6 +947,10 @@ class LocalKeyKeyboardView(
                         onAnalyzeClipWithAi = { text ->
                             clipboardFilterQuery = ""
                             callbacks.onAnalyzeClipWithAi(text)
+                        },
+                        onReplyClip = { text ->
+                            clipboardFilterQuery = ""
+                            callbacks.onReplyToClip(text)
                         },
                         onTogglePin = { id, type -> callbacks.onToggleHistoryPin(id, type) },
                         onDeleteItem = { id, type -> callbacks.onDeleteHistoryItem(id, type) }
@@ -1250,6 +1279,57 @@ class LocalKeyKeyboardView(
                     else -> false
                 }
             }
+        }
+
+    private fun buildFreshReplyCapsule(clipText: String): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(palette.accentContainerBg)
+                setStroke(
+                    dp(1),
+                    Color.argb(
+                        170,
+                        Color.red(palette.accentHighlight),
+                        Color.green(palette.accentHighlight),
+                        Color.blue(palette.accentHighlight)
+                    )
+                )
+            }
+            setPadding(dp(10), 0, dp(4), 0)
+            val snippet = clipText.replace('\n', ' ').trim()
+            addView(
+                TextView(context).apply {
+                    text = "↩ Reply: \"$snippet\""
+                    setTextColor(palette.accentHighlight)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = keyTypeface
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER_VERTICAL
+                    setOnClickListener {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        callbacks.onReplyToClip(clipText)
+                    }
+                },
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            )
+            addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_close)
+                    setColorFilter(palette.mutedTextColor)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
+                    setOnClickListener {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        callbacks.onDismissFreshReplyClip()
+                    }
+                },
+                LayoutParams(dp(26), dp(26))
+            )
         }
 
     private fun styleMicCircleView(view: ImageView, active: Boolean) {

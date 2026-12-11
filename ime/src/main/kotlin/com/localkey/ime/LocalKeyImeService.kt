@@ -28,6 +28,7 @@ import com.localkey.ime.ai.AiPreviewState
 import com.localkey.ime.ai.AiPreviewStatus
 import com.localkey.ime.ai.PendingAiEdit
 import com.localkey.ime.ai.TextDiffUtil
+import com.localkey.ime.clipboard.ClipboardAnalyzer
 import com.localkey.ime.clipboard.ClipboardWatcher
 import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.GesturePathDecoder
@@ -98,6 +99,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var aiPreviewState = AiPreviewState()
     private var aiClipSourceText: String? = null
     private var selectedTone: String = "concise"
+    private var selectedReplyStance: String = "auto"
+    @Volatile
+    private var speculativeReplySeq: Long = 0L
+    private val speculativeReplyCache = object : LinkedHashMap<String, List<String>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?): Boolean = size > 6
+    }
+    private var freshReplyClipText: String? = null
+    private var freshReplyClipTimestampMs: Long = 0L
     private var activeAiRequestId: Long = 0L
     private var activeSttRequestId: Long = 0L
     private var hasUserChosenSttMode: Boolean = false
@@ -154,7 +163,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             context = this,
             repository = historyRepository,
             executor = storageExecutor,
-            isSensitiveProvider = { isSensitiveContext() }
+            isSensitiveProvider = { isSensitiveContext() },
+            onClipCaptured = { clipText, sensitive ->
+                handleCapturedClip(clipText, sensitive)
+            }
         ).also { it.start() }
 
         loadDictionariesAsync()
@@ -240,6 +252,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             controller.setPage(KeyboardPage.QWERTY)
         }
         controller.onContextStart(before)
+        val activeFreshClip = freshReplyClipText?.takeIf {
+            !isSensitiveContext() && (System.currentTimeMillis() - freshReplyClipTimestampMs) <= 90_000L
+        }
+        if (activeFreshClip == null) {
+            freshReplyClipText = null
+        }
+        keyboardView?.setFreshReplyClip(activeFreshClip)
         applyVisualPreferences(info)
         refreshStatusBanner()
         refreshSuggestionsAsync()
@@ -573,7 +592,42 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onRetryAiPreview() {
-        onOpenAiPreview(aiPreviewState.mode)
+        if (aiPreviewState.mode == AiPreviewMode.REPLY) {
+            runSuggestReplies(bypassCache = true)
+        } else {
+            onOpenAiPreview(aiPreviewState.mode)
+        }
+    }
+
+    override fun onSelectReplyStance(stanceId: String) {
+        selectedReplyStance = stanceId
+        runSuggestReplies(bypassCache = false)
+    }
+
+    override fun onReplyToClip(clipText: String) {
+        if (isSensitiveContext()) {
+            refreshStatusBanner("AI disabled in password / incognito field")
+            return
+        }
+        val cleaned = ClipboardAnalyzer.sanitizeCopiedChatMessage(clipText).ifEmpty { clipText.trim() }
+        if (cleaned.isEmpty()) return
+        freshReplyClipText = null
+        keyboardView?.setFreshReplyClip(null)
+        aiClipSourceText = cleaned
+        selectedReplyStance = "auto"
+        if (controller.currentPage != KeyboardPage.QWERTY &&
+            controller.currentPage != KeyboardPage.SYMBOLS_1 &&
+            controller.currentPage != KeyboardPage.SYMBOLS_2
+        ) {
+            controller.setPage(KeyboardPage.QWERTY)
+            keyboardView?.refreshLayout()
+        }
+        runSuggestReplies(bypassCache = false)
+    }
+
+    override fun onDismissFreshReplyClip() {
+        freshReplyClipText = null
+        keyboardView?.setFreshReplyClip(null)
     }
 
     override fun onApplyAiReply(replyText: String) {
@@ -597,6 +651,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onActionSuggestReplies() {
+        runSuggestReplies(bypassCache = false)
+    }
+
+    private fun runSuggestReplies(bypassCache: Boolean) {
         if (isSensitiveContext()) {
             refreshStatusBanner("AI disabled in password / incognito field")
             return
@@ -605,26 +663,62 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         pendingAiEdit = null
         appliedAiEdit = null
         val clipOverride = aiClipSourceText
+        val stance = selectedReplyStance
+        val llmLabel = currentLlmLabel()
+        val userDraft = if (clipOverride == null) {
+            currentInputConnection?.getTextBeforeCursor(128, 0)?.toString().orEmpty().trim()
+        } else {
+            ""
+        }
         aiPreviewState = AiPreviewState(
             isVisible = true,
             mode = AiPreviewMode.REPLY,
             tone = selectedTone,
+            replyStance = stance,
             status = AiPreviewStatus.LOADING,
-            llmLabel = currentLlmLabel(),
+            llmLabel = llmLabel,
             sourceLabel = if (clipOverride != null) "Clip" else ""
         )
         keyboardView?.showAiPreviewState(aiPreviewState)
 
         storageExecutor.execute {
-            val latestClip = clipOverride ?: historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 1)
-                .firstOrNull()?.text
-            val contextMessage = latestClip
-                ?: currentInputConnection?.getTextBeforeCursor(256, 0)?.toString()?.takeIf { it.isNotBlank() }
-                ?: "Hey, are you free later?"
-            val currentDraft = if (clipOverride == null && latestClip != null) {
-                currentInputConnection?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+            val recentClips = if (clipOverride == null) {
+                historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 4)
             } else {
-                ""
+                emptyList()
+            }
+            val mergedBurst = if (clipOverride == null) ClipboardAnalyzer.mergeRecentChatBurst(recentClips) else null
+            val contextMessage = if (clipOverride != null) {
+                ClipboardAnalyzer.sanitizeCopiedChatMessage(clipOverride).ifEmpty { clipOverride.trim() }
+            } else {
+                mergedBurst
+                    ?: userDraft.takeIf { it.isNotBlank() }
+                    ?: recentClips.firstOrNull()?.text
+                    ?: "Hey, are you free later?"
+            }
+            val effectiveDraft = if (clipOverride == null && mergedBurst != null) userDraft else ""
+            val cacheKey = replyCacheKey(contextMessage, stance, llmLabel)
+            if (!bypassCache && effectiveDraft.isBlank()) {
+                val cached = synchronized(speculativeReplyCache) { speculativeReplyCache[cacheKey] }
+                if (!cached.isNullOrEmpty()) {
+                    mainHandler.post {
+                        if (requestId != activeAiRequestId) return@post
+                        freshReplyClipText = null
+                        keyboardView?.setFreshReplyClip(null)
+                        aiPreviewState = aiPreviewState.copy(
+                            isVisible = true,
+                            mode = AiPreviewMode.REPLY,
+                            replyStance = stance,
+                            status = AiPreviewStatus.READY,
+                            llmLabel = llmLabel,
+                            sourceLabel = "Instant",
+                            replyContext = contextMessage,
+                            replyOptions = cached
+                        )
+                        keyboardView?.showAiPreviewState(aiPreviewState)
+                    }
+                    return@execute
+                }
             }
 
             val service = aiService
@@ -635,8 +729,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 return@execute
             }
 
+            val aidlDraft = buildReplyDraftPayload(stance, effectiveDraft)
             val streamBuffer = StringBuilder()
-            service.suggestReplies(contextMessage, currentDraft, object : ITextAiCallback.Stub() {
+            service.suggestReplies(contextMessage, aidlDraft, object : ITextAiCallback.Stub() {
                 override fun onTokenChunk(token: String?) {
                     if (token.isNullOrEmpty()) return
                     streamBuffer.append(token)
@@ -650,6 +745,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
                 override fun onCompleted(fullText: String?) {
                     val options = TextDiffUtil.parseReplyOptions(fullText, maxCount = 3)
+                    if (options.isNotEmpty() && effectiveDraft.isBlank()) {
+                        synchronized(speculativeReplyCache) {
+                            speculativeReplyCache[cacheKey] = options
+                        }
+                    }
                     mainHandler.post {
                         if (requestId != activeAiRequestId) return@post
                         if (options.isEmpty()) {
@@ -659,8 +759,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                         aiPreviewState = aiPreviewState.copy(
                             isVisible = true,
                             mode = AiPreviewMode.REPLY,
+                            replyStance = stance,
                             status = AiPreviewStatus.READY,
-                            llmLabel = currentLlmLabel(),
+                            llmLabel = llmLabel,
+                            sourceLabel = if (clipOverride != null) "Clip" else "",
                             replyContext = contextMessage,
                             replyOptions = options
                         )
@@ -675,6 +777,67 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 }
             })
         }
+    }
+
+    private fun handleCapturedClip(rawClip: String, sensitive: Boolean) {
+        if (sensitive || isSensitiveContext()) {
+            clearSpeculativeReplyState()
+            return
+        }
+        if (!ClipboardAnalyzer.isReplyEligibleMessage(rawClip)) {
+            freshReplyClipText = null
+            mainHandler.post { keyboardView?.setFreshReplyClip(null) }
+            return
+        }
+        val recent = historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 4)
+        val contextMessage = ClipboardAnalyzer.mergeRecentChatBurst(recent)
+            ?: ClipboardAnalyzer.sanitizeCopiedChatMessage(rawClip)
+        if (contextMessage.isBlank()) return
+
+        freshReplyClipText = contextMessage
+        freshReplyClipTimestampMs = System.currentTimeMillis()
+        mainHandler.post {
+            keyboardView?.setFreshReplyClip(contextMessage)
+        }
+
+        if (aiPreviewState.isVisible || isMicListening) return
+        val service = aiService ?: return
+        val llmLabel = currentLlmLabel()
+        val cacheKey = replyCacheKey(contextMessage, "auto", llmLabel)
+        if (synchronized(speculativeReplyCache) { speculativeReplyCache.containsKey(cacheKey) }) return
+
+        val seq = ++speculativeReplySeq
+        val aidlDraft = buildReplyDraftPayload("auto", "")
+        service.suggestReplies(contextMessage, aidlDraft, object : ITextAiCallback.Stub() {
+            override fun onTokenChunk(token: String?) = Unit
+
+            override fun onCompleted(fullText: String?) {
+                if (seq != speculativeReplySeq || isSensitiveContext()) return
+                val options = TextDiffUtil.parseReplyOptions(fullText, maxCount = 3)
+                if (options.isNotEmpty()) {
+                    synchronized(speculativeReplyCache) {
+                        speculativeReplyCache[cacheKey] = options
+                    }
+                }
+            }
+
+            override fun onError(code: Int, message: String?) = Unit
+        })
+    }
+
+    private fun clearSpeculativeReplyState() {
+        speculativeReplySeq += 1L
+        synchronized(speculativeReplyCache) { speculativeReplyCache.clear() }
+        freshReplyClipText = null
+        mainHandler.post { keyboardView?.setFreshReplyClip(null) }
+    }
+
+    private fun replyCacheKey(message: String, stance: String, llmLabel: String): String =
+        "${message.trim()}|${stance.lowercase()}|$llmLabel"
+
+    private fun buildReplyDraftPayload(stance: String, draft: String): String {
+        val tag = "[STANCE:${stance.lowercase()}]"
+        return if (draft.isBlank()) tag else "$tag\n$draft"
     }
 
     override fun onActionRewriteTone(tone: String) {
@@ -840,12 +1003,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     private fun startNextAiRequest(): Long {
+        speculativeReplySeq += 1L
         activeAiRequestId += 1L
         runCatching { aiService?.cancelTextGeneration() }
         return activeAiRequestId
     }
 
     private fun cancelAiPreviewSession() {
+        speculativeReplySeq += 1L
         activeAiRequestId += 1L
         runCatching { aiService?.cancelTextGeneration() }
         pendingAiEdit = null
@@ -867,6 +1032,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             isVisible = true,
             mode = mode,
             tone = selectedTone,
+            replyStance = selectedReplyStance,
             status = AiPreviewStatus.ERROR,
             llmLabel = currentLlmLabel(),
             sourceLabel = if (aiClipSourceText != null) "Clip" else "",
@@ -909,6 +1075,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         }
 
         val requestId = ++activeSttRequestId
+        speculativeReplySeq += 1L
         if (controller.currentPage == KeyboardPage.EMOJI ||
             controller.currentPage == KeyboardPage.CLIPBOARD ||
             controller.currentPage == KeyboardPage.VOICE
@@ -1146,6 +1313,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         manualIncognito = !manualIncognito
         if (manualIncognito) {
             controller.clearPendingUndo()
+            clearSpeculativeReplyState()
         }
         refreshStatusBanner(if (manualIncognito) "Incognito ON — history & learning paused" else "Incognito OFF")
     }

@@ -147,6 +147,71 @@ object ClipboardAnalyzer {
         }
     }
 
+    /**
+     * Strips copied WhatsApp/Telegram timestamp & sender prefixes such as
+     * `[12/11, 9:50 PM] Rahul: hey` or `12/11/26, 21:50 - Rahul: hey`.
+     */
+    fun sanitizeCopiedChatMessage(raw: String): String {
+        val cleanedLines = raw.lineSequence()
+            .map { line ->
+                line.trim()
+                    .replace(WHATSAPP_BRACKET_PREFIX_REGEX, "")
+                    .replace(WHATSAPP_DASH_PREFIX_REGEX, "")
+                    .replace(SHORT_TIME_PREFIX_REGEX, "")
+                    .trim()
+            }
+            .filter { it.isNotEmpty() }
+            .toList()
+        return cleanedLines.joinToString("\n").take(420).trim()
+    }
+
+    fun isReplyEligibleMessage(raw: String): Boolean {
+        val cleaned = sanitizeCopiedChatMessage(raw)
+        if (cleaned.length !in 6..360) return false
+        if (cleaned.count { it.isLetter() } < 2) return false
+        if (extractOtpCode(cleaned) == cleaned) return false
+        val withoutUrls = URL_REGEX.replace(cleaned, "").trim()
+        if (withoutUrls.length < 4 && cleaned.contains("://")) return false
+        return true
+    }
+
+    /**
+     * Combines consecutive conversational clipboard copies made within [windowMs]
+     * (e.g. multi-bubble bursts copied quickly) into one chronological prompt string.
+     */
+    fun mergeRecentChatBurst(
+        newestFirstItems: List<DecodedHistoryItem>,
+        nowMs: Long = System.currentTimeMillis(),
+        windowMs: Long = 60_000L
+    ): String? {
+        if (newestFirstItems.isEmpty()) return null
+        val anchorTime = newestFirstItems.first().createdAtMs
+        if ((nowMs - anchorTime) > windowMs * 5L && !isReplyEligibleMessage(newestFirstItems.first().text)) {
+            return null
+        }
+
+        val burst = ArrayList<String>(3)
+        var prevTime = anchorTime
+        for (item in newestFirstItems) {
+            if ((prevTime - item.createdAtMs) > windowMs && burst.isNotEmpty()) break
+            if (!isReplyEligibleMessage(item.text)) continue
+            val clean = sanitizeCopiedChatMessage(item.text)
+            if (clean.isNotEmpty() && !burst.contains(clean)) {
+                burst.add(clean)
+                prevTime = item.createdAtMs
+                if (burst.size >= 3 || (anchorTime - item.createdAtMs) > windowMs) break
+            }
+        }
+        return if (burst.isEmpty()) null else burst.asReversed().joinToString("\n")
+    }
+
+    private val WHATSAPP_BRACKET_PREFIX_REGEX =
+        Regex("^\\[[^\\]]{4,32}]\\s+[^:\\n]{1,32}:\\s*")
+    private val WHATSAPP_DASH_PREFIX_REGEX =
+        Regex("^\\d{1,4}[/-]\\d{1,2}[/-]\\d{2,4},?\\s+\\d{1,2}:\\d{2}(?:\\s*[APMapm]{2})?\\s*-\\s*[^:\\n]{1,32}:\\s*")
+    private val SHORT_TIME_PREFIX_REGEX =
+        Regex("^\\[\\d{1,2}:\\d{2}(?:\\s*[APMapm]{2})?]\\s+[^:\\n]{1,32}:\\s*")
+
     private fun isTrackingParam(lowerKey: String): Boolean =
         lowerKey.startsWith("utm_") || lowerKey in TRACKING_PARAM_NAMES
 }

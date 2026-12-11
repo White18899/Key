@@ -14,7 +14,8 @@ class ClipboardWatcher(
     context: Context,
     private val repository: LocalHistoryRepository,
     private val executor: ExecutorService,
-    private val isSensitiveProvider: () -> Boolean
+    private val isSensitiveProvider: () -> Boolean,
+    private val onClipCaptured: ((String, Boolean) -> Unit)? = null
 ) {
     private val clipboardManager =
         context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -29,6 +30,7 @@ class ClipboardWatcher(
                 plainText = safeText,
                 isSensitiveContext = sensitive
             )
+            onClipCaptured?.invoke(safeText, sensitive)
         }
     }
 

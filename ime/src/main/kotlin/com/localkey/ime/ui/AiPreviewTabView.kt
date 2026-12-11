@@ -84,6 +84,8 @@ class AiPreviewTabView(
 
         if (state.mode == AiPreviewMode.TONE) {
             card.addView(buildToneRow(state.tone))
+        } else if (state.mode == AiPreviewMode.REPLY) {
+            card.addView(buildReplyStanceRow(state.replyStance))
         }
 
         when (state.status) {
@@ -139,6 +141,37 @@ class AiPreviewTabView(
                             if (index == 0) 0 else dp(3),
                             0,
                             if (index == TONE_OPTIONS.lastIndex) 0 else dp(3),
+                            0
+                        )
+                    }
+                )
+            }
+            addView(row)
+        }
+
+    private fun buildReplyStanceRow(activeStance: String): HorizontalScrollView =
+        HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, 0, 0, dp(7))
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            REPLY_STANCES.forEachIndexed { index, (stanceId, label) ->
+                val selected = stanceId.equals(activeStance, ignoreCase = true)
+                row.addView(
+                    tonalChip(
+                        label = label,
+                        selected = selected,
+                        heightDp = 28
+                    ) {
+                        callbacks.onSelectReplyStance(stanceId)
+                    },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply {
+                        setMargins(
+                            if (index == 0) 0 else dp(3),
+                            0,
+                            if (index == REPLY_STANCES.lastIndex) 0 else dp(3),
                             0
                         )
                     }
@@ -313,7 +346,11 @@ class AiPreviewTabView(
         if (state.replyContext.isNotBlank()) {
             wrapper.addView(
                 TextView(context).apply {
-                    text = "Replying to \"${state.replyContext.trim()}\""
+                    text = if (state.sourceLabel.isNotBlank()) {
+                        "${state.sourceLabel} reply to \"${state.replyContext.trim()}\""
+                    } else {
+                        "Replying to \"${state.replyContext.trim()}\""
+                    }
                     setTextColor(palette.mutedTextColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     maxLines = 1
@@ -504,5 +541,13 @@ class AiPreviewTabView(
 
     companion object {
         private val TONE_OPTIONS = listOf("concise", "formal", "casual", "polite", "hinglish")
+        private val REPLY_STANCES = listOf(
+            "auto" to "Balanced",
+            "agree" to "Yes ✓",
+            "decline" to "Busy ✕",
+            "casual" to "Casual",
+            "formal" to "Formal",
+            "hinglish" to "Hinglish"
+        )
     }
 }

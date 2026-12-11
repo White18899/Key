@@ -56,4 +56,23 @@ class ClipboardAnalyzerTest {
         assertEquals(listOf("1"), ClipboardAnalyzer.filterHistoryItems(items, "otp").map { it.id })
         assertEquals(listOf("1", "2", "3"), ClipboardAnalyzer.filterHistoryItems(items, "   ").map { it.id })
     }
+
+    @Test
+    fun sanitizesChatTimestampsChecksReplyEligibilityAndMergesRecentBurst() {
+        val cleaned = ClipboardAnalyzer.sanitizeCopiedChatMessage(
+            "[12/11, 9:50 PM] Rahul: Are we still on for 7?\n12/11/26, 9:51 PM - Rahul: Let me know soon"
+        )
+        assertEquals("Are we still on for 7?\nLet me know soon", cleaned)
+
+        assertEquals(true, ClipboardAnalyzer.isReplyEligibleMessage(cleaned))
+        assertEquals(false, ClipboardAnalyzer.isReplyEligibleMessage("482910"))
+        assertEquals(false, ClipboardAnalyzer.isReplyEligibleMessage("https://youtu.be/abc123"))
+
+        val now = 1_700_000_000_000L
+        val items = listOf(
+            DecodedHistoryItem("2", HistoryEntryType.CLIPBOARD, "u coming at 7?", now - 10_000L, 0L, false, 14),
+            DecodedHistoryItem("1", HistoryEntryType.CLIPBOARD, "[12/11, 9:49 PM] Sam: hey bro", now - 25_000L, 0L, false, 28)
+        )
+        assertEquals("hey bro\nu coming at 7?", ClipboardAnalyzer.mergeRecentChatBurst(items, now))
+    }
 }

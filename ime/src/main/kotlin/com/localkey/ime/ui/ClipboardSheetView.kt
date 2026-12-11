@@ -49,6 +49,7 @@ class ClipboardSheetView(
     private val onPasteText: (String) -> Unit,
     private val onSpeakClip: (String) -> Unit,
     private val onAnalyzeClipWithAi: (String) -> Unit,
+    private val onReplyClip: (String) -> Unit = {},
     private val onTogglePin: (String, HistoryEntryType) -> Unit,
     private val onDeleteItem: (String, HistoryEntryType) -> Unit
 ) : LinearLayout(context) {
@@ -287,10 +288,11 @@ class ClipboardSheetView(
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
         )
 
-        // Optional inline smart chip (OTP or Clean URL)
+        // Optional inline smart chip (OTP, Clean URL, or quick 1-tap Reply)
         val otp = insights.otpCode
         val cleanUrl = insights.cleanUrl
-        if (otp != null || cleanUrl != null) {
+        val isReplyEligible = otp == null && cleanUrl == null && ClipboardAnalyzer.isReplyEligibleMessage(item.text)
+        if (otp != null || cleanUrl != null || isReplyEligible) {
             val chipRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 setPadding(0, dp(5), 0, 0)
@@ -303,6 +305,11 @@ class ClipboardSheetView(
             } else if (cleanUrl != null) {
                 chipRow.addView(
                     smartChip("Clean URL", accent = false) { onPasteText(cleanUrl.cleanUrl) },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, dp(22))
+                )
+            } else if (isReplyEligible) {
+                chipRow.addView(
+                    smartChip("↩ Reply", accent = true) { onReplyClip(item.text) },
                     LayoutParams(LayoutParams.WRAP_CONTENT, dp(22))
                 )
             }

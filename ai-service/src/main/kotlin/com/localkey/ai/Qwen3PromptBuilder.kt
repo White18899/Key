@@ -30,15 +30,57 @@ object Qwen3PromptBuilder {
         user = inputText.trim()
     )
 
-    fun buildReplyPrompt(incomingMessage: String, currentDraft: String = ""): String {
+    enum class ReplyStance(val id: String) {
+        AUTO("auto"),
+        AGREE("agree"),
+        DECLINE("decline"),
+        CASUAL("casual"),
+        FORMAL("formal"),
+        HINGLISH("hinglish");
+
+        companion object {
+            fun fromId(id: String): ReplyStance =
+                entries.firstOrNull { it.id == id.trim().lowercase() } ?: AUTO
+        }
+    }
+
+    fun parseReplyStanceAndDraft(rawDraft: String): Pair<ReplyStance, String> {
+        val trimmed = rawDraft.trim()
+        val match = Regex("""^\[STANCE:([a-zA-Z]+)]\s*(.*)$""", RegexOption.DOT_MATCHES_ALL)
+            .matchEntire(trimmed)
+            ?: return ReplyStance.AUTO to trimmed
+        return ReplyStance.fromId(match.groupValues[1]) to match.groupValues[2].trim()
+    }
+
+    fun buildReplyPrompt(
+        incomingMessage: String,
+        currentDraft: String = "",
+        stance: ReplyStance? = null
+    ): String {
+        val (parsedStance, cleanDraft) = parseReplyStanceAndDraft(currentDraft)
+        val effectiveStance = stance ?: parsedStance
+        val stanceInstruction = when (effectiveStance) {
+            ReplyStance.AUTO ->
+                "Given the incoming message, write 3 distinct short reply options (under 10 words each), one per line: line 1 an enthusiastic yes or confirmation, line 2 a polite busy/decline excuse, line 3 a short follow-up question."
+            ReplyStance.AGREE ->
+                "Given the incoming message, write 3 distinct short affirming or yes reply options (under 10 words each), one per line, varying from casual to clear confirmation."
+            ReplyStance.DECLINE ->
+                "Given the incoming message, write 3 distinct polite busy or decline reply options (under 10 words each), one per line, optionally suggesting a later time."
+            ReplyStance.CASUAL ->
+                "Given the incoming message, write 3 relaxed, friendly short reply options (under 10 words each), one per line, sounding like natural texting."
+            ReplyStance.FORMAL ->
+                "Given the incoming message, write 3 polite, professional short reply options (under 12 words each), one per line."
+            ReplyStance.HINGLISH ->
+                "Given the incoming message, write 3 natural short Hinglish (Hindi in Latin script mixed with English) reply options (under 10 words each), one per line, matching everyday WhatsApp texting."
+        }
         val userPrompt = buildString {
             append("Message: ").append(incomingMessage.trim())
-            if (currentDraft.isNotBlank()) {
-                append("\nDraft (optional): ").append(currentDraft.trim())
+            if (cleanDraft.isNotBlank()) {
+                append("\nDraft (optional): ").append(cleanDraft)
             }
         }
         return chatMl(
-            system = "Given the incoming message, generate 3 natural short reply options (under 10 words each), separated by newlines. No numbering, no quotes, no explanation. /no_think",
+            system = "$stanceInstruction No numbering, no quotes, no explanation. /no_think",
             user = userPrompt
         )
     }
