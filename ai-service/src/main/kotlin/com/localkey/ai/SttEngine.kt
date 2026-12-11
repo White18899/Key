@@ -42,6 +42,7 @@ class SttEngine(
     private val listening = AtomicBoolean(false)
     private val activeSessionId = AtomicLong(0L)
     private val stopRequestedSessionId = AtomicLong(0L)
+    private val acquiringSlotForSession = AtomicLong(0L)
     private val vadTracker = VadSilenceTracker()
 
     var activeMode: SttMode = SttMode.ZIPFORMER_STREAMING
@@ -51,14 +52,16 @@ class SttEngine(
 
     fun startListening(mode: SttMode, listener: SttListener, onFinished: () -> Unit = {}) {
         val sessionId = activeSessionId.incrementAndGet()
-        stopRequestedSessionId.set(0L)
         if (listening.getAndSet(true)) {
             recorder.stop()
         }
         activeMode = mode
 
         executor.execute {
-            if (activeSessionId.get() != sessionId) {
+            if (activeSessionId.get() != sessionId || stopRequestedSessionId.get() == sessionId) {
+                if (activeSessionId.get() == sessionId) {
+                    listening.set(false)
+                }
                 onFinished()
                 return@execute
             }
@@ -67,7 +70,12 @@ class SttEngine(
                 SttMode.WHISPER_SMALL -> ManagedModelSlot.WHISPER_SMALL
                 SttMode.ZIPFORMER_STREAMING -> ManagedModelSlot.ZIPFORMER_STREAMING
             }
-            lifecycleManager.acquireSlot(slot)
+            acquiringSlotForSession.set(sessionId)
+            try {
+                lifecycleManager.acquireSlot(slot)
+            } finally {
+                acquiringSlotForSession.compareAndSet(sessionId, 0L)
+            }
             vadTracker.reset()
 
             val vadFile = modelStore.primaryFileFor(PACK_SILERO_VAD, ".onnx")
@@ -148,19 +156,19 @@ class SttEngine(
                     },
                     onError = { msg ->
                         Log.e("LocalKeyStt", "captureLoop error: $msg")
-                        listening.set(false)
                         if (activeSessionId.get() == sessionId) {
+                            listening.set(false)
                             listener.onError(LocalAiService.ERR_EXECUTION, msg)
                         }
                     }
                 )
             }
 
-            listening.set(false)
             if (activeSessionId.get() != sessionId) {
                 onFinished()
                 return@execute
             }
+            listening.set(false)
             listener.onSpeechStateChanged(false)
             if (!mode.isStreaming && speechFrameCount > 0) {
                 listener.onPartialText(TRANSCRIBING_SIGNAL)
@@ -194,7 +202,10 @@ class SttEngine(
     }
 
     fun unloadNative() {
-        stopListening()
+        // When acquireSlot evicts the previous heavy STT model mid-switch, release native RAM without aborting the new session
+        if (acquiringSlotForSession.get() != activeSessionId.get()) {
+            stopListening()
+        }
         NativeEngineBridge.unloadSttModels()
     }
 
