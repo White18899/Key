@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -17,8 +18,10 @@ import com.localkey.ime.R
 import com.localkey.storage.ime.KeyboardTheme
 
 /**
- * Compact studio-grade Live VTT capsule bar featuring a real-time scrolling log-dB
- * vocal waveform, clean model switcher chip, and tonal Done / Retry / Cancel controls.
+ * Fixed-height studio Live VTT capsule bar:
+ *  - Zero vertical layout bouncing mid-utterance
+ *  - Smooth inline status / live transcript swap cleanly inside the center FrameLayout
+ *  - Tonal Done / Retry / Cancel controls
  */
 @SuppressLint("ViewConstructor")
 class VttStatusTabView(
@@ -36,9 +39,9 @@ class VttStatusTabView(
     private val stateDot: View
     private val modeLabelView: TextView
     private val waveformView: VoiceWaveformView
+    private val centerOverlayLabel: TextView
     private val actionPill: TextView
     private val closeIcon: ImageView
-    private val transcriptText: TextView
 
     private var isListening = false
     private var isSpeaking = false
@@ -50,13 +53,9 @@ class VttStatusTabView(
         visibility = View.GONE
 
         card = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(8), dp(7), dp(8), dp(7))
-        }
-
-        val mainRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
 
         modelPill = LinearLayout(context).apply {
@@ -79,12 +78,30 @@ class VttStatusTabView(
             maxLines = 1
         }
         modelPill.addView(modeLabelView)
-        mainRow.addView(modelPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
+        card.addView(modelPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
             setMargins(0, 0, dp(8), 0)
         })
 
+        // Fixed-height center container prevents keyboard height jumping when text/status changes
+        val centerBox = FrameLayout(context)
         waveformView = VoiceWaveformView(context)
-        mainRow.addView(waveformView, LayoutParams(0, dp(28), 1f).apply {
+        centerBox.addView(
+            waveformView,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(26), Gravity.CENTER)
+        )
+        centerOverlayLabel = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = keyTypeface
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.START
+            visibility = View.GONE
+        }
+        centerBox.addView(
+            centerOverlayLabel,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        card.addView(centerBox, LayoutParams(0, dp(32), 1f).apply {
             setMargins(0, 0, dp(8), 0)
         })
 
@@ -99,7 +116,7 @@ class VttStatusTabView(
                 onPrimaryActionClick()
             }
         }
-        mainRow.addView(actionPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
+        card.addView(actionPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
             setMargins(0, 0, dp(5), 0)
         })
 
@@ -112,20 +129,9 @@ class VttStatusTabView(
                 onCancelClick()
             }
         }
-        mainRow.addView(closeIcon, LayoutParams(dp(32), dp(32)))
-        card.addView(mainRow)
+        card.addView(closeIcon, LayoutParams(dp(32), dp(32)))
 
-        transcriptText = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = keyTypeface
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(4), dp(5), dp(4), dp(1))
-            visibility = View.GONE
-        }
-        card.addView(transcriptText)
-
-        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
         applyPalette(palette, keyTypeface)
     }
 
@@ -135,9 +141,9 @@ class VttStatusTabView(
 
         card.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(ColorUtils.setAlphaComponent(palette.surfaceCardBg, 242))
-            setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 180))
-            cornerRadius = dp(16).toFloat()
+            setColor(ColorUtils.setAlphaComponent(palette.surfaceCardBg, 244))
+            setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 185))
+            cornerRadius = 999f
         }
         modelPill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -147,7 +153,7 @@ class VttStatusTabView(
         }
         modeLabelView.setTextColor(palette.textColor)
         modeLabelView.typeface = keyTypeface
-        transcriptText.typeface = keyTypeface
+        centerOverlayLabel.typeface = keyTypeface
         closeIcon.setColorFilter(palette.mutedTextColor)
         closeIcon.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -166,20 +172,29 @@ class VttStatusTabView(
         waveformView.setMode(listening = listening, speaking = speaking, transcribing = isTranscribing)
 
         when {
-            partialText.isNotBlank() -> {
-                transcriptText.text = partialText
-                transcriptText.setTextColor(
-                    if (!listening && !isTranscribing) palette.dangerColor else palette.accentHighlight
-                )
-                transcriptText.visibility = View.VISIBLE
+            !listening && !isTranscribing && partialText.isNotBlank() -> {
+                waveformView.visibility = View.GONE
+                centerOverlayLabel.text = partialText
+                centerOverlayLabel.setTextColor(palette.dangerColor)
+                centerOverlayLabel.visibility = View.VISIBLE
             }
-            speaking -> {
-                transcriptText.text = "Hearing voice..."
-                transcriptText.setTextColor(palette.successColor)
-                transcriptText.visibility = View.VISIBLE
+            partialText.isNotBlank() && !isTranscribing -> {
+                waveformView.visibility = View.GONE
+                centerOverlayLabel.text = partialText
+                centerOverlayLabel.setTextColor(palette.accentHighlight)
+                centerOverlayLabel.visibility = View.VISIBLE
+            }
+            isTranscribing -> {
+                waveformView.alpha = 0.28f
+                waveformView.visibility = View.VISIBLE
+                centerOverlayLabel.text = "Transcribing..."
+                centerOverlayLabel.setTextColor(palette.textColor)
+                centerOverlayLabel.visibility = View.VISIBLE
             }
             else -> {
-                transcriptText.visibility = View.GONE
+                waveformView.alpha = 1.0f
+                waveformView.visibility = View.VISIBLE
+                centerOverlayLabel.visibility = View.GONE
             }
         }
 
@@ -206,7 +221,8 @@ class VttStatusTabView(
         isSpeaking = false
         isTranscribing = false
         waveformView.setMode(listening = false, speaking = false, transcribing = false)
-        transcriptText.visibility = View.GONE
+        waveformView.visibility = View.VISIBLE
+        centerOverlayLabel.visibility = View.GONE
         visibility = View.GONE
     }
 

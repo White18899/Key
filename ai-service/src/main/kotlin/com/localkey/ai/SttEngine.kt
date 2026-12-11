@@ -41,6 +41,7 @@ class SttEngine(
     private val recorder = AudioRecorder16k()
     private val listening = AtomicBoolean(false)
     private val activeSessionId = AtomicLong(0L)
+    private val stopRequestedSessionId = AtomicLong(0L)
     private val vadTracker = VadSilenceTracker()
 
     var activeMode: SttMode = SttMode.ZIPFORMER_STREAMING
@@ -50,8 +51,9 @@ class SttEngine(
 
     fun startListening(mode: SttMode, listener: SttListener, onFinished: () -> Unit = {}) {
         val sessionId = activeSessionId.incrementAndGet()
+        stopRequestedSessionId.set(0L)
         if (listening.getAndSet(true)) {
-            stopListening()
+            recorder.stop()
         }
         activeMode = mode
 
@@ -104,52 +106,55 @@ class SttEngine(
             var speechFrameCount = 0
             var peakRms = 0f
 
-            listening.set(true)
-            recorder.captureLoop(
-                onFrame = { rawFrame ->
-                    if (!listening.get() || activeSessionId.get() != sessionId) return@captureLoop false
-
-                    val cleanRaw = SttAudioProcessor.removeDcOffset(rawFrame)
-                    val rawRms = VadSilenceTracker.computeRms(cleanRaw)
-                    val frame = agc.process(cleanRaw)
-                    val rms = VadSilenceTracker.computeRms(frame)
-                    if (rms > peakRms) peakRms = rms
-                    frameCount++
-                    listener.onAudioLevel(rawRms)
-
-                    val sileroResult = if (vadReady) NativeEngineBridge.processVad(frame) else null
-                    val decision = vadTracker.update(frame, sileroResult)
-                    val nowSpeaking = vadTracker.isCurrentlySpeaking
-                    if (nowSpeaking) speechFrameCount++
-                    if (nowSpeaking != lastSpeakingState) {
-                        lastSpeakingState = nowSpeaking
-                        listener.onSpeechStateChanged(nowSpeaking)
-                    }
-
-                    if (mode.isStreaming) {
-                        val partial = NativeEngineBridge.feedZipformer(frame).trim()
-                        if (partial.isNotEmpty() && partial != lastPartial) {
-                            lastPartial = partial
-                            listener.onPartialText(partial)
+            if (listening.get() && activeSessionId.get() == sessionId && stopRequestedSessionId.get() != sessionId) {
+                recorder.captureLoop(
+                    onFrame = { rawFrame ->
+                        if (!listening.get() || activeSessionId.get() != sessionId || stopRequestedSessionId.get() == sessionId) {
+                            return@captureLoop false
                         }
-                    } else if (batchFrames != null && batchSpeechFlags != null &&
-                        (batchFrames.size * AudioRecorder16k.FRAME_SAMPLES) < MAX_OFFLINE_SAMPLES
-                    ) {
-                        batchFrames.add(frame)
-                        batchSpeechFlags.add(nowSpeaking || sileroResult == true || rms >= 0.012f)
-                    }
 
-                    decision != VadDecision.STOP_SILENCE_AFTER_SPEECH &&
-                        decision != VadDecision.STOP_INITIAL_TIMEOUT
-                },
-                onError = { msg ->
-                    Log.e("LocalKeyStt", "captureLoop error: $msg")
-                    listening.set(false)
-                    if (activeSessionId.get() == sessionId) {
-                        listener.onError(LocalAiService.ERR_EXECUTION, msg)
+                        val cleanRaw = SttAudioProcessor.removeDcOffset(rawFrame)
+                        val rawRms = VadSilenceTracker.computeRms(cleanRaw)
+                        val frame = agc.process(cleanRaw)
+                        val rms = VadSilenceTracker.computeRms(frame)
+                        if (rms > peakRms) peakRms = rms
+                        frameCount++
+                        listener.onAudioLevel(rawRms)
+
+                        val sileroResult = if (vadReady) NativeEngineBridge.processVad(frame) else null
+                        val decision = vadTracker.update(frame, sileroResult)
+                        val nowSpeaking = vadTracker.isCurrentlySpeaking
+                        if (nowSpeaking) speechFrameCount++
+                        if (nowSpeaking != lastSpeakingState) {
+                            lastSpeakingState = nowSpeaking
+                            listener.onSpeechStateChanged(nowSpeaking)
+                        }
+
+                        if (mode.isStreaming) {
+                            val partial = NativeEngineBridge.feedZipformer(frame).trim()
+                            if (partial.isNotEmpty() && partial != lastPartial) {
+                                lastPartial = partial
+                                listener.onPartialText(partial)
+                            }
+                        } else if (batchFrames != null && batchSpeechFlags != null &&
+                            (batchFrames.size * AudioRecorder16k.FRAME_SAMPLES) < MAX_OFFLINE_SAMPLES
+                        ) {
+                            batchFrames.add(frame)
+                            batchSpeechFlags.add(nowSpeaking || sileroResult == true || rms >= 0.012f)
+                        }
+
+                        decision != VadDecision.STOP_SILENCE_AFTER_SPEECH &&
+                            decision != VadDecision.STOP_INITIAL_TIMEOUT
+                    },
+                    onError = { msg ->
+                        Log.e("LocalKeyStt", "captureLoop error: $msg")
+                        listening.set(false)
+                        if (activeSessionId.get() == sessionId) {
+                            listener.onError(LocalAiService.ERR_EXECUTION, msg)
+                        }
                     }
-                }
-            )
+                )
+            }
 
             listening.set(false)
             if (activeSessionId.get() != sessionId) {
@@ -157,6 +162,9 @@ class SttEngine(
                 return@execute
             }
             listener.onSpeechStateChanged(false)
+            if (!mode.isStreaming && speechFrameCount > 0) {
+                listener.onPartialText(TRANSCRIBING_SIGNAL)
+            }
             Log.w(
                 "LocalKeyStt",
                 "capture ended mode=$mode frames=$frameCount speechFrames=$speechFrameCount peakRms=$peakRms"
@@ -180,6 +188,7 @@ class SttEngine(
     }
 
     fun stopListening() {
+        stopRequestedSessionId.set(activeSessionId.get())
         listening.set(false)
         recorder.stop()
     }
@@ -318,6 +327,7 @@ class SttEngine(
     }
 
     companion object {
+        const val TRANSCRIBING_SIGNAL = "__LOCALKEY_TRANSCRIBING__"
         const val PACK_SILERO_VAD = "silero-vad"
         const val PACK_ZIPFORMER_EN = "zipformer-en"
         const val PACK_PARAKEET_TDT = "parakeet-tdt"

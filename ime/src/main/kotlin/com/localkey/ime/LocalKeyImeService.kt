@@ -909,7 +909,6 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         }
 
         val requestId = ++activeSttRequestId
-        var heardSpeech = false
         if (controller.currentPage == KeyboardPage.EMOJI ||
             controller.currentPage == KeyboardPage.CLIPBOARD ||
             controller.currentPage == KeyboardPage.VOICE
@@ -932,21 +931,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             override fun onSpeechStateChanged(speaking: Boolean) {
                 mainHandler.post {
                     if (requestId != activeSttRequestId) return@post
-                    if (speaking) {
-                        heardSpeech = true
-                    } else if (!activeSttMode.isStreaming && heardSpeech && isMicListening) {
-                        isMicListening = false
-                        keyboardView?.updateVoiceState(
-                            activeSttMode.displayName,
-                            isListening = false,
-                            isSpeaking = false,
-                            partialText = "Transcribing with ${activeSttMode.displayName}..."
-                        )
-                        return@post
-                    }
+                    if (!isMicListening) return@post
                     keyboardView?.updateVoiceState(
                         activeSttMode.displayName,
-                        isListening = isMicListening,
+                        isListening = true,
                         isSpeaking = speaking,
                         partialText = lastVoicePartial
                     )
@@ -958,6 +946,16 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 if (clean.isEmpty()) return
                 mainHandler.post {
                     if (requestId != activeSttRequestId) return@post
+                    if (clean == com.localkey.ai.SttEngine.TRANSCRIBING_SIGNAL) {
+                        isMicListening = false
+                        keyboardView?.updateVoiceState(
+                            activeSttMode.displayName,
+                            isListening = false,
+                            isSpeaking = false,
+                            partialText = "Transcribing with ${activeSttMode.displayName}..."
+                        )
+                        return@post
+                    }
                     lastVoicePartial = clean
                     currentInputConnection?.setComposingText(clean, 1)
                     keyboardView?.updateVoiceState(
@@ -1009,7 +1007,6 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                         isSpeaking = false,
                         partialText = message ?: "Voice error"
                     )
-                    refreshStatusBanner(message ?: "Voice unavailable")
                 }
             }
         })

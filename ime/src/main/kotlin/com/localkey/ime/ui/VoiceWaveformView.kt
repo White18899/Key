@@ -14,12 +14,12 @@ import kotlin.math.sin
 
 /**
  * Perceptual log-dB scrolling vocal envelope waveform visualizer.
- * Maps pre-AGC microphone RMS to adaptive dBFS so vocal highs, lows, and pauses
- * render truthfully without fake sine oscillation or linear clipping.
+ * Uses a single 30fps draw loop (zero duplicate invalidations) and a calibrated
+ * 26 dB dynamic range tuned for mobile VOICE_RECOGNITION microphones.
  */
 class VoiceWaveformView(context: Context) : View(context) {
 
-    private val barCount = 24
+    private val barCount = 18
     private val historyLevels = FloatArray(barCount) { BASELINE_HEIGHT }
     private val displayHeights = FloatArray(barCount) { BASELINE_HEIGHT }
     private val barRect = RectF()
@@ -31,7 +31,7 @@ class VoiceWaveformView(context: Context) : View(context) {
     private var activeColor = Color.parseColor("#A8C7FA")
     private var idleColor = Color.parseColor("#475569")
 
-    private var noiseFloorDb = -58f
+    private var noiseFloorDb = -62f
     private var transcribingPhase = 0f
 
     private var listening = false
@@ -44,21 +44,18 @@ class VoiceWaveformView(context: Context) : View(context) {
         if (visibility != VISIBLE || !isAttachedToWindow) return@Runnable
         if (!listening && !transcribing) return@Runnable
 
-        var needsMoreFrames = false
         if (transcribing) {
-            transcribingPhase += 0.24f
+            transcribingPhase += 0.25f
             if (transcribingPhase > (2f * PI).toFloat()) transcribingPhase -= (2f * PI).toFloat()
             for (i in 0 until barCount) {
-                val target = 0.2f + 0.45f * abs(sin(transcribingPhase - i * 0.34f))
-                displayHeights[i] += (target - displayHeights[i]) * 0.35f
+                val target = 0.22f + 0.52f * abs(sin(transcribingPhase - i * 0.42f))
+                displayHeights[i] += (target - displayHeights[i]) * 0.36f
             }
-            needsMoreFrames = true
         } else {
             for (i in 0 until barCount) {
                 val diff = historyLevels[i] - displayHeights[i]
                 if (abs(diff) > 0.008f) {
-                    displayHeights[i] += diff * 0.52f
-                    needsMoreFrames = true
+                    displayHeights[i] += diff * 0.48f
                 } else {
                     displayHeights[i] = historyLevels[i]
                 }
@@ -66,9 +63,7 @@ class VoiceWaveformView(context: Context) : View(context) {
         }
 
         invalidate()
-        if (needsMoreFrames || listening || transcribing) {
-            scheduleNextFrame()
-        }
+        scheduleNextFrame()
     }
 
     fun setColors(active: Int, idle: Int) {
@@ -83,7 +78,7 @@ class VoiceWaveformView(context: Context) : View(context) {
         this.speaking = speaking
         this.transcribing = transcribing
         if (startedListening) {
-            noiseFloorDb = -58f
+            noiseFloorDb = -62f
             for (i in 0 until barCount) {
                 historyLevels[i] = BASELINE_HEIGHT
                 displayHeights[i] = BASELINE_HEIGHT
@@ -105,26 +100,21 @@ class VoiceWaveformView(context: Context) : View(context) {
         if (!listening || transcribing) return
         val db = 20f * log10(rms.coerceAtLeast(1e-5f))
 
-        // Adapt slowly toward ambient floor during quiet spans, respond fast to drops
-        if (!speaking && db < -34f) {
-            val rate = if (db < noiseFloorDb) 0.14f else 0.04f
-            noiseFloorDb = (noiseFloorDb + (db - noiseFloorDb) * rate).coerceIn(-66f, -42f)
+        if (!speaking && db < -38f) {
+            val rate = if (db < noiseFloorDb) 0.16f else 0.03f
+            noiseFloorDb = (noiseFloorDb + (db - noiseFloorDb) * rate).coerceIn(-68f, -46f)
         } else if (db < noiseFloorDb) {
-            noiseFloorDb = (noiseFloorDb + (db - noiseFloorDb) * 0.18f).coerceIn(-66f, -42f)
+            noiseFloorDb = (noiseFloorDb + (db - noiseFloorDb) * 0.20f).coerceIn(-68f, -46f)
         }
 
-        val ceilingDb = (noiseFloorDb + 34f).coerceAtLeast(-18f)
+        val ceilingDb = (noiseFloorDb + 26f).coerceAtLeast(-26f)
         val linearNorm = ((db - noiseFloorDb) / (ceilingDb - noiseFloorDb)).coerceIn(0f, 1f)
-        val visualLevel = (BASELINE_HEIGHT + (1f - BASELINE_HEIGHT) * linearNorm.pow(1.22f))
+        val visualLevel = (BASELINE_HEIGHT + (1f - BASELINE_HEIGHT) * linearNorm.pow(0.92f))
             .coerceIn(BASELINE_HEIGHT, 1f)
 
-        // Shift older envelope history left and append live syllable amplitude at right edge
         System.arraycopy(historyLevels, 1, historyLevels, 0, barCount - 1)
         historyLevels[barCount - 1] = visualLevel
-        displayHeights[barCount - 1] = displayHeights[barCount - 1] +
-            (visualLevel - displayHeights[barCount - 1]) * 0.65f
-
-        invalidate()
+        // Let the single 30fps loop paint smoothly without duplicate invalidate bursts
         scheduleNextFrame()
     }
 
@@ -156,7 +146,7 @@ class VoiceWaveformView(context: Context) : View(context) {
         if (w <= 0 || h <= 0) return
 
         val slotW = w.toFloat() / barCount
-        val barW = (slotW * 0.50f).coerceIn(2.5f, 6.5f)
+        val barW = (slotW * 0.48f).coerceIn(3f, 7f)
         val radius = barW * 0.5f
         val cy = paddingTop + h * 0.5f
 
@@ -184,6 +174,6 @@ class VoiceWaveformView(context: Context) : View(context) {
     }
 
     companion object {
-        private const val BASELINE_HEIGHT = 0.12f
+        private const val BASELINE_HEIGHT = 0.16f
     }
 }
