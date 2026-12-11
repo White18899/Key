@@ -311,6 +311,10 @@ class SymSpellEngine(
         personalStore.importSnapshot(unigrams, bigrams)
     }
 
+    fun replacePersonalNgrams(unigrams: Map<String, Int>, bigrams: Map<String, Int>) {
+        personalStore.replaceSnapshot(unigrams, bigrams)
+    }
+
     /**
      * Returns top auto-correction if the typed word is NOT in the dictionary and has
      * a confident edit-distance 1 match (or edit-distance 2 only for words of length >= 5).

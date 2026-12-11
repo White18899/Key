@@ -56,6 +56,8 @@ import com.localkey.storage.ime.KeyboardHeightPreset
 import com.localkey.storage.ime.KeyboardTheme
 import com.localkey.storage.ime.OneHandedMode
 import com.localkey.storage.models.LocalModelStore
+import com.localkey.storage.ngram.EncryptedNgramPersistence
+import com.localkey.storage.ngram.NgramSnapshot
 import com.localkey.storage.snippets.EncryptedSnippetStore
 import com.localkey.storage.tts.TtsPreferences
 import kotlinx.coroutines.Dispatchers
@@ -81,8 +83,10 @@ private fun LocalKeyHomeScreen() {
     val context = LocalContext.current
     val ttsCleaner = remember { TtsCacheCleaner(File(context.cacheDir, "tts")) }
     val ttsPrefs = remember { TtsPreferences(context) }
+    val cipherProvider = remember { AndroidKeystoreCipherProvider() }
     val imePrefs = remember { ImePreferences(context) }
-    val snippetStore = remember { EncryptedSnippetStore(File(context.filesDir, "snippets.bin"), AndroidKeystoreCipherProvider()) }
+    val snippetStore = remember { EncryptedSnippetStore(File(context.filesDir, "snippets.bin"), cipherProvider) }
+    val ngramStore = remember { EncryptedNgramPersistence(File(context.filesDir, "ngram_stats.bin"), cipherProvider) }
     val historyRepo = remember { LocalHistoryRepository.getInstance(context) }
     val modelStore = remember { LocalModelStore.forContext(context) }
     val coroutineScope = rememberCoroutineScope()
@@ -90,10 +94,15 @@ private fun LocalKeyHomeScreen() {
     var selectedHeightPreset by remember { mutableStateOf(imePrefs.getHeightPreset()) }
     var selectedOneHanded by remember { mutableStateOf(imePrefs.getOneHandedMode()) }
     var numberRowEnabled by remember { mutableStateOf(imePrefs.isNumberRowEnabled()) }
+    var smartFormattingEnabled by remember { mutableStateOf(imePrefs.isSmartFormattingEnabled()) }
     var snippetRefreshTick by remember { mutableIntStateOf(0) }
+    var dictRefreshTick by remember { mutableIntStateOf(0) }
     var newSnippetTrigger by remember { mutableStateOf("") }
     var newSnippetExpansion by remember { mutableStateOf("") }
+    var newCustomWord by remember { mutableStateOf("") }
     val savedSnippets = remember(snippetRefreshTick) { snippetStore.list() }
+    val ngramSnapshot = remember(dictRefreshTick) { ngramStore.load() }
+    val touchOffsets = remember(dictRefreshTick) { imePrefs.getTouchCalibration() }
     var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_0_6B) }
     var selectedVoice by remember { mutableStateOf(ttsPrefs.getSelectedVoiceId()) }
     var replayCacheEnabled by remember { mutableStateOf(ttsPrefs.isReplayCacheEnabled()) }
@@ -322,7 +331,27 @@ private fun LocalKeyHomeScreen() {
                             }
                         }
                     }
-                    OutlinedButton(onClick = { imePrefs.saveTouchCalibration(emptyMap()) }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Smart Punctuation & Bracket Pairs", style = MaterialTheme.typography.bodyMedium)
+                            Text("Auto-close (), [], {}, compress spaces before , . ? !", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(
+                            checked = smartFormattingEnabled,
+                            onCheckedChange = { checked ->
+                                smartFormattingEnabled = checked
+                                imePrefs.setSmartFormattingEnabled(checked)
+                            }
+                        )
+                    }
+                    OutlinedButton(onClick = {
+                        imePrefs.saveTouchCalibration(emptyMap())
+                        dictRefreshTick++
+                    }) {
                         Text("Reset Adaptive Touch Calibration")
                     }
                 }
@@ -386,6 +415,116 @@ private fun LocalKeyHomeScreen() {
                                 Text("Delete")
                             }
                         }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("1d. Personal Dictionary & Touch Drift Inspector", style = MaterialTheme.typography.titleMedium)
+                    val sortedPersonalWords = remember(ngramSnapshot) {
+                        ngramSnapshot.unigrams.entries
+                            .sortedByDescending { it.value }
+                            .take(25)
+                    }
+                    Text(
+                        "Learned words stored encrypted locally: ${ngramSnapshot.unigrams.size} word(s), ${ngramSnapshot.bigrams.size} phrase pair(s)",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newCustomWord,
+                            onValueChange = { newCustomWord = it },
+                            label = { Text("Add custom word") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(onClick = {
+                            val cleanWord = newCustomWord.trim().lowercase().filter { it.isLetter() || it == '\'' }
+                            if (cleanWord.length >= 2) {
+                                coroutineScope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        val snap = ngramStore.load()
+                                        val updated = snap.unigrams.toMutableMap()
+                                        updated[cleanWord] = maxOf(updated[cleanWord] ?: 0, 10)
+                                        ngramStore.save(NgramSnapshot(updated, snap.bigrams))
+                                        imePrefs.bumpNgramRevision()
+                                    }
+                                    newCustomWord = ""
+                                    dictRefreshTick++
+                                }
+                            }
+                        }) {
+                            Text("Add")
+                        }
+                    }
+                    if (sortedPersonalWords.isEmpty()) {
+                        Text(
+                            "No personal words recorded yet.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        sortedPersonalWords.forEach { (word, count) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("$word ($count×)", style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = {
+                                    coroutineScope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            val snap = ngramStore.load()
+                                            val updatedUni = snap.unigrams.toMutableMap().apply { remove(word) }
+                                            val updatedBi = snap.bigrams.filterKeys { key ->
+                                                !key.startsWith("$word\t") && !key.endsWith("\t$word")
+                                            }
+                                            ngramStore.save(NgramSnapshot(updatedUni, updatedBi))
+                                            imePrefs.bumpNgramRevision()
+                                        }
+                                        dictRefreshTick++
+                                    }
+                                }) {
+                                    Text("Remove")
+                                }
+                            }
+                        }
+                        OutlinedButton(onClick = {
+                            coroutineScope.launch {
+                                withContext(Dispatchers.IO) {
+                                    ngramStore.delete()
+                                    imePrefs.bumpNgramRevision()
+                                }
+                                dictRefreshTick++
+                            }
+                        }) {
+                            Text("Clear Learned Dictionary")
+                        }
+                    }
+
+                    Text(
+                        "Adaptive Key Drift Offsets (${touchOffsets.size} calibrated key(s)):",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (touchOffsets.isEmpty()) {
+                        Text(
+                            "No per-key drift learned yet (updates privately from neighbor corrections).",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        touchOffsets.entries
+                            .sortedByDescending { kotlin.math.hypot(it.value.first.toDouble(), it.value.second.toDouble()) }
+                            .take(12)
+                            .forEach { (key, delta) ->
+                                Text(
+                                    "Key '$key': dx=${"%+.2f".format(delta.first)}dp, dy=${"%+.2f".format(delta.second)}dp",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                     }
                 }
             }

@@ -67,6 +67,20 @@ class PersonalNgramStore(
         }
     }
 
+    fun replaceSnapshot(savedUnigrams: Map<String, Int>, savedBigrams: Map<String, Int>) {
+        unigrams.clear()
+        bigrams.clear()
+        importSnapshot(savedUnigrams, savedBigrams)
+    }
+
+    fun removeWord(word: String): Boolean {
+        val clean = normalizeWord(word)
+        if (clean.isEmpty()) return false
+        val removed = unigrams.remove(clean) != null
+        bigrams.keys.removeAll { it.startsWith("$clean\t") || it.endsWith("\t$clean") }
+        return removed
+    }
+
     fun clear() {
         unigrams.clear()
         bigrams.clear()

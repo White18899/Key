@@ -63,4 +63,30 @@ class KeyboardInputControllerTest {
         assertEquals(6, KeyboardInputController.previousWordDeleteCount("hello "))
         assertEquals(0, KeyboardInputController.previousWordDeleteCount(""))
     }
+
+    @Test
+    fun extractsSlashQueriesAndPlansSmartFormattingSafely() {
+        assertEquals("/ma", KeyboardInputController.extractSlashQuery("hey /ma"))
+        assertEquals("/", KeyboardInputController.extractSlashQuery("/"))
+        assertNull(KeyboardInputController.extractSlashQuery("hello world"))
+
+        // Auto-pairing (), [], {}
+        val pair = KeyboardInputController.planSmartCommit("(", "call", "", smartEnabled = true)
+        assertEquals("(", pair?.commitText)
+        assertEquals(")", pair?.trailingPairedSuffix)
+        assertTrue(KeyboardInputController.isInsideEmptyAutoPair("(", ")"))
+
+        // Compresses trailing space before punctuation
+        val compressComma = KeyboardInputController.planSmartCommit(",", "hello ", "", smartEnabled = true)
+        assertEquals(1, compressComma?.deleteBefore)
+        assertEquals(", ", compressComma?.commitText)
+
+        // Keeps URLs / numbers untouched on '.' and ','
+        assertNull(KeyboardInputController.planSmartCommit(".", "example", "", smartEnabled = true))
+        assertNull(KeyboardInputController.planSmartCommit(",", "100", "", smartEnabled = true))
+
+        // Auto-space after '?' and ',' following letters
+        assertEquals("? ", KeyboardInputController.planSmartCommit("?", "why", "", smartEnabled = true)?.commitText)
+        assertEquals(", ", KeyboardInputController.planSmartCommit(",", "hey", "", smartEnabled = true)?.commitText)
+    }
 }

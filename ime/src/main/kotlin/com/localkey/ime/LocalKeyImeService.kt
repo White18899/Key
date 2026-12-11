@@ -80,6 +80,12 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var cachedSnippets: List<TextSnippet> = emptyList()
 
     @Volatile
+    private var lastLoadedNgramRevision: Long = -1L
+
+    @Volatile
+    private var personalNgramsDirty: Boolean = false
+
+    @Volatile
     private var dictionariesLoaded = false
 
     private var keyboardView: LocalKeyKeyboardView? = null
@@ -217,6 +223,15 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         keyboardView?.adaptiveTracker?.updateOffsets(imePreferences.getTouchCalibration())
         storageExecutor.execute {
             cachedSnippets = snippetStore.list()
+            val diskRev = imePreferences.getNgramRevision()
+            if (dictionariesLoaded && diskRev != lastLoadedNgramRevision &&
+                historyRepository.settings.isNgramLearningEnabled()
+            ) {
+                val snap = ngramPersistence.load()
+                spellEngine.replacePersonalNgrams(snap.unigrams, snap.bigrams)
+                lastLoadedNgramRevision = diskRev
+                personalNgramsDirty = false
+            }
         }
         val before = currentInputConnection?.getTextBeforeCursor(128, 0)?.toString()
         if (KeyboardLayouts.isNumericEditor(info)) {
@@ -271,8 +286,38 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             return
         }
         val ic = currentInputConnection ?: return
-        ic.commitText(text, 1)
-        controller.onCharacterCommitted()
+        val smartPlan = if (controller.currentPage != KeyboardPage.NUMPAD &&
+            imePreferences.isSmartFormattingEnabled()
+        ) {
+            KeyboardInputController.planSmartCommit(
+                typedText = text,
+                textBeforeCursor = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty(),
+                textAfterCursor = ic.getTextAfterCursor(8, 0)?.toString().orEmpty(),
+                smartEnabled = true
+            )
+        } else {
+            null
+        }
+
+        if (smartPlan != null) {
+            if (smartPlan.deleteBefore > 0) {
+                ic.deleteSurroundingText(smartPlan.deleteBefore, 0)
+            }
+            ic.commitText(smartPlan.commitText, 1)
+            if (smartPlan.trailingPairedSuffix.isNotEmpty()) {
+                ic.commitText(smartPlan.trailingPairedSuffix, 0)
+            }
+            controller.onCharacterCommitted()
+            if (smartPlan.commitText.endsWith(". ") ||
+                smartPlan.commitText.endsWith("! ") ||
+                smartPlan.commitText.endsWith("? ")
+            ) {
+                controller.onContextStart(smartPlan.commitText)
+            }
+        } else {
+            ic.commitText(text, 1)
+            controller.onCharacterCommitted()
+        }
         if (controller.currentPage == KeyboardPage.QWERTY) {
             keyboardView?.syncShiftVisuals()
         }
@@ -302,8 +347,17 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 ic.deleteSurroundingText(undo.correctedWordWithTrailing.length, 0)
                 if (undo.originalWord.isNotEmpty()) {
                     ic.commitText(undo.originalWord, 1)
-                    spellEngine.recordCommittedWord(null, undo.originalWord, allowLearning = !isSensitiveContext())
+                    recordLearnedWord(null, undo.originalWord, allowLearning = !isSensitiveContext())
                 }
+                refreshSuggestionsAsync()
+                return
+            }
+        }
+        if (imePreferences.isSmartFormattingEnabled()) {
+            val beforePair = ic.getTextBeforeCursor(1, 0)?.toString()
+            val afterPair = ic.getTextAfterCursor(1, 0)?.toString()
+            if (KeyboardInputController.isInsideEmptyAutoPair(beforePair, afterPair)) {
+                ic.deleteSurroundingText(1, 1)
                 refreshSuggestionsAsync()
                 return
             }
@@ -339,7 +393,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
         if (!applyAutoCorrectIfConfident(ic, wordCtx, allowLearning, trailing = " ")) {
             if (wordCtx.currentWord.isNotEmpty()) {
-                spellEngine.recordCommittedWord(wordCtx.previousWord, wordCtx.currentWord, allowLearning)
+                recordLearnedWord(wordCtx.previousWord, wordCtx.currentWord, allowLearning)
             }
             controller.clearPendingUndo()
             ic.commitText(" ", 1)
@@ -362,7 +416,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 val replacementWithTrailing = "$correction$trailing"
                 ic.commitText(replacementWithTrailing, 1)
                 controller.recordAutoCorrect(wordCtx.currentWord, replacementWithTrailing)
-                spellEngine.recordCommittedWord(wordCtx.previousWord, correction, allowLearning = true)
+                recordLearnedWord(wordCtx.previousWord, correction, allowLearning = true)
                 return true
             }
         }
@@ -407,7 +461,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val sensitive = isSensitiveContext()
         if (!applyAutoCorrectIfConfident(ic, wordCtx, !sensitive, trailing = "")) {
             if (wordCtx.currentWord.isNotEmpty()) {
-                spellEngine.recordCommittedWord(wordCtx.previousWord, wordCtx.currentWord, !sensitive)
+                recordLearnedWord(wordCtx.previousWord, wordCtx.currentWord, !sensitive)
             }
             controller.clearPendingUndo()
         }
@@ -470,7 +524,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         recentCharTaps.clear()
         val committed = "${candidate.text} "
         ic.commitText(committed, 1)
-        spellEngine.recordCommittedWord(wordCtx.previousWord, candidate.text, !isSensitiveContext())
+        recordLearnedWord(wordCtx.previousWord, candidate.text, !isSensitiveContext())
         controller.onCharacterCommitted()
         keyboardView?.syncShiftVisuals()
         refreshSuggestionsAsync()
@@ -1159,7 +1213,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 }
                 if (historyRepository.settings.isNgramLearningEnabled()) {
                     val snapshot = ngramPersistence.load()
-                    spellEngine.importPersonalNgrams(snapshot.unigrams, snapshot.bigrams)
+                    spellEngine.replacePersonalNgrams(snapshot.unigrams, snapshot.bigrams)
+                    lastLoadedNgramRevision = imePreferences.getNgramRevision()
+                    personalNgramsDirty = false
                 }
                 dictionariesLoaded = true
                 mainHandler.post { refreshSuggestionsAsync() }
@@ -1167,12 +1223,21 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         }
     }
 
+    private fun recordLearnedWord(previousWord: String?, word: String, allowLearning: Boolean) {
+        if (!allowLearning) return
+        spellEngine.recordCommittedWord(previousWord, word, allowLearning = true)
+        if (word.trim().length >= 2) {
+            personalNgramsDirty = true
+        }
+    }
+
     private fun savePersonalNgramsAndPruneAsync() {
         storageExecutor.execute {
-            if (historyRepository.settings.isNgramLearningEnabled()) {
+            if (personalNgramsDirty && historyRepository.settings.isNgramLearningEnabled()) {
                 val (unigrams, bigrams) = spellEngine.exportPersonalNgrams()
                 if (unigrams.isNotEmpty() || bigrams.isNotEmpty()) {
                     ngramPersistence.save(NgramSnapshot(unigrams, bigrams))
+                    personalNgramsDirty = false
                 }
             }
             historyRepository.pruneExpired()
@@ -1226,7 +1291,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                     keyboardView?.syncShiftVisuals()
                 }
                 val allowLearning = !isSensitiveContext()
-                spellEngine.recordCommittedWord(prevWordForBigram, primary, allowLearning = allowLearning)
+                recordLearnedWord(prevWordForBigram, primary, allowLearning = allowLearning)
                 val charBoosts = spellEngine.nextCharLikelihoods("", primary)
                 keyboardView?.updateNextCharBoosts(charBoosts)
                 keyboardView?.updateSuggestions(

@@ -80,6 +80,20 @@ class ImePreferences(context: Context) {
         prefs.edit().putBoolean(KEY_NUMBER_ROW, enabled).apply()
     }
 
+    fun isSmartFormattingEnabled(): Boolean =
+        prefs.getBoolean(KEY_SMART_FORMATTING, true)
+
+    fun setSmartFormattingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_FORMATTING, enabled).apply()
+    }
+
+    fun getNgramRevision(): Long =
+        prefs.getLong(KEY_NGRAM_REVISION, 0L)
+
+    fun bumpNgramRevision() {
+        prefs.edit().putLong(KEY_NGRAM_REVISION, getNgramRevision() + 1L).apply()
+    }
+
     fun getRecentEmojis(): List<String> {
         val raw = prefs.getString(KEY_RECENT_EMOJIS, "") ?: ""
         if (raw.isBlank()) return DEFAULT_RECENTS
@@ -124,6 +138,8 @@ class ImePreferences(context: Context) {
         private const val KEY_HEIGHT_PRESET = "keyboard_height_preset"
         private const val KEY_ONE_HANDED = "one_handed_mode"
         private const val KEY_NUMBER_ROW = "show_number_row"
+        private const val KEY_SMART_FORMATTING = "smart_formatting_enabled"
+        private const val KEY_NGRAM_REVISION = "ngram_revision"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_TOUCH_CALIBRATION = "touch_calibration_dp"
         private const val MAX_RECENTS = 32

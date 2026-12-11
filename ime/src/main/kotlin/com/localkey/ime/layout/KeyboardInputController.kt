@@ -10,6 +10,12 @@ data class AutoCorrectUndo(
     val correctedWordWithTrailing: String
 )
 
+data class SmartCommitPlan(
+    val deleteBefore: Int = 0,
+    val commitText: String,
+    val trailingPairedSuffix: String = ""
+)
+
 /**
  * Pure-Kotlin state machine for keyboard Shift/CapsLock, word context parsing,
  * spacebar cursor swipe stepping, and auto-correct undo tracking.
@@ -147,6 +153,60 @@ class KeyboardInputController {
             val token = textBeforeCursor.substring(i)
             if (!token.startsWith("/") || token.length > 24) return null
             return token.lowercase()
+        }
+
+        fun isInsideEmptyAutoPair(beforeChar: String?, afterChar: String?): Boolean {
+            if (beforeChar.isNullOrEmpty() || afterChar.isNullOrEmpty()) return false
+            val b = beforeChar.last()
+            val a = afterChar.first()
+            return (b == '(' && a == ')') || (b == '[' && a == ']') || (b == '{' && a == '}')
+        }
+
+        fun planSmartCommit(
+            typedText: String,
+            textBeforeCursor: String,
+            textAfterCursor: String,
+            smartEnabled: Boolean
+        ): SmartCommitPlan? {
+            if (!smartEnabled || typedText.length != 1) return null
+            val ch = typedText[0]
+
+            // Auto-close (), [], {} when next character is empty/whitespace/closing-punct
+            val closing = when (ch) {
+                '(' -> ")"
+                '[' -> "]"
+                '{' -> "}"
+                else -> null
+            }
+            if (closing != null) {
+                val nextOk = textAfterCursor.isEmpty() ||
+                    textAfterCursor[0].isWhitespace() ||
+                    textAfterCursor[0] in ".,!?;:)]}"
+                if (nextOk) {
+                    return SmartCommitPlan(deleteBefore = 0, commitText = typedText, trailingPairedSuffix = closing)
+                }
+                return null
+            }
+
+            if (ch !in charArrayOf('.', ',', '!', '?', ';', ':')) return null
+
+            // Compress single space before punctuation (e.g. "hello " + "," -> "hello, ")
+            if (textBeforeCursor.length >= 2 && textBeforeCursor.last() == ' ') {
+                val prevBeforeSpace = textBeforeCursor[textBeforeCursor.length - 2]
+                if (prevBeforeSpace.isLetterOrDigit() || prevBeforeSpace in ")]}\"'") {
+                    return SmartCommitPlan(deleteBefore = 1, commitText = "$ch ")
+                }
+            }
+
+            val prev = textBeforeCursor.lastOrNull() ?: return null
+            val nextAllowsAutoSpace = textAfterCursor.isEmpty() || textAfterCursor[0].isWhitespace()
+            if (!nextAllowsAutoSpace) return null
+
+            return when (ch) {
+                '!', '?' -> if (prev.isLetter() || prev == ')') SmartCommitPlan(commitText = "$ch ") else null
+                ',', ';' -> if (prev.isLetter()) SmartCommitPlan(commitText = "$ch ") else null
+                else -> null // Keep '.' and ':' clean without trailing space for URLs/decimals/times
+            }
         }
 
         private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '\''
