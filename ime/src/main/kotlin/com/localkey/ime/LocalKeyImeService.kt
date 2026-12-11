@@ -32,6 +32,7 @@ import com.localkey.ime.clipboard.ClipboardWatcher
 import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.GesturePathDecoder
 import com.localkey.ime.layout.KeyboardInputController
+import com.localkey.ime.layout.KeyboardLayouts
 import com.localkey.ime.layout.KeyboardPage
 import com.localkey.ime.layout.ShiftState
 import com.localkey.ime.security.InputSecurityGuard
@@ -46,8 +47,11 @@ import com.localkey.storage.crypto.AndroidKeystoreCipherProvider
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
 import com.localkey.storage.ime.ImePreferences
+import com.localkey.storage.ime.OneHandedMode
 import com.localkey.storage.ngram.EncryptedNgramPersistence
 import com.localkey.storage.ngram.NgramSnapshot
+import com.localkey.storage.snippets.EncryptedSnippetStore
+import com.localkey.storage.snippets.TextSnippet
 import com.localkey.storage.tts.TtsPreferences
 import java.io.File
 import java.util.concurrent.Executors
@@ -67,9 +71,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     private lateinit var historyRepository: LocalHistoryRepository
     private lateinit var ngramPersistence: EncryptedNgramPersistence
+    private lateinit var snippetStore: EncryptedSnippetStore
     private lateinit var ttsPreferences: TtsPreferences
     private lateinit var imePreferences: ImePreferences
     private var clipboardWatcher: ClipboardWatcher? = null
+
+    @Volatile
+    private var cachedSnippets: List<TextSnippet> = emptyList()
 
     @Volatile
     private var dictionariesLoaded = false
@@ -124,10 +132,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         historyRepository = LocalHistoryRepository.getInstance(this)
         ttsPreferences = TtsPreferences(this)
         imePreferences = ImePreferences(this)
+        val cipherProvider = AndroidKeystoreCipherProvider()
         ngramPersistence = EncryptedNgramPersistence(
             File(filesDir, "ngram_stats.bin"),
-            AndroidKeystoreCipherProvider()
+            cipherProvider
         )
+        snippetStore = EncryptedSnippetStore(
+            File(filesDir, "snippets.bin"),
+            cipherProvider
+        )
+        storageExecutor.execute {
+            cachedSnippets = snippetStore.list()
+        }
         clipboardWatcher = ClipboardWatcher(
             context = this,
             repository = historyRepository,
@@ -199,7 +215,15 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         super.onStartInputView(info, restarting)
         recentCharTaps.clear()
         keyboardView?.adaptiveTracker?.updateOffsets(imePreferences.getTouchCalibration())
+        storageExecutor.execute {
+            cachedSnippets = snippetStore.list()
+        }
         val before = currentInputConnection?.getTextBeforeCursor(128, 0)?.toString()
+        if (KeyboardLayouts.isNumericEditor(info)) {
+            controller.setPage(KeyboardPage.NUMPAD)
+        } else if (controller.currentPage == KeyboardPage.NUMPAD) {
+            controller.setPage(KeyboardPage.QWERTY)
+        }
         controller.onContextStart(before)
         applyVisualPreferences(info)
         refreshStatusBanner()
@@ -425,6 +449,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onSuggestionPicked(candidate: SuggestionCandidate) {
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val slashQuery = KeyboardInputController.extractSlashQuery(before)
+        if (!slashQuery.isNullOrEmpty() && before.endsWith(slashQuery, ignoreCase = true)) {
+            ic.deleteSurroundingText(slashQuery.length, 0)
+            recentCharTaps.clear()
+            val expanded = if (candidate.text.endsWith(" ")) candidate.text else "${candidate.text} "
+            ic.commitText(expanded, 1)
+            controller.onCharacterCommitted()
+            keyboardView?.syncShiftVisuals()
+            refreshSuggestionsAsync()
+            return
+        }
+
         val wordCtx = KeyboardInputController.extractWordContext(before)
 
         if (wordCtx.currentWord.isNotEmpty()) {
@@ -1063,6 +1099,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         refreshStatusBanner(if (manualIncognito) "Incognito ON — history & learning paused" else "Incognito OFF")
     }
 
+    override fun onSetOneHandedMode(mode: OneHandedMode) {
+        imePreferences.setOneHandedMode(mode)
+        applyVisualPreferences(currentInputEditorInfo)
+    }
+
     override fun onOpenSettings() {
         runCatching {
             val intent = Intent().apply {
@@ -1204,6 +1245,22 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             keyboardView?.updateSuggestions(emptyList(), typingActive = false)
             return
         }
+        val slashQuery = KeyboardInputController.extractSlashQuery(before)
+        if (slashQuery != null) {
+            val matches = EncryptedSnippetStore.matchPrefix(cachedSnippets, slashQuery, limit = 3)
+            if (matches.isNotEmpty()) {
+                val cands = matches.map { snip ->
+                    SuggestionCandidate(
+                        text = snip.expansion,
+                        editDistance = 0,
+                        score = 100.0,
+                        isCorrection = true
+                    )
+                }
+                keyboardView?.updateSuggestions(cands, typingActive = true)
+                return
+            }
+        }
         val wordCtx = KeyboardInputController.extractWordContext(before)
         val typingActive = before.isNotEmpty()
         spellExecutor.execute {
@@ -1250,6 +1307,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             theme = theme,
             numberRowEnabled = imePreferences.isNumberRowEnabled(),
             heightPreset = imePreferences.getHeightPreset(),
+            oneHandedMode = imePreferences.getOneHandedMode(),
             action = EnterAction.fromEditorInfo(editorInfo),
             recents = imePreferences.getRecentEmojis()
         )

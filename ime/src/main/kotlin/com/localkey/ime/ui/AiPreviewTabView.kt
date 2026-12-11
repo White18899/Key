@@ -16,6 +16,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -114,22 +115,26 @@ class AiPreviewTabView(
         }
     }
 
-    private fun buildToneRow(activeTone: String): LinearLayout =
-        LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+    private fun buildToneRow(activeTone: String): HorizontalScrollView =
+        HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
             setPadding(0, 0, 0, dp(7))
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
             TONE_OPTIONS.forEachIndexed { index, tone ->
                 val selected = tone.equals(activeTone, ignoreCase = true)
-                addView(
+                val display = if (tone == "hinglish") "Hinglish→En" else tone.replaceFirstChar { it.uppercase() }
+                row.addView(
                     tonalChip(
-                        label = tone.replaceFirstChar { it.uppercase() },
+                        label = display,
                         selected = selected,
                         heightDp = 28
                     ) {
                         callbacks.onActionRewriteTone(tone)
                     },
-                    LayoutParams(0, dp(28), 1f).apply {
+                    LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply {
                         setMargins(
                             if (index == 0) 0 else dp(3),
                             0,
@@ -139,6 +144,7 @@ class AiPreviewTabView(
                     }
                 )
             }
+            addView(row)
         }
 
     private fun buildLoadingSection(state: AiPreviewState): LinearLayout =
@@ -497,6 +503,6 @@ class AiPreviewTabView(
         ).toInt()
 
     companion object {
-        private val TONE_OPTIONS = listOf("concise", "formal", "casual", "polite")
+        private val TONE_OPTIONS = listOf("concise", "formal", "casual", "polite", "hinglish")
     }
 }

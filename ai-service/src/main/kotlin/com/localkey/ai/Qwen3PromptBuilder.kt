@@ -10,7 +10,8 @@ object Qwen3PromptBuilder {
         CONCISE("concise"),
         FORMAL("formal"),
         CASUAL("casual"),
-        POLITE("polite");
+        POLITE("polite"),
+        HINGLISH("hinglish");
 
         companion object {
             fun fromLabel(raw: String): RewriteTone =
@@ -43,11 +44,19 @@ object Qwen3PromptBuilder {
     }
 
     fun buildRewritePrompt(inputText: String, tone: RewriteTone): String {
+        if (tone == RewriteTone.HINGLISH) {
+            return chatMl(
+                system = "Translate Romanized Hindi / Hinglish (or mixed Hinglish-English) into clear, natural English while preserving names, numbers, and speaker intent. Output ONLY the natural English sentence. /no_think",
+                examples = listOf("bhai kal subah 10 baje call karna pakka" to "Bro, definitely call me tomorrow morning at 10."),
+                user = inputText.trim()
+            )
+        }
         val (guidance, sampleOutput) = when (tone) {
             RewriteTone.CONCISE -> "brief and direct while keeping all facts" to "I'm Sam."
             RewriteTone.FORMAL -> "professional and well-structured" to "Hello, my name is Sam."
             RewriteTone.CASUAL -> "friendly, natural, and relaxed" to "Hey, I'm Sam!"
             RewriteTone.POLITE -> "warm, courteous, and respectful" to "Hello, I'm Sam. Nice to meet you."
+            RewriteTone.HINGLISH -> "" to ""
         }
         return chatMl(
             system = "Rewrite the text in a ${tone.label} tone ($guidance). Keep the original meaning and speaker pronouns exact (e.g. 'im' means 'I'm' — never drop words like 'I am'). Output ONLY the rewritten text. /no_think",

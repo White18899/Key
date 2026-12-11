@@ -58,6 +58,13 @@ class SymSpellEngine(
             }
             staticBigrams.values.forEach { list -> list.sortByDescending { it.second } }
         }
+        seedHinglishVocabulary()
+    }
+
+    fun seedHinglishVocabulary() {
+        HINGLISH_SEED_WORDS.forEach { (w, freq) ->
+            addWord(w, freq)
+        }
     }
 
     fun addWord(wordRaw: String, frequency: Long) {
@@ -357,7 +364,34 @@ class SymSpellEngine(
         private val PROTECTED_SHORT_WORDS = setOf(
             "dev", "api", "apk", "upi", "csm", "bro", "ok", "lol", "idk", "brb",
             "dm", "pm", "ai", "ui", "ux", "tts", "stt", "vtt", "gpu", "cpu",
-            "ram", "adb", "git", "pr", "qa", "raww", "idhi", "adhi", "niku", "repu"
+            "ram", "adb", "git", "pr", "qa", "raww", "idhi", "adhi", "niku", "repu",
+            // Short Hinglish / Romanized Hindi words protected against forced English overrides
+            "kal", "aaj", "kya", "kyu", "bol", "sun", "hum", "tum", "aap", "woh",
+            "yeh", "sab", "bas", "hai", "ho", "ko", "ka", "ki", "ke", "se", "pe",
+            "ab", "mat", "kar", "de", "le", "na", "nhi", "hn"
+        )
+
+        private val HINGLISH_SEED_WORDS = listOf(
+            "bhai" to 12000L, "yaar" to 11000L, "haan" to 12000L, "nahi" to 12000L, "nhi" to 9000L,
+            "kya" to 12000L, "acha" to 11000L, "accha" to 11000L, "theek" to 10500L, "thik" to 9500L,
+            "kal" to 10500L, "aaj" to 10500L, "abhi" to 11000L, "baad" to 9500L, "pehle" to 9000L,
+            "bhaiya" to 8500L, "didi" to 8000L, "ghar" to 9500L, "kaam" to 9500L, "paisa" to 8500L,
+            "paise" to 9000L, "bhej" to 8500L, "bhejo" to 8500L, "karo" to 10000L, "karna" to 9500L,
+            "karke" to 9000L, "karte" to 8500L, "chalo" to 9500L, "chale" to 8000L, "milte" to 8500L,
+            "subah" to 8500L, "raat" to 8500L, "shaam" to 8000L, "sham" to 8000L, "khana" to 9000L,
+            "paani" to 8000L, "chai" to 9500L, "bahut" to 9500L, "bohot" to 8500L, "thoda" to 8500L,
+            "zyada" to 8000L, "jyada" to 8000L, "samajh" to 8500L, "samjhe" to 7500L, "bolo" to 9000L,
+            "suno" to 8500L, "dekho" to 9500L, "dekh" to 8500L, "lekin" to 9500L, "kyunki" to 8500L,
+            "matlab" to 9500L, "waise" to 8500L, "pata" to 9500L, "kaun" to 8500L, "kahan" to 9000L,
+            "kidhar" to 7500L, "kab" to 9000L, "kaise" to 9500L, "kitna" to 8500L, "kitne" to 8000L,
+            "mera" to 9500L, "mere" to 9500L, "meri" to 9000L, "tera" to 8500L, "tere" to 8500L,
+            "teri" to 8000L, "tumhara" to 7500L, "humara" to 7500L, "sabko" to 7500L, "kuch" to 9500L,
+            "bilkul" to 9000L, "zaroor" to 8000L, "shukriya" to 7500L, "namaste" to 8500L, "jaldi" to 9500L,
+            "ruko" to 8500L, "arrey" to 8000L, "arre" to 8500L, "chhodo" to 7500L, "chhod" to 7000L,
+            "pakka" to 9000L, "jugaad" to 7500L, "mast" to 9000L, "sahi" to 10000L, "galat" to 8500L,
+            "batao" to 8500L, "bata" to 8000L, "aao" to 8000L, "jao" to 8000L, "raha" to 9500L,
+            "rahi" to 9000L, "rahe" to 8500L, "mein" to 10500L, "hain" to 9500L, "tha" to 9000L,
+            "thi" to 8500L, "theekh" to 7000L, "dost" to 8500L, "office" to 9500L, "meeting" to 9500L
         )
     }
 

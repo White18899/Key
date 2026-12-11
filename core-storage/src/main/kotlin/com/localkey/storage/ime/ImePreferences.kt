@@ -33,6 +33,17 @@ enum class KeyboardHeightPreset(
     }
 }
 
+enum class OneHandedMode(val id: String, val displayName: String) {
+    OFF("off", "Full Width"),
+    LEFT("left", "Left Handed"),
+    RIGHT("right", "Right Handed");
+
+    companion object {
+        fun fromId(id: String?): OneHandedMode =
+            entries.firstOrNull { it.id == id } ?: OFF
+    }
+}
+
 /**
  * Shared preferences for keyboard theme, height preset, 5th number row toggle,
  * recent emojis, and private per-key touch calibration offsets.
@@ -53,6 +64,13 @@ class ImePreferences(context: Context) {
 
     fun setHeightPreset(preset: KeyboardHeightPreset) {
         prefs.edit().putString(KEY_HEIGHT_PRESET, preset.id).apply()
+    }
+
+    fun getOneHandedMode(): OneHandedMode =
+        OneHandedMode.fromId(prefs.getString(KEY_ONE_HANDED, OneHandedMode.OFF.id))
+
+    fun setOneHandedMode(mode: OneHandedMode) {
+        prefs.edit().putString(KEY_ONE_HANDED, mode.id).apply()
     }
 
     fun isNumberRowEnabled(): Boolean =
@@ -104,6 +122,7 @@ class ImePreferences(context: Context) {
         private const val PREFS_NAME = "localkey_ime_prefs"
         private const val KEY_THEME = "keyboard_theme"
         private const val KEY_HEIGHT_PRESET = "keyboard_height_preset"
+        private const val KEY_ONE_HANDED = "one_handed_mode"
         private const val KEY_NUMBER_ROW = "show_number_row"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_TOUCH_CALIBRATION = "touch_calibration_dp"

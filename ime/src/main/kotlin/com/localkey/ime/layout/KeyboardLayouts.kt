@@ -1,11 +1,13 @@
 package com.localkey.ime.layout
 
+import android.text.InputType
 import android.view.inputmethod.EditorInfo
 
 enum class KeyboardPage {
     QWERTY,
     SYMBOLS_1,
     SYMBOLS_2,
+    NUMPAD,
     EMOJI,
     CLIPBOARD,
     VOICE
@@ -203,4 +205,49 @@ object KeyboardLayouts {
             )
         )
     )
+
+    val numpadRows: List<KeyRowSpec> = listOf(
+        KeyRowSpec(
+            keys = listOf(
+                charKey("-", alts = listOf("(", ")", "/"), weight = 0.85f),
+                charKey("1"),
+                charKey("2"),
+                charKey("3"),
+                KeySpec("DEL", "", weight = 0.95f, role = KeyRole.DELETE)
+            )
+        ),
+        KeyRowSpec(
+            keys = listOf(
+                charKey("+", weight = 0.85f),
+                charKey("4"),
+                charKey("5"),
+                charKey("6"),
+                KeySpec("SPACE", "Space", weight = 0.95f, role = KeyRole.SPACE)
+            )
+        ),
+        KeyRowSpec(
+            keys = listOf(
+                charKey("*", alts = listOf("#", "/"), weight = 0.85f),
+                charKey("7"),
+                charKey("8"),
+                charKey("9"),
+                charKey("#", weight = 0.95f)
+            )
+        ),
+        KeyRowSpec(
+            keys = listOf(
+                KeySpec("MODE_ABC", "ABC", weight = 0.85f, role = KeyRole.MODE_ABC),
+                charKey(","),
+                charKey("0", alts = listOf("+")),
+                charKey("."),
+                KeySpec("ENTER", "", weight = 0.95f, role = KeyRole.ENTER)
+            )
+        )
+    )
+
+    fun isNumericEditor(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        return cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
+    }
 }

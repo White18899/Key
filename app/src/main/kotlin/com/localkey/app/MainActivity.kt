@@ -25,10 +25,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,12 +48,15 @@ import com.localkey.ai.LlmProfile
 import com.localkey.ai.TtsVoiceCatalog
 import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
+import com.localkey.storage.crypto.AndroidKeystoreCipherProvider
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
 import com.localkey.storage.ime.ImePreferences
 import com.localkey.storage.ime.KeyboardHeightPreset
 import com.localkey.storage.ime.KeyboardTheme
+import com.localkey.storage.ime.OneHandedMode
 import com.localkey.storage.models.LocalModelStore
+import com.localkey.storage.snippets.EncryptedSnippetStore
 import com.localkey.storage.tts.TtsPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,12 +82,18 @@ private fun LocalKeyHomeScreen() {
     val ttsCleaner = remember { TtsCacheCleaner(File(context.cacheDir, "tts")) }
     val ttsPrefs = remember { TtsPreferences(context) }
     val imePrefs = remember { ImePreferences(context) }
+    val snippetStore = remember { EncryptedSnippetStore(File(context.filesDir, "snippets.bin"), AndroidKeystoreCipherProvider()) }
     val historyRepo = remember { LocalHistoryRepository.getInstance(context) }
     val modelStore = remember { LocalModelStore.forContext(context) }
     val coroutineScope = rememberCoroutineScope()
     var selectedTheme by remember { mutableStateOf(imePrefs.getTheme()) }
     var selectedHeightPreset by remember { mutableStateOf(imePrefs.getHeightPreset()) }
+    var selectedOneHanded by remember { mutableStateOf(imePrefs.getOneHandedMode()) }
     var numberRowEnabled by remember { mutableStateOf(imePrefs.isNumberRowEnabled()) }
+    var snippetRefreshTick by remember { mutableIntStateOf(0) }
+    var newSnippetTrigger by remember { mutableStateOf("") }
+    var newSnippetExpansion by remember { mutableStateOf("") }
+    val savedSnippets = remember(snippetRefreshTick) { snippetStore.list() }
     var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_0_6B) }
     var selectedVoice by remember { mutableStateOf(ttsPrefs.getSelectedVoiceId()) }
     var replayCacheEnabled by remember { mutableStateOf(ttsPrefs.isReplayCacheEnabled()) }
@@ -288,8 +299,93 @@ private fun LocalKeyHomeScreen() {
                             }
                         }
                     }
+                    Text(
+                        "One-Handed Mode: ${selectedOneHanded.displayName}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OneHandedMode.entries.forEach { mode ->
+                            val isSelected = mode == selectedOneHanded
+                            val onSelect = {
+                                selectedOneHanded = mode
+                                imePrefs.setOneHandedMode(mode)
+                            }
+                            if (isSelected) {
+                                Button(onClick = onSelect) { Text(mode.displayName) }
+                            } else {
+                                OutlinedButton(onClick = onSelect) { Text(mode.displayName) }
+                            }
+                        }
+                    }
                     OutlinedButton(onClick = { imePrefs.saveTouchCalibration(emptyMap()) }) {
                         Text("Reset Adaptive Touch Calibration")
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("1c. Encrypted Slash Snippets (/triggers)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Type a /trigger anywhere (e.g. /mail, /upi) to expand it with 1 tap in the suggestion bar.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = newSnippetTrigger,
+                        onValueChange = { newSnippetTrigger = it },
+                        label = { Text("Trigger (e.g. /mail)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newSnippetExpansion,
+                        onValueChange = { newSnippetExpansion = it },
+                        label = { Text("Expanded text") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            val trig = newSnippetTrigger
+                            val exp = newSnippetExpansion
+                            coroutineScope.launch {
+                                val saved = withContext(Dispatchers.IO) {
+                                    snippetStore.upsert(trig, exp)
+                                }
+                                if (saved) {
+                                    newSnippetTrigger = ""
+                                    newSnippetExpansion = ""
+                                    snippetRefreshTick++
+                                }
+                            }
+                        }
+                    ) {
+                        Text("Save Encrypted Snippet")
+                    }
+                    savedSnippets.forEach { snip ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(snip.trigger, style = MaterialTheme.typography.titleSmall)
+                                Text(snip.expansion, style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = {
+                                coroutineScope.launch {
+                                    withContext(Dispatchers.IO) { snippetStore.delete(snip.trigger) }
+                                    snippetRefreshTick++
+                                }
+                            }) {
+                                Text("Delete")
+                            }
+                        }
                     }
                 }
             }

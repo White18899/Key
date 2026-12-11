@@ -138,6 +138,17 @@ class KeyboardInputController {
             return textBeforeCursor.length - idx
         }
 
+        fun extractSlashQuery(textBeforeCursor: String): String? {
+            if (textBeforeCursor.isEmpty()) return null
+            var i = textBeforeCursor.length
+            while (i > 0 && !textBeforeCursor[i - 1].isWhitespace()) {
+                i--
+            }
+            val token = textBeforeCursor.substring(i)
+            if (!token.startsWith("/") || token.length > 24) return null
+            return token.lowercase()
+        }
+
         private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '\''
     }
 }

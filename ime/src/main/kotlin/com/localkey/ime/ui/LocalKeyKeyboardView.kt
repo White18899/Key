@@ -39,6 +39,7 @@ import com.localkey.storage.history.DecodedHistoryItem
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.ime.KeyboardHeightPreset
 import com.localkey.storage.ime.KeyboardTheme
+import com.localkey.storage.ime.OneHandedMode
 
 interface KeyboardCallbacks {
     fun onCommitChar(text: String)
@@ -71,6 +72,7 @@ interface KeyboardCallbacks {
     fun onCycleTtsSpeed(replayCurrent: Boolean = true)
     fun onActionStopSpeak()
     fun onToggleIncognito()
+    fun onSetOneHandedMode(mode: OneHandedMode)
     fun onOpenSettings()
     fun onOpenHistory(type: HistoryEntryType)
     fun onAnalyzeClipWithAi(clipText: String)
@@ -101,6 +103,7 @@ class LocalKeyKeyboardView(
     private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.DYNAMIC_MATERIAL_YOU, context)
     private var showNumberRow = true
     private var heightPreset = KeyboardHeightPreset.TALL
+    private var oneHandedMode = OneHandedMode.OFF
     private var enterAction = EnterAction.RETURN
     private var recentEmojis: List<String> = emptyList()
 
@@ -312,12 +315,14 @@ class LocalKeyKeyboardView(
         theme: KeyboardTheme,
         numberRowEnabled: Boolean,
         heightPreset: KeyboardHeightPreset,
+        oneHandedMode: OneHandedMode = OneHandedMode.OFF,
         action: EnterAction,
         recents: List<String>
     ) {
         palette = KeyboardThemePalette.forTheme(theme, context)
         showNumberRow = numberRowEnabled
         this.heightPreset = heightPreset
+        this.oneHandedMode = oneHandedMode
         enterAction = action
         recentEmojis = recents
         setBackgroundColor(palette.background)
@@ -716,6 +721,14 @@ class LocalKeyKeyboardView(
                 Triple("Reply", false) { callbacks.onOpenAiPreview(AiPreviewMode.REPLY) },
                 Triple("Tone", false) { callbacks.onOpenAiPreview(AiPreviewMode.TONE) },
                 Triple("Speak", false) { callbacks.onActionSpeak() },
+                Triple("1H", oneHandedMode != OneHandedMode.OFF) {
+                    val next = when (oneHandedMode) {
+                        OneHandedMode.OFF -> OneHandedMode.RIGHT
+                        OneHandedMode.RIGHT -> OneHandedMode.LEFT
+                        OneHandedMode.LEFT -> OneHandedMode.OFF
+                    }
+                    callbacks.onSetOneHandedMode(next)
+                },
                 Triple("Priv", isIncognito) { callbacks.onToggleIncognito() }
             )
             actions.forEach { (label, active, action) ->
@@ -835,6 +848,7 @@ class LocalKeyKeyboardView(
             KeyboardPage.QWERTY -> mountGrid(KeyboardLayouts.qwertyRows(showNumberRow), isQwerty = true)
             KeyboardPage.SYMBOLS_1 -> mountGrid(KeyboardLayouts.symbols1Rows, isQwerty = false)
             KeyboardPage.SYMBOLS_2 -> mountGrid(KeyboardLayouts.symbols2Rows, isQwerty = false)
+            KeyboardPage.NUMPAD -> mountGrid(KeyboardLayouts.numpadRows, isQwerty = false)
             KeyboardPage.EMOJI -> {
                 exitInlineSearch()
                 keyboardBody.addView(
@@ -932,8 +946,60 @@ class LocalKeyKeyboardView(
             onDismissAlternates = { dismissAlternatesPopup() }
         )
         activeGrid = grid
-        keyboardBody.addView(grid)
+        if (!isFloatingMode && oneHandedMode != OneHandedMode.OFF) {
+            val dockRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val rail = buildOneHandedSideRail()
+            if (oneHandedMode == OneHandedMode.RIGHT) {
+                dockRow.addView(rail, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.20f))
+                dockRow.addView(grid, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.80f))
+            } else {
+                dockRow.addView(grid, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.80f))
+                dockRow.addView(rail, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.20f))
+            }
+            keyboardBody.addView(dockRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        } else {
+            keyboardBody.addView(grid)
+        }
     }
+
+    private fun buildOneHandedSideRail(): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+
+            fun railBtn(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
+                text = label
+                setTextColor(palette.textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                typeface = keyCapTypeface
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(palette.surfaceCardBg)
+                    setStroke(dp(1), palette.dividerColor)
+                }
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                }
+            }
+
+            addView(
+                railBtn("⛶") { callbacks.onSetOneHandedMode(OneHandedMode.OFF) },
+                LayoutParams(dp(40), dp(40)).apply { setMargins(0, dp(4), 0, dp(10)) }
+            )
+            addView(
+                railBtn("⇄") {
+                    val flipped = if (oneHandedMode == OneHandedMode.LEFT) OneHandedMode.RIGHT else OneHandedMode.LEFT
+                    callbacks.onSetOneHandedMode(flipped)
+                },
+                LayoutParams(dp(40), dp(40)).apply { setMargins(0, dp(4), 0, dp(4)) }
+            )
+        }
 
     private fun showKeyPreview(anchor: View, glyph: String) {
         dismissKeyPreview()

@@ -113,4 +113,20 @@ class SymSpellEngineTest {
         val boosts = spatial.nextCharLikelihoods("he", null)
         assertTrue("Expected 'l' boosted after 'he'", (boosts['l'] ?: 0f) > 0.8f)
     }
+
+    @Test
+    fun preservesHinglishWordsWithoutOverridingToEnglish() {
+        val bilingual = SymSpellEngine().apply {
+            loadFromStreams(
+                ByteArrayInputStream("hi 1000000\nkay 900000\npal 900000\nhis 5000000\nthe 5000000".toByteArray()),
+                null
+            )
+        }
+        assertNull(bilingual.bestAutoCorrection("kya", null))
+        assertNull(bilingual.bestAutoCorrection("kal", null))
+        assertNull(bilingual.bestAutoCorrection("bhai", null))
+        assertNull(bilingual.bestAutoCorrection("acha", null))
+        val cands = bilingual.suggest("bha", previousWord = null, limit = 3)
+        assertTrue("Expected Hinglish prefix completion 'bhai'", cands.any { it.text == "bhai" })
+    }
 }
