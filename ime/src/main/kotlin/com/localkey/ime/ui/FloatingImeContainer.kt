@@ -81,15 +81,15 @@ class FloatingImeContainer(
                 LayoutParams.WRAP_CONTENT
             )
             keyboardView.setFloatingMode(false)
-            val cornerDp = if (isGlassThemeActive) 26f else 0f
-            val cornerPx = if (isGlassThemeActive) dp(26).toFloat() else 0f
+            val cornerDp = if (isGlassThemeActive) 34f else 0f
+            val cornerPx = if (isGlassThemeActive) dp(34).toFloat() else 0f
             cardShell.layoutParams = LayoutParams(
                 LayoutParams.MATCH_PARENT,
                 LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM
             ).apply {
                 if (isGlassThemeActive) {
-                    setMargins(dp(7), dp(2), dp(7), dp(4))
+                    setMargins(dp(8), dp(2), dp(8), dp(6))
                 } else {
                     setMargins(0, 0, 0, 0)
                 }
@@ -117,11 +117,11 @@ class FloatingImeContainer(
                     context
                 ),
                 cornerRadiusDp = cornerDp,
-                refractionHeightDp = 20f,
-                refractionOffsetDp = 46f,
-                blurRadius = 2.0f,
-                dispersion = 0.9f,
-                tintAlpha = 0.04f,
+                refractionHeightDp = 26f,
+                refractionOffsetDp = 58f,
+                blurRadius = 3.5f,
+                dispersion = 0.90f,
+                tintAlpha = 0.05f,
                 insertGlassAtIndex = 1
             )
             return
@@ -155,7 +155,7 @@ class FloatingImeContainer(
             this.leftMargin = leftMargin
             this.bottomMargin = bottomMargin
         }
-        val floatCornerPx = dp(22).toFloat()
+        val floatCornerPx = dp(26).toFloat()
         cardShell.background = if (isGlassThemeActive) {
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -173,12 +173,12 @@ class FloatingImeContainer(
                 if (isGlassThemeActive) KeyboardTheme.LIQUID_GLASS else KeyboardTheme.MATERIAL_OBSIDIAN,
                 context
             ),
-            cornerRadiusDp = 22f,
-            refractionHeightDp = 18f,
-            refractionOffsetDp = 42f,
-            blurRadius = 2.0f,
+            cornerRadiusDp = 26f,
+            refractionHeightDp = 22f,
+            refractionOffsetDp = 48f,
+            blurRadius = 3.5f,
             dispersion = 0.85f,
-            tintAlpha = 0.04f,
+            tintAlpha = 0.05f,
             insertGlassAtIndex = 1
         )
     }

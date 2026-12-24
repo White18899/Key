@@ -143,14 +143,13 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
 
-            // Subtle clear smoked tint + razor-light specular perimeter highlights so underlying
-            // blurred icons/text remain crystal clear without milky fog.
+            // Deep, clean smoked-glass crystal base matching the home-screen folders/dock
             basePaint.shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
                 intArrayOf(
-                    Color.argb(24, 10, 16, 30),
-                    Color.argb(30, 8, 14, 26),
-                    Color.argb(42, 8, 14, 26)
+                    Color.argb(46, 10, 14, 22),
+                    Color.argb(56, 8, 12, 20),
+                    Color.argb(70, 8, 12, 20)
                 ),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
@@ -159,7 +158,7 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             orb1Paint.shader = LinearGradient(
                 0f, 0f, w.toFloat(), h * 0.25f,
                 intArrayOf(
-                    Color.argb(32, 220, 238, 255),
+                    Color.argb(26, 235, 244, 255),
                     Color.TRANSPARENT
                 ),
                 null,
@@ -169,7 +168,7 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             orb2Paint.shader = LinearGradient(
                 w.toFloat(), h.toFloat(), w * 0.35f, h * 0.65f,
                 intArrayOf(
-                    Color.argb(26, 150, 206, 255),
+                    Color.argb(22, 180, 214, 255),
                     Color.TRANSPARENT
                 ),
                 null,
@@ -373,9 +372,9 @@ object LiquidGlassSurface {
             background = LiquidGlassKeyDrawable(
                 cornerRadiusPx = cornerPx,
                 strokeOnly = true,
-                strokeWidthPx = maxOf(strokePx, 2f)
+                strokeWidthPx = maxOf(strokePx, 2.2f)
             ).apply {
-                alpha = 190
+                alpha = 210
             }
         }
 }

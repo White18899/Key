@@ -174,7 +174,7 @@ class MultiTouchKeyboardGrid(
         holder.container.background = palette.keyDrawable(
             isModifier = true,
             isAccent = isCapsLock,
-            radiusPx = dp(if (palette.isGlassTheme) 13 else 6).toFloat(),
+            radiusPx = dp(if (palette.isGlassTheme) 16 else 6).toFloat(),
             lipPx = dp(1),
             pillCorners = palette.isGlassTheme
         )
@@ -696,7 +696,7 @@ class MultiTouchKeyboardGrid(
         container.background = palette.keyDrawable(
             isModifier = isModifier,
             isAccent = isEnter || (key.role == KeyRole.SHIFT && controller.shiftState == ShiftState.CAPS_LOCK),
-            radiusPx = dp(if (palette.isGlassTheme) 13 else 6).toFloat(),
+            radiusPx = dp(if (palette.isGlassTheme) 16 else 6).toFloat(),
             lipPx = dp(1),
             pillCorners = isEnter || (palette.isGlassTheme && (isModifier || key.role == KeyRole.SPACE))
         )

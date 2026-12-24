@@ -1545,7 +1545,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 imeWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 if (palette.isGlassTheme) {
                     val blurPx = TypedValue.applyDimension(
-                        TypedValue.COMPLEX_UNIT_DIP, 7f, resources.displayMetrics
+                        TypedValue.COMPLEX_UNIT_DIP, 13f, resources.displayMetrics
                     ).toInt()
                     imeWindow.setBackgroundBlurRadius(blurPx)
                 } else {

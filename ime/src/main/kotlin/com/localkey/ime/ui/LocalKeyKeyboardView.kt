@@ -310,7 +310,7 @@ class LocalKeyKeyboardView(
                 dragHandlePill.alpha = 0.65f
                 (topStripContainer.layoutParams as? LayoutParams)?.height = dp(38)
             } else {
-                setPadding(dp(4), dp(5), dp(4), maxOf(lastNavBottomInsetPx, dp(36)))
+                setPadding(dp(7), dp(8), dp(7), maxOf(lastNavBottomInsetPx, dp(34)))
                 dragHandleBar.visibility = View.GONE
                 (topStripContainer.layoutParams as? LayoutParams)?.height = dp(44)
             }
