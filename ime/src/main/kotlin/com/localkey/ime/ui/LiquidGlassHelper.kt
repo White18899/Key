@@ -20,8 +20,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import com.localkey.ime.ui.vitro.VitroGlass
+import com.localkey.ime.ui.vitro.VitroGlassView
 import com.localkey.storage.ime.GlassBackdropMode
-import com.qmdeve.liquidglass.widget.LiquidGlassView
 import java.io.File
 import kotlin.math.cos
 import kotlin.math.max
@@ -582,8 +583,8 @@ fun View.bindGlassOptics(backdrop: LiquidGlassBackdropCanvas?) {
 }
 
 /**
- * Wraps a foreground card or capsule with a live [LiquidGlassView] lens on Android 13+ (API 33+)
- * when [KeyboardThemePalette.isGlassTheme] is active and [sourceGroup] is provided.
+ * Wraps a foreground card or capsule with a live [VitroGlassView] (`itshedimisawi/vitro` optics)
+ * lens on Android 13+ (API 33+) when [KeyboardThemePalette.isGlassTheme] is active and [sourceGroup] is provided.
  */
 object LiquidGlassSurface {
 
@@ -596,11 +597,11 @@ object LiquidGlassSurface {
         sourceGroup: ViewGroup?,
         palette: KeyboardThemePalette,
         cornerRadiusDp: Float,
-        refractionHeightDp: Float = 20f,
-        refractionOffsetDp: Float = 38f,
-        blurRadius: Float = 2.0f,
-        dispersion: Float = 0.65f,
-        tintAlpha: Float = 0.14f,
+        refractionHeightDp: Float = 11f,
+        refractionOffsetDp: Float = 22f,
+        blurRadius: Float = 2.2f,
+        dispersion: Float = 0.035f,
+        tintAlpha: Float = 0.08f,
         touchGlow: Boolean = false,
         wrapWidth: Boolean = false
     ): View {
@@ -616,18 +617,21 @@ object LiquidGlassSurface {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, dm)
 
         val cornerPx = dpPx(cornerRadiusDp)
+        val preset = VitroGlass.HeroCapsule.copy(
+            blurRadiusDp = blurRadius.coerceIn(0f, 8f),
+            refractionHeightDp = refractionHeightDp.coerceIn(4f, 24f),
+            refractionAmountDp = refractionOffsetDp.coerceIn(8f, 38f),
+            dispersion = dispersion.coerceIn(0f, 0.12f),
+            tintAlpha = tintAlpha.coerceIn(0f, 0.5f),
+            isInteractive = touchGlow
+        )
         val glassView = buildGlassView(
             context = context,
             sourceGroup = sourceGroup,
             cornerPx = cornerPx,
-            refractionHeightPx = dpPx(refractionHeightDp),
-            refractionOffsetPx = dpPx(refractionOffsetDp),
-            blurRadius = blurRadius,
-            dispersion = dispersion,
-            tintAlpha = tintAlpha,
+            preset = preset,
             touchGlow = touchGlow
         )
-        val rimOverlay = buildRimOverlay(context, cornerPx, dpPx(1f))
 
         return ForegroundSizedFrameLayout(context, foreground).apply {
             clipToPadding = false
@@ -647,13 +651,6 @@ object LiquidGlassSurface {
                     Gravity.CENTER_VERTICAL
                 )
             )
-            addView(
-                rimOverlay,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            )
         }
     }
 
@@ -662,11 +659,11 @@ object LiquidGlassSurface {
         sourceGroup: ViewGroup?,
         palette: KeyboardThemePalette,
         cornerRadiusDp: Float,
-        refractionHeightDp: Float = 24f,
-        refractionOffsetDp: Float = 44f,
-        blurRadius: Float = 1.8f,
-        dispersion: Float = 0.72f,
-        tintAlpha: Float = 0.14f,
+        refractionHeightDp: Float = 16f,
+        refractionOffsetDp: Float = 28f,
+        blurRadius: Float = 2.5f,
+        dispersion: Float = 0.04f,
+        tintAlpha: Float = 0.08f,
         insertGlassAtIndex: Int = 0
     ) {
         val oldGlass = host.findViewWithTag<View>(TAG_GLASS)
@@ -685,46 +682,38 @@ object LiquidGlassSurface {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, dm)
 
         val cornerPx = dpPx(cornerRadiusDp)
-        if (oldGlass is LiquidGlassView) {
+        val preset = VitroGlass.Dock.copy(
+            blurRadiusDp = blurRadius.coerceIn(0f, 8f),
+            refractionHeightDp = refractionHeightDp.coerceIn(6f, 28f),
+            refractionAmountDp = refractionOffsetDp.coerceIn(10f, 40f),
+            dispersion = dispersion.coerceIn(0f, 0.12f),
+            tintAlpha = tintAlpha.coerceIn(0f, 0.5f)
+        )
+
+        oldRim?.let { host.removeView(it) }
+
+        if (oldGlass is VitroGlassView) {
             oldGlass.apply {
                 setCornerRadius(cornerPx)
-                setRefractionHeight(dpPx(refractionHeightDp))
-                setRefractionOffset(dpPx(refractionOffsetDp))
-                setBlurRadius(blurRadius)
-                setDispersion(dispersion)
-                setTintAlpha(tintAlpha)
+                setGlass(preset)
                 bind(sourceGroup)
             }
             return
         }
 
         oldGlass?.let { host.removeView(it) }
-        oldRim?.let { host.removeView(it) }
 
         val glassView = buildGlassView(
             context = host.context,
             sourceGroup = sourceGroup,
             cornerPx = cornerPx,
-            refractionHeightPx = dpPx(refractionHeightDp),
-            refractionOffsetPx = dpPx(refractionOffsetDp),
-            blurRadius = blurRadius,
-            dispersion = dispersion,
-            tintAlpha = tintAlpha,
+            preset = preset,
             touchGlow = false
         ).apply { tag = TAG_GLASS }
-
-        val rimOverlay = buildRimOverlay(host.context, cornerPx, dpPx(1.25f)).apply { tag = TAG_RIM }
 
         host.addView(
             glassView,
             insertGlassAtIndex.coerceIn(0, host.childCount),
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        host.addView(
-            rimOverlay,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -736,39 +725,12 @@ object LiquidGlassSurface {
         context: Context,
         sourceGroup: ViewGroup,
         cornerPx: Float,
-        refractionHeightPx: Float,
-        refractionOffsetPx: Float,
-        blurRadius: Float,
-        dispersion: Float,
-        tintAlpha: Float,
+        preset: VitroGlass,
         touchGlow: Boolean
-    ): LiquidGlassView =
-        LiquidGlassView(context).apply {
+    ): VitroGlassView =
+        VitroGlassView(context, preset).apply {
             setCornerRadius(cornerPx)
-            setRefractionHeight(refractionHeightPx)
-            setRefractionOffset(refractionOffsetPx)
-            setBlurRadius(blurRadius)
-            setDispersion(dispersion)
-            setTintColorRed(0.96f)
-            setTintColorGreen(0.97f)
-            setTintColorBlue(0.99f)
-            setTintAlpha(tintAlpha)
-            setDraggableEnabled(false)
-            setElasticEnabled(false)
             setTouchEffectEnabled(touchGlow)
             bind(sourceGroup)
-        }
-
-    private fun buildRimOverlay(context: Context, cornerPx: Float, strokePx: Float): View =
-        View(context).apply {
-            isClickable = false
-            isFocusable = false
-            background = LiquidGlassKeyDrawable(
-                cornerRadiusPx = cornerPx,
-                strokeOnly = true,
-                strokeWidthPx = maxOf(strokePx, 2.2f)
-            ).apply {
-                alpha = 210
-            }
         }
 }

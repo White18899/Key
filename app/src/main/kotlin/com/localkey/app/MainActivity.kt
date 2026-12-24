@@ -13,8 +13,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +26,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -51,6 +60,11 @@ import androidx.compose.ui.unit.dp
 import com.localkey.ai.BenchmarkRunner
 import com.localkey.ai.LlmProfile
 import com.localkey.ai.TtsVoiceCatalog
+import com.localkey.app.vitro.rememberVitroBackdrop
+import com.localkey.app.vitro.vitroBackdrop
+import com.localkey.app.vitro.vitroGlassEffect
+import com.localkey.ime.ui.vitro.VitroAppearance
+import com.localkey.ime.ui.vitro.VitroGlass
 import com.localkey.nativebridge.NativeEngineBridge
 import com.localkey.storage.cache.TtsCacheCleaner
 import com.localkey.storage.crypto.AndroidKeystoreCipherProvider
@@ -388,6 +402,97 @@ private fun LocalKeyHomeScreen() {
                             },
                             valueRange = 0.25f..1.0f
                         )
+                        val vitroBackdrop = rememberVitroBackdrop()
+                        var previewClear by remember { mutableStateOf(false) }
+                        Text("Vitro Optics Preview (Tap pills)", style = MaterialTheme.typography.bodySmall)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(86.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .vitroBackdrop(vitroBackdrop)
+                            ) {
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFF141B22),
+                                            Color(0xFF283A44),
+                                            Color(0xFF121820)
+                                        )
+                                    )
+                                )
+                                drawCircle(
+                                    color = Color(0xFFD9383A),
+                                    radius = size.minDimension * 0.42f,
+                                    center = Offset(size.width * 0.20f, size.height * 0.38f)
+                                )
+                                drawCircle(
+                                    color = Color(0xFF18B89A),
+                                    radius = size.minDimension * 0.36f,
+                                    center = Offset(size.width * 0.56f, size.height * 0.72f)
+                                )
+                                drawCircle(
+                                    color = Color(0xFF7B4DFF),
+                                    radius = size.minDimension * 0.40f,
+                                    center = Offset(size.width * 0.86f, size.height * 0.32f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val regularSource = remember { MutableInteractionSource() }
+                                val clearSource = remember { MutableInteractionSource() }
+                                val regularGlass = VitroGlass.Regular.copy(
+                                    appearance = VitroAppearance.Dark,
+                                    dispersion = 0.04f,
+                                    isInteractive = true
+                                )
+                                val clearGlass = VitroGlass.Clear.copy(
+                                    appearance = VitroAppearance.Dark,
+                                    dispersion = 0.05f,
+                                    dimming = 0.14f,
+                                    isInteractive = true
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .vitroGlassEffect(
+                                            backdrop = vitroBackdrop,
+                                            glass = if (!previewClear) regularGlass else clearGlass,
+                                            cornerRadius = 22.dp,
+                                            interactionSource = regularSource
+                                        )
+                                        .clickable(regularSource, indication = null) { previewClear = false },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Vitro Regular", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .vitroGlassEffect(
+                                            backdrop = vitroBackdrop,
+                                            glass = clearGlass,
+                                            cornerRadius = 22.dp,
+                                            interactionSource = clearSource
+                                        )
+                                        .clickable(clearSource, indication = null) { previewClear = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Vitro Clear", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

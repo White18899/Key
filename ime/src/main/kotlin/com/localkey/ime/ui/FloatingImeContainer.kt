@@ -125,11 +125,11 @@ class FloatingImeContainer(
                     context
                 ),
                 cornerRadiusDp = cornerDp,
-                refractionHeightDp = 24f,
-                refractionOffsetDp = 54f,
-                blurRadius = 1.5f,
-                dispersion = 0.85f,
-                tintAlpha = 0.03f,
+                refractionHeightDp = 16f,
+                refractionOffsetDp = 28f,
+                blurRadius = 2.5f,
+                dispersion = 0.04f,
+                tintAlpha = 0.05f,
                 insertGlassAtIndex = 1
             )
             onWindowBoundsChanged?.invoke(LayoutParams.MATCH_PARENT, 0, 0, false)
@@ -181,11 +181,11 @@ class FloatingImeContainer(
                 context
             ),
             cornerRadiusDp = 26f,
-            refractionHeightDp = 20f,
-            refractionOffsetDp = 46f,
-            blurRadius = 1.5f,
-            dispersion = 0.80f,
-            tintAlpha = 0.03f,
+            refractionHeightDp = 15f,
+            refractionOffsetDp = 26f,
+            blurRadius = 2.5f,
+            dispersion = 0.04f,
+            tintAlpha = 0.05f,
             insertGlassAtIndex = 1
         )
         onWindowBoundsChanged?.invoke(targetWidth, floatingWindowX, floatingWindowY, true)

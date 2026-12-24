@@ -16,16 +16,17 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
 import androidx.annotation.RequiresApi
+import com.localkey.ime.ui.vitro.VitroOptics
+import com.localkey.ime.ui.vitro.VitroShaders
 import java.lang.ref.WeakReference
 import kotlin.math.min
 
 /**
- * Plush optical Liquid Glass [Drawable] inspired by soft curved corner lighting:
- * - Zero hard wireframe borders or internal clipping lines
- * - On Android 13+ (API 33+) when bound to a [LiquidGlassBackdropCanvas], runs a single-pass
- *   AGSL [RuntimeShader] that samples, bends, magnifies, and prism-disperses real backdrop pixels
- *   around the rounded bevel rim (`sdRoundedRect`)
- * - Falls back smoothly to soft diffused smoked-crystal lighting for Live Blur or older APIs
+ * Optical Liquid Glass [Drawable] powered by `itshedimisawi/vitro` iOS 26 calibrated optics:
+ * - On Android 13+ (API 33+) when bound to a [LiquidGlassBackdropCanvas], executes
+ *   [VitroShaders.KeyMaterial] (`slope^3` cubic rim refraction, RGB chromatic dispersion,
+ *   5-tap light Gaussian blur, `darkBend`, and luma-calibrated `DarkRim`/`LightRim` glints).
+ * - Falls back smoothly to soft diffused smoked-crystal lighting for Live Blur or older APIs.
  */
 class LiquidGlassKeyDrawable(
     private val cornerRadiusPx: Float,
@@ -68,6 +69,7 @@ class LiquidGlassKeyDrawable(
     }
 
     private var agslShader: Any? = null
+    private var liveAgslShader: Any? = null
     private var agslFailed = false
 
     fun attachBackdrop(host: View, backdrop: LiquidGlassBackdropCanvas?) {
@@ -212,23 +214,25 @@ class LiquidGlassKeyDrawable(
         }
         val host = hostRef?.get() ?: return false
         val backdrop = backdropRef?.get() ?: return false
-        val shader = backdrop.getBackdropShader() ?: return false
+        val shader = backdrop.getBackdropShader()
+        if (shader == null) {
+            return drawVitroLiveOverlayLens(canvas, host, radiusPx)
+        }
         if (!backdrop.computeOffsetFromBackdrop(host, viewOffset)) {
             return false
         }
 
-        return drawAgslLens(canvas, radiusPx, shader, backdrop.getBackdropOpacity())
+        return drawVitroKeyLens(canvas, host, radiusPx, shader, backdrop.getBackdropOpacity())
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun drawAgslLens(
+    private fun drawVitroLiveOverlayLens(
         canvas: Canvas,
-        radiusPx: Float,
-        backdropShader: Shader,
-        backdropOpacity: Float
+        host: View,
+        radiusPx: Float
     ): Boolean {
-        val runtime = (agslShader as? RuntimeShader) ?: runCatching {
-            RuntimeShader(KEY_REFRACTION_AGSL).also { agslShader = it }
+        val runtime = (liveAgslShader as? RuntimeShader) ?: runCatching {
+            RuntimeShader(VitroShaders.LiveOverlayMaterial).also { liveAgslShader = it }
         }.getOrElse {
             agslFailed = true
             return false
@@ -238,33 +242,96 @@ class LiquidGlassKeyDrawable(
         val halfH = boundsF.height() * 0.5f
         if (halfW <= 1f || halfH <= 1f) return false
 
+        val density = host.resources.displayMetrics.density
         val minHalf = min(halfW, halfH)
-        val rimWidth = when {
-            isCardSurface -> min(minHalf * 0.65f, maxOf(radiusPx * 0.95f, 34f))
-            else -> min(minHalf * 0.72f, maxOf(radiusPx * 0.85f, 24f))
+        val bevel = min(minHalf * 0.72f, (if (isCardSurface) 14f else 11f) * density)
+        val light = VitroOptics.lightDirection(-45f)
+
+        runtime.setFloatUniform("uCenter", boundsF.centerX(), boundsF.centerY())
+        runtime.setFloatUniform("uHalfSize", halfW, halfH)
+        runtime.setFloatUniform("uCornerRadius", radiusPx)
+        runtime.setFloatUniform("uBevel", maxOf(bevel, 6f))
+        runtime.setFloatUniform("uDispersion", if (isCardSurface) 0.045f else 0.035f)
+        runtime.setFloatUniform("uDensity", density)
+        runtime.setFloatUniform("uLight", light.first, light.second)
+        runtime.setFloatUniform("uHighlight", if (isCardSurface) 0.94f else 0.98f)
+        runtime.setFloatUniform(
+            "uTint",
+            0.08f,
+            0.09f,
+            0.12f,
+            when {
+                isCardSurface -> 0.24f
+                isModifier -> 0.22f
+                else -> 0.10f
+            }
+        )
+        runtime.setFloatUniform("uGlow", if (isPressedState) 0.28f else 0f)
+        runtime.setFloatUniform("uTouchOffset", 0f, 0f)
+
+        opticalPaint.shader = runtime
+        canvas.drawRoundRect(boundsF, radiusPx, radiusPx, dropGlowPaint)
+        canvas.drawRoundRect(boundsF, radiusPx, radiusPx, opticalPaint)
+        return true
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun drawVitroKeyLens(
+        canvas: Canvas,
+        host: View,
+        radiusPx: Float,
+        backdropShader: Shader,
+        backdropOpacity: Float
+    ): Boolean {
+        val runtime = (agslShader as? RuntimeShader) ?: runCatching {
+            RuntimeShader(VitroShaders.KeyMaterial).also { agslShader = it }
+        }.getOrElse {
+            agslFailed = true
+            return false
         }
-        val refractionPx = when {
-            isCardSurface -> min(minHalf * 0.48f, 26f)
-            else -> min(minHalf * 0.42f, 18f)
-        }
-        val dispersionPx = if (isCardSurface) 4.2f else 3.0f
+
+        val halfW = boundsF.width() * 0.5f
+        val halfH = boundsF.height() * 0.5f
+        if (halfW <= 1f || halfH <= 1f) return false
+
+        val density = host.resources.displayMetrics.density
+        val minHalf = min(halfW, halfH)
+        val bevel = min(minHalf * 0.72f, (if (isCardSurface) 14f else 11f) * density)
+        val depth = (if (isCardSurface) 22f else 18f) * density
+        val blurStep = (if (isCardSurface) 1.6f else 1.15f) * density
+        val light = VitroOptics.lightDirection(-45f)
 
         runtime.setInputShader("uBackdrop", backdropShader)
         runtime.setFloatUniform("uCenter", boundsF.centerX(), boundsF.centerY())
         runtime.setFloatUniform("uHalfSize", halfW, halfH)
         runtime.setFloatUniform("uViewOffset", viewOffset[0], viewOffset[1])
         runtime.setFloatUniform("uCornerRadius", radiusPx)
-        runtime.setFloatUniform("uRimWidth", maxOf(rimWidth, 8f))
-        runtime.setFloatUniform("uRefractionPx", refractionPx)
-        runtime.setFloatUniform("uDispersionPx", dispersionPx)
-
-        val tintAlpha = when {
-            isCardSurface -> 0.40f
-            isModifier -> 0.44f
-            else -> 0.34f
-        }
-        runtime.setFloatUniform("uTint", 0.04f, 0.05f, 0.07f, tintAlpha)
-        runtime.setFloatUniform("uPressed", if (isPressedState) 1f else 0f)
+        runtime.setFloatUniform("uBevel", maxOf(bevel, 6f))
+        runtime.setFloatUniform("uDepth", depth)
+        runtime.setFloatUniform("uDispersion", if (isCardSurface) 0.045f else 0.032f)
+        runtime.setFloatUniform("uBlurStep", blurStep)
+        runtime.setFloatUniform("uDensity", density)
+        runtime.setFloatUniform("uSaturation", 1.10f)
+        runtime.setFloatUniform("uBrightness", if (isCardSurface) 0.44f else 0.42f)
+        runtime.setFloatUniform("uDark", 1f)
+        runtime.setFloatUniform(
+            "uDimming",
+            when {
+                isCardSurface -> 0.24f
+                isModifier -> 0.26f
+                else -> 0.14f
+            }
+        )
+        runtime.setFloatUniform("uLight", light.first, light.second)
+        runtime.setFloatUniform("uHighlight", if (isCardSurface) 0.92f else 0.96f)
+        runtime.setFloatUniform(
+            "uTint",
+            0.04f,
+            0.05f,
+            0.08f,
+            if (isModifier) 0.16f else 0.05f
+        )
+        runtime.setFloatUniform("uGlow", if (isPressedState) 0.22f else 0f)
         runtime.setFloatUniform("uBackdropAlpha", backdropOpacity.coerceIn(0.25f, 1f))
 
         opticalPaint.shader = runtime
@@ -299,69 +366,4 @@ class LiquidGlassKeyDrawable(
 
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-
-    companion object {
-        private const val KEY_REFRACTION_AGSL = """
-            uniform shader uBackdrop;
-            uniform float2 uCenter;
-            uniform float2 uHalfSize;
-            uniform float2 uViewOffset;
-            uniform float uCornerRadius;
-            uniform float uRimWidth;
-            uniform float uRefractionPx;
-            uniform float uDispersionPx;
-            uniform float4 uTint;
-            uniform float uPressed;
-            uniform float uBackdropAlpha;
-
-            half4 main(float2 fragCoord) {
-                float2 p = fragCoord - uCenter;
-                float2 q = abs(p) - (uHalfSize - uCornerRadius);
-                float2 maxQ = max(q, float2(0.0));
-                float qLen = length(maxQ);
-                float d = qLen + min(max(q.x, q.y), 0.0) - uCornerRadius;
-
-                float aa = clamp(0.5 - d, 0.0, 1.0);
-                if (aa <= 0.0) {
-                    return half4(0.0);
-                }
-
-                float2 g = (qLen > 0.001)
-                    ? (maxQ / qLen)
-                    : (q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
-                float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
-                float2 n = s * g;
-
-                float distInside = max(-d, 0.0);
-                float edgeT = clamp(1.0 - distInside / uRimWidth, 0.0, 1.0);
-                float curve = edgeT * edgeT * (3.0 - 2.0 * edgeT);
-
-                float2 baseCoord = fragCoord + uViewOffset;
-                float2 refractedCoord = baseCoord - n * (curve * uRefractionPx);
-                float2 disp = n * (curve * uDispersionPx);
-
-                half rSample = uBackdrop.eval(refractedCoord + disp).r;
-                half gSample = uBackdrop.eval(refractedCoord).g;
-                half bSample = uBackdrop.eval(refractedCoord - disp).b;
-                half3 glassBg = half3(rSample, gSample, bSample);
-
-                // Subtle contrast lift + translucent smoked-crystal dome veil for legible white labels
-                half3 domeTint = half3(uTint.rgb);
-                half3 col = mix(glassBg, domeTint, half(uTint.a));
-
-                // Diagonal corner specular catchlight (top-left warm/white + bottom-right whisper)
-                float topLeftCatch = clamp(dot(n, float2(-0.707, -0.707)), 0.0, 1.0);
-                float bottomRightCatch = clamp(dot(n, float2(0.707, 0.707)), 0.0, 1.0);
-                float rimBand = pow(edgeT, 1.75);
-                float specular = rimBand * (0.14 + 0.34 * topLeftCatch + 0.22 * bottomRightCatch);
-                col += half3(specular);
-
-                // Bright frosted feedback lift on key press
-                col = mix(col, half3(0.86, 0.92, 1.0), half(uPressed * 0.44));
-
-                float finalAlpha = clamp(mix(0.45, 0.96, uBackdropAlpha) + specular * 0.25, 0.0, 1.0) * aa;
-                return half4(col * finalAlpha, finalAlpha);
-            }
-        """
-    }
 }

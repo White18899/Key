@@ -275,6 +275,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         refreshSuggestionsAsync()
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        applyVisualPreferences(currentInputEditorInfo)
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         recentCharTaps.clear()
@@ -1617,7 +1622,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 val needsLiveWindowBlur = palette.isGlassTheme &&
                     (backdropMode == GlassBackdropMode.LIVE_APP_BLUR || backdropOpacity < 0.92f)
                 if (needsLiveWindowBlur) {
-                    val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) 18f else 12f
+                    val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) 20f else 12f
                     imeWindow.setBackgroundBlurRadius(dpPx(blurDp).toInt())
                 } else {
                     imeWindow.setBackgroundBlurRadius(0)

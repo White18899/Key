@@ -1324,11 +1324,11 @@ class LocalKeyKeyboardView(
             sourceGroup = glassSourceGroup,
             palette = palette,
             cornerRadiusDp = 16f,
-            refractionHeightDp = 12f,
-            refractionOffsetDp = 28f,
-            blurRadius = 1.5f,
-            dispersion = 0.65f,
-            tintAlpha = 0.03f,
+            refractionHeightDp = 11f,
+            refractionOffsetDp = 20f,
+            blurRadius = 2.2f,
+            dispersion = 0.035f,
+            tintAlpha = 0.06f,
             touchGlow = true,
             wrapWidth = true
         )
@@ -1450,11 +1450,11 @@ class LocalKeyKeyboardView(
             sourceGroup = glassSourceGroup,
             palette = palette,
             cornerRadiusDp = 16f,
-            refractionHeightDp = 12f,
-            refractionOffsetDp = 30f,
-            blurRadius = 1.5f,
-            dispersion = 0.65f,
-            tintAlpha = 0.03f,
+            refractionHeightDp = 11f,
+            refractionOffsetDp = 22f,
+            blurRadius = 2.2f,
+            dispersion = 0.035f,
+            tintAlpha = 0.06f,
             touchGlow = true,
             wrapWidth = false
         )
