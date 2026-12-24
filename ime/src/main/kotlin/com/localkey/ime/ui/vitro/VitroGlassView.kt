@@ -117,6 +117,7 @@ class VitroGlassView(
                         canvas = canvas,
                         glass = glass,
                         cornerRadiusPx = cornerRadiusPx,
+                        backdropOpacity = backdropOpacity,
                         touchPressed = interactiveTouchEnabled && touchPressed,
                         touchX = touchX,
                         touchY = touchY
@@ -145,10 +146,16 @@ class VitroGlassView(
             }
         }
 
-        drawFallback(canvas, w.toFloat(), h.toFloat(), liveExternalOnly)
+        drawFallback(canvas, w.toFloat(), h.toFloat(), liveExternalOnly, backdropOpacity)
     }
 
-    private fun drawFallback(canvas: Canvas, w: Float, h: Float, liveExternalOnly: Boolean) {
+    private fun drawFallback(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        liveExternalOnly: Boolean,
+        backdropOpacity: Float
+    ) {
         val shade = VitroGlassShade(
             saturation = glass.saturation,
             veil = glass.brightness.coerceIn(-1f, 1f),
@@ -162,8 +169,13 @@ class VitroGlassView(
         val rgb = floatArrayOf(0.11f, 0.12f, 0.15f)
         shade.through(rgb)
         fallbackBounds.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
+        val fallbackAlpha = if (liveExternalOnly) {
+            (backdropOpacity.coerceIn(0f, 1f) * 180f).toInt().coerceIn(8, 188)
+        } else {
+            (backdropOpacity.coerceIn(0f, 1f) * 210f).toInt().coerceIn(16, 220)
+        }
         fallbackPaint.color = Color.argb(
-            if (liveExternalOnly) 22 else 188,
+            fallbackAlpha,
             (rgb[0] * 255f).toInt().coerceIn(0, 255),
             (rgb[1] * 255f).toInt().coerceIn(0, 255),
             (rgb[2] * 255f).toInt().coerceIn(0, 255)
@@ -204,6 +216,7 @@ class VitroGlassView(
             canvas: Canvas,
             glass: VitroGlass,
             cornerRadiusPx: Float,
+            backdropOpacity: Float,
             touchPressed: Boolean,
             touchX: Float,
             touchY: Float
@@ -228,7 +241,8 @@ class VitroGlassView(
 
             val r = minOf(cornerRadiusPx, minOf(halfW, halfH))
             val light = VitroOptics.lightDirection(glass.lightAngle)
-            val tintAlpha = (glass.dimming * 0.35f + glass.tintAlpha * 0.45f + 0.04f).coerceIn(0.04f, 0.28f)
+            val op = backdropOpacity.coerceIn(0f, 1f)
+            val tintAlpha = (0.01f + op * 0.62f + glass.tintAlpha * 0.25f).coerceIn(0.01f, 0.78f)
             val tx = if (touchPressed) touchX - halfW else 0f
             val ty = if (touchPressed) touchY - halfH else 0f
 
@@ -242,9 +256,9 @@ class VitroGlassView(
             live.setFloatUniform("uHighlight", glass.highlightIntensity)
             live.setFloatUniform(
                 "uTint",
-                if (glass.tintAlpha > 0.01f) Color.red(glass.tintColor) / 255f else 0.06f,
-                if (glass.tintAlpha > 0.01f) Color.green(glass.tintColor) / 255f else 0.07f,
-                if (glass.tintAlpha > 0.01f) Color.blue(glass.tintColor) / 255f else 0.10f,
+                if (glass.tintAlpha > 0.01f) Color.red(glass.tintColor) / 255f else 0.04f,
+                if (glass.tintAlpha > 0.01f) Color.green(glass.tintColor) / 255f else 0.05f,
+                if (glass.tintAlpha > 0.01f) Color.blue(glass.tintColor) / 255f else 0.07f,
                 tintAlpha
             )
             live.setFloatUniform("uGlow", if (touchPressed) VitroOptics.PressGlow + 0.16f else 0f)

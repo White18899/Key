@@ -215,21 +215,30 @@ class LiquidGlassKeyDrawable(
         val host = hostRef?.get() ?: return false
         val backdrop = backdropRef?.get() ?: return false
         val shader = backdrop.getBackdropShader()
+        val opacity = backdrop.getBackdropOpacity()
         if (shader == null) {
-            return drawVitroLiveOverlayLens(canvas, host, radiusPx)
+            return drawVitroLiveOverlayLens(canvas, host, radiusPx, opacity)
         }
         if (!backdrop.computeOffsetFromBackdrop(host, viewOffset)) {
             return false
         }
 
-        return drawVitroKeyLens(canvas, host, radiusPx, shader, backdrop.getBackdropOpacity())
+        return drawVitroKeyLens(
+            canvas = canvas,
+            host = host,
+            radiusPx = radiusPx,
+            backdropShader = shader,
+            backdropOpacity = opacity,
+            blurEnabled = backdrop.isBlurEnabled()
+        )
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun drawVitroLiveOverlayLens(
         canvas: Canvas,
         host: View,
-        radiusPx: Float
+        radiusPx: Float,
+        backdropOpacity: Float
     ): Boolean {
         val runtime = (liveAgslShader as? RuntimeShader) ?: runCatching {
             RuntimeShader(VitroShaders.LiveOverlayMaterial).also { liveAgslShader = it }
@@ -246,6 +255,12 @@ class LiquidGlassKeyDrawable(
         val minHalf = min(halfW, halfH)
         val bevel = min(minHalf * 0.72f, (if (isCardSurface) 14f else 11f) * density)
         val light = VitroOptics.lightDirection(-45f)
+        val op = backdropOpacity.coerceIn(0f, 1f)
+        val keyTintAlpha = when {
+            isCardSurface -> 0.08f + op * 0.52f
+            isModifier -> 0.06f + op * 0.48f
+            else -> 0.02f + op * 0.34f
+        }.coerceIn(0.02f, 0.72f)
 
         runtime.setFloatUniform("uCenter", boundsF.centerX(), boundsF.centerY())
         runtime.setFloatUniform("uHalfSize", halfW, halfH)
@@ -255,17 +270,7 @@ class LiquidGlassKeyDrawable(
         runtime.setFloatUniform("uDensity", density)
         runtime.setFloatUniform("uLight", light.first, light.second)
         runtime.setFloatUniform("uHighlight", if (isCardSurface) 0.94f else 0.98f)
-        runtime.setFloatUniform(
-            "uTint",
-            0.08f,
-            0.09f,
-            0.12f,
-            when {
-                isCardSurface -> 0.24f
-                isModifier -> 0.22f
-                else -> 0.10f
-            }
-        )
+        runtime.setFloatUniform("uTint", 0.06f, 0.07f, 0.10f, keyTintAlpha)
         runtime.setFloatUniform("uGlow", if (isPressedState) 0.28f else 0f)
         runtime.setFloatUniform("uTouchOffset", 0f, 0f)
 
@@ -281,7 +286,8 @@ class LiquidGlassKeyDrawable(
         host: View,
         radiusPx: Float,
         backdropShader: Shader,
-        backdropOpacity: Float
+        backdropOpacity: Float,
+        blurEnabled: Boolean
     ): Boolean {
         val runtime = (agslShader as? RuntimeShader) ?: runCatching {
             RuntimeShader(VitroShaders.KeyMaterial).also { agslShader = it }
@@ -298,7 +304,7 @@ class LiquidGlassKeyDrawable(
         val minHalf = min(halfW, halfH)
         val bevel = min(minHalf * 0.72f, (if (isCardSurface) 14f else 11f) * density)
         val depth = (if (isCardSurface) 22f else 18f) * density
-        val blurStep = (if (isCardSurface) 1.6f else 1.15f) * density
+        val blurStep = if (blurEnabled) (if (isCardSurface) 1.6f else 1.15f) * density else 0f
         val light = VitroOptics.lightDirection(-45f)
 
         runtime.setInputShader("uBackdrop", backdropShader)
@@ -332,7 +338,7 @@ class LiquidGlassKeyDrawable(
             if (isModifier) 0.16f else 0.05f
         )
         runtime.setFloatUniform("uGlow", if (isPressedState) 0.22f else 0f)
-        runtime.setFloatUniform("uBackdropAlpha", backdropOpacity.coerceIn(0.25f, 1f))
+        runtime.setFloatUniform("uBackdropAlpha", backdropOpacity.coerceIn(0f, 1f))
 
         opticalPaint.shader = runtime
 

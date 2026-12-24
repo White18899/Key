@@ -116,6 +116,7 @@ private fun LocalKeyHomeScreen() {
     var selectedTheme by remember { mutableStateOf(imePrefs.getTheme()) }
     var selectedGlassMode by remember { mutableStateOf(imePrefs.getGlassBackdropMode()) }
     var glassOpacity by remember { mutableFloatStateOf(imePrefs.getGlassBackdropOpacity()) }
+    var glassBlurEnabled by remember { mutableStateOf(imePrefs.isGlassBlurEnabled()) }
     var customGlassPhotoExists by remember { mutableStateOf(File(context.filesDir, "liquid_glass_backdrop.jpg").exists()) }
     var glassPhotoStatus by remember { mutableStateOf("") }
     var selectedHeightPreset by remember { mutableStateOf(imePrefs.getHeightPreset()) }
@@ -400,8 +401,28 @@ private fun LocalKeyHomeScreen() {
                                 glassOpacity = next
                                 imePrefs.setGlassBackdropOpacity(next)
                             },
-                            valueRange = 0.25f..1.0f
+                            valueRange = 0.0f..1.0f
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Glass Blur", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    if (glassBlurEnabled) "Frosted blur behind glass & keys" else "Crystal clear refraction (no blur)",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Switch(
+                                checked = glassBlurEnabled,
+                                onCheckedChange = { checked ->
+                                    glassBlurEnabled = checked
+                                    imePrefs.setGlassBlurEnabled(checked)
+                                }
+                            )
+                        }
                         val vitroBackdrop = rememberVitroBackdrop()
                         var previewClear by remember { mutableStateOf(false) }
                         Text("Vitro Optics Preview (Tap pills)", style = MaterialTheme.typography.bodySmall)
@@ -451,11 +472,13 @@ private fun LocalKeyHomeScreen() {
                                 val regularSource = remember { MutableInteractionSource() }
                                 val clearSource = remember { MutableInteractionSource() }
                                 val regularGlass = VitroGlass.Regular.copy(
+                                    blurRadiusDp = if (glassBlurEnabled) VitroGlass.Regular.blurRadiusDp else 0f,
                                     appearance = VitroAppearance.Dark,
                                     dispersion = 0.04f,
                                     isInteractive = true
                                 )
                                 val clearGlass = VitroGlass.Clear.copy(
+                                    blurRadiusDp = if (glassBlurEnabled) VitroGlass.Clear.blurRadiusDp else 0f,
                                     appearance = VitroAppearance.Dark,
                                     dispersion = 0.05f,
                                     dimming = 0.14f,

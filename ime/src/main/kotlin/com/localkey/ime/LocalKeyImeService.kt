@@ -1586,6 +1586,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val backdropMode = imePreferences.getGlassBackdropMode()
         val backdropOpacity = imePreferences.getGlassBackdropOpacity()
         val backdropRevision = imePreferences.getGlassBackdropRevision()
+        val blurEnabled = imePreferences.isGlassBlurEnabled()
         val palette = KeyboardThemePalette.forTheme(theme, this)
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         imeRootContainer?.setLandscapeMode(isLandscape)
@@ -1593,7 +1594,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             enabled = palette.isGlassTheme,
             backdropMode = backdropMode,
             backdropOpacity = backdropOpacity,
-            backdropRevision = backdropRevision
+            backdropRevision = backdropRevision,
+            blurEnabled = blurEnabled
         )
         runCatching {
             val imeWindow = window?.window
@@ -1619,10 +1621,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
             if (imeWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 imeWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                val needsLiveWindowBlur = palette.isGlassTheme &&
+                val needsLiveWindowBlur = palette.isGlassTheme && blurEnabled &&
                     (backdropMode == GlassBackdropMode.LIVE_APP_BLUR || backdropOpacity < 0.92f)
                 if (needsLiveWindowBlur) {
-                    val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) 20f else 12f
+                    val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) {
+                        (10f + backdropOpacity * 16f).coerceIn(10f, 26f)
+                    } else {
+                        12f
+                    }
                     imeWindow.setBackgroundBlurRadius(dpPx(blurDp).toInt())
                 } else {
                     imeWindow.setBackgroundBlurRadius(0)

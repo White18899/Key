@@ -345,7 +345,7 @@ half4 main(float2 fragCoord) {
     float4 tint = uTint;
     float glow = uGlow;
 """ + MaterialShadingBody + """
-    float alpha = clamp(mix(0.62, 0.98, uBackdropAlpha) + edge * 0.22, 0.0, 1.0) * cover;
+    float alpha = clamp(mix(0.14, 0.98, uBackdropAlpha) + edge * 0.22, 0.0, 1.0) * cover;
     return half4(color * alpha, alpha);
 }
 """

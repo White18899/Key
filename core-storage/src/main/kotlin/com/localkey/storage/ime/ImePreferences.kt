@@ -108,10 +108,10 @@ class ImePreferences(context: Context) {
     }
 
     fun getGlassBackdropOpacity(): Float =
-        prefs.getFloat(KEY_GLASS_BACKDROP_OPACITY, 0.85f).coerceIn(0.25f, 1.0f)
+        prefs.getFloat(KEY_GLASS_BACKDROP_OPACITY, 0.55f).coerceIn(0.0f, 1.0f)
 
     fun setGlassBackdropOpacity(opacity: Float) {
-        prefs.edit().putFloat(KEY_GLASS_BACKDROP_OPACITY, opacity.coerceIn(0.25f, 1.0f)).apply()
+        prefs.edit().putFloat(KEY_GLASS_BACKDROP_OPACITY, opacity.coerceIn(0.0f, 1.0f)).apply()
     }
 
     fun getGlassBackdropRevision(): Long =
@@ -119,6 +119,13 @@ class ImePreferences(context: Context) {
 
     fun bumpGlassBackdropRevision() {
         prefs.edit().putLong(KEY_GLASS_BACKDROP_REV, getGlassBackdropRevision() + 1L).apply()
+    }
+
+    fun isGlassBlurEnabled(): Boolean =
+        prefs.getBoolean(KEY_GLASS_BLUR_ENABLED, true)
+
+    fun setGlassBlurEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GLASS_BLUR_ENABLED, enabled).apply()
     }
 
     fun getNgramRevision(): Long =
@@ -176,6 +183,7 @@ class ImePreferences(context: Context) {
         private const val KEY_GLASS_BACKDROP_MODE = "glass_backdrop_mode"
         private const val KEY_GLASS_BACKDROP_OPACITY = "glass_backdrop_opacity"
         private const val KEY_GLASS_BACKDROP_REV = "glass_backdrop_rev"
+        private const val KEY_GLASS_BLUR_ENABLED = "glass_blur_enabled"
         private const val KEY_NGRAM_REVISION = "ngram_revision"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_TOUCH_CALIBRATION = "touch_calibration_dp"

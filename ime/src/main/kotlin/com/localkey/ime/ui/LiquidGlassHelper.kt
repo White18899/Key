@@ -88,6 +88,7 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
     private var backdropOpacity: Float = 0.85f
     private var customPhotoFile: File? = File(context.filesDir, CUSTOM_PHOTO_FILENAME)
     private var backdropRevision: Long = 0L
+    private var blurEnabled: Boolean = true
 
     private val clipPath = Path()
     private val clipRect = RectF()
@@ -115,16 +116,19 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
         mode: GlassBackdropMode,
         opacity: Float,
         revision: Long,
+        blur: Boolean = blurEnabled,
         photoFile: File = File(context.filesDir, CUSTOM_PHOTO_FILENAME)
     ) {
-        val clampedOpacity = opacity.coerceIn(0.25f, 1.0f)
+        val clampedOpacity = opacity.coerceIn(0.0f, 1.0f)
         val changed = mode != backdropMode ||
             clampedOpacity != backdropOpacity ||
             revision != backdropRevision ||
+            blur != blurEnabled ||
             photoFile.absolutePath != customPhotoFile?.absolutePath
         backdropMode = mode
         backdropOpacity = clampedOpacity
         backdropRevision = revision
+        blurEnabled = blur
         customPhotoFile = photoFile
         if (changed) {
             backdropLayer.updateConfig(mode, clampedOpacity, photoFile, revision)
@@ -138,6 +142,8 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
     fun getBackdropOpacity(): Float = backdropOpacity
 
     fun getBackdropMode(): GlassBackdropMode = backdropMode
+
+    fun isBlurEnabled(): Boolean = blurEnabled
 
     /**
      * Computes `(targetViewWinXY - backdropWinXY)` into [outOffset] with zero allocations.
@@ -253,16 +259,16 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             liveScrimPaint.shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
                 intArrayOf(
-                    Color.argb(34, 12, 12, 15),
-                    Color.argb(44, 10, 10, 13),
-                    Color.argb(56, 10, 10, 13)
+                    Color.rgb(12, 13, 18),
+                    Color.rgb(9, 10, 14),
+                    Color.rgb(7, 8, 12)
                 ),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
             liveEdgePaint.shader = LinearGradient(
                 0f, 0f, w.toFloat(), h * 0.22f,
-                intArrayOf(Color.argb(18, 255, 255, 255), Color.TRANSPARENT),
+                intArrayOf(Color.rgb(255, 255, 255), Color.TRANSPARENT),
                 null,
                 Shader.TileMode.CLAMP
             )
@@ -554,14 +560,22 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
         override fun onDraw(canvas: Canvas) {
             if (width <= 0 || height <= 0) return
             if (mode == GlassBackdropMode.LIVE_APP_BLUR || cachedBitmap == null) {
-                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), liveScrimPaint)
+                val scrimAlpha = (opacity.coerceIn(0f, 1f) * 205f).toInt().coerceIn(0, 205)
+                if (scrimAlpha > 0) {
+                    liveScrimPaint.alpha = scrimAlpha
+                    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), liveScrimPaint)
+                }
+                liveEdgePaint.alpha = (10 + opacity.coerceIn(0f, 1f) * 18f).toInt()
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), liveEdgePaint)
                 return
             }
             val bmp = cachedBitmap ?: return
             if (!bmp.isRecycled) {
-                bitmapPaint.alpha = (opacity * 255f).toInt().coerceIn(48, 255)
-                canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
+                val alphaInt = (opacity.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+                if (alphaInt > 0) {
+                    bitmapPaint.alpha = alphaInt
+                    canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
+                }
             }
         }
     }
@@ -617,8 +631,10 @@ object LiquidGlassSurface {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, dm)
 
         val cornerPx = dpPx(cornerRadiusDp)
+        val glassBlurOn = (sourceGroup as? LiquidGlassBackdropCanvas)?.isBlurEnabled() ?: true
+        val effectiveBlurDp = if (glassBlurOn) blurRadius.coerceIn(0f, 8f) else 0f
         val preset = VitroGlass.HeroCapsule.copy(
-            blurRadiusDp = blurRadius.coerceIn(0f, 8f),
+            blurRadiusDp = effectiveBlurDp,
             refractionHeightDp = refractionHeightDp.coerceIn(4f, 24f),
             refractionAmountDp = refractionOffsetDp.coerceIn(8f, 38f),
             dispersion = dispersion.coerceIn(0f, 0.12f),
@@ -682,8 +698,10 @@ object LiquidGlassSurface {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, dm)
 
         val cornerPx = dpPx(cornerRadiusDp)
+        val glassBlurOn = (sourceGroup as? LiquidGlassBackdropCanvas)?.isBlurEnabled() ?: true
+        val effectiveBlurDp = if (glassBlurOn) blurRadius.coerceIn(0f, 8f) else 0f
         val preset = VitroGlass.Dock.copy(
-            blurRadiusDp = blurRadius.coerceIn(0f, 8f),
+            blurRadiusDp = effectiveBlurDp,
             refractionHeightDp = refractionHeightDp.coerceIn(6f, 28f),
             refractionAmountDp = refractionOffsetDp.coerceIn(10f, 40f),
             dispersion = dispersion.coerceIn(0f, 0.12f),
