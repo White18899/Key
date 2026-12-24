@@ -106,19 +106,19 @@ class LiquidGlassKeyDrawable(
                     )
                 }
                 isCardSurface -> intArrayOf(
-                    Color.argb(104, 16, 22, 36),
-                    Color.argb(82, 12, 16, 28),
-                    Color.argb(96, 16, 22, 36)
+                    Color.argb(96, 18, 18, 22),
+                    Color.argb(74, 14, 14, 18),
+                    Color.argb(88, 18, 18, 22)
                 )
                 isModifier -> intArrayOf(
-                    Color.argb(58, 24, 34, 54),
-                    Color.argb(34, 14, 20, 34),
-                    Color.argb(48, 20, 30, 48)
+                    Color.argb(56, 22, 22, 28),
+                    Color.argb(34, 14, 14, 18),
+                    Color.argb(46, 20, 20, 26)
                 )
                 else -> intArrayOf(
-                    Color.argb(46, 255, 255, 255),
-                    Color.argb(22, 232, 242, 255),
-                    Color.argb(32, 196, 218, 248)
+                    Color.argb(42, 255, 255, 255),
+                    Color.argb(20, 245, 246, 250),
+                    Color.argb(30, 232, 234, 240)
                 )
             },
             floatArrayOf(0f, 0.5f, 1f),
@@ -136,16 +136,15 @@ class LiquidGlassKeyDrawable(
             Shader.TileMode.CLAMP
         )
 
-        // Wide, soft corner light: bright pearlescent mist at top-left & bottom-right corners,
-        // fading silently along the middle edges just like iOS/OriginOS Liquid Glass folders.
+        // Wide, soft corner light: pure neutral white mist at top-left & bottom-right corners
         softLightPaint.shader = LinearGradient(
             l, t, ri, b,
             intArrayOf(
-                Color.argb(if (isAccent) 168 else if (strokeOnly) 125 else 142, 255, 255, 255),
-                Color.argb(38, 226, 240, 255),
-                Color.argb(6, 200, 224, 255),
-                Color.argb(34, 188, 224, 255),
-                Color.argb(if (strokeOnly) 96 else 112, 228, 244, 255)
+                Color.argb(if (isAccent) 168 else if (strokeOnly) 122 else 138, 255, 255, 255),
+                Color.argb(36, 245, 246, 250),
+                Color.argb(6, 235, 236, 240),
+                Color.argb(32, 240, 242, 246),
+                Color.argb(if (strokeOnly) 94 else 108, 255, 255, 255)
             ),
             floatArrayOf(0f, 0.24f, 0.52f, 0.78f, 1f),
             Shader.TileMode.CLAMP
@@ -154,11 +153,11 @@ class LiquidGlassKeyDrawable(
         whisperRimPaint.shader = LinearGradient(
             l, t, ri, b,
             intArrayOf(
-                Color.argb(if (strokeOnly) 115 else 96, 255, 255, 255),
-                Color.argb(16, 255, 255, 255),
+                Color.argb(if (strokeOnly) 110 else 92, 255, 255, 255),
+                Color.argb(14, 255, 255, 255),
                 Color.TRANSPARENT,
-                Color.argb(14, 210, 235, 255),
-                Color.argb(if (strokeOnly) 85 else 72, 220, 240, 255)
+                Color.argb(12, 255, 255, 255),
+                Color.argb(if (strokeOnly) 82 else 70, 255, 255, 255)
             ),
             floatArrayOf(0f, 0.22f, 0.52f, 0.80f, 1f),
             Shader.TileMode.CLAMP

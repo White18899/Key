@@ -143,38 +143,29 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
 
-            // Deep, clean smoked-glass crystal base matching the home-screen folders/dock
+            // Neutral clear smoked-crystal base matching home-screen widgets with zero blue cast
             basePaint.shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
                 intArrayOf(
-                    Color.argb(46, 10, 14, 22),
-                    Color.argb(56, 8, 12, 20),
-                    Color.argb(70, 8, 12, 20)
+                    Color.argb(34, 12, 12, 15),
+                    Color.argb(44, 10, 10, 13),
+                    Color.argb(56, 10, 10, 13)
                 ),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
 
             orb1Paint.shader = LinearGradient(
-                0f, 0f, w.toFloat(), h * 0.25f,
+                0f, 0f, w.toFloat(), h * 0.22f,
                 intArrayOf(
-                    Color.argb(26, 235, 244, 255),
+                    Color.argb(18, 255, 255, 255),
                     Color.TRANSPARENT
                 ),
                 null,
                 Shader.TileMode.CLAMP
             )
 
-            orb2Paint.shader = LinearGradient(
-                w.toFloat(), h.toFloat(), w * 0.35f, h * 0.65f,
-                intArrayOf(
-                    Color.argb(22, 180, 214, 255),
-                    Color.TRANSPARENT
-                ),
-                null,
-                Shader.TileMode.CLAMP
-            )
-
+            orb2Paint.shader = null
             ribbonPaint.shader = null
         }
 
@@ -182,7 +173,6 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             if (width <= 0 || height <= 0) return
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), basePaint)
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), orb1Paint)
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), orb2Paint)
         }
     }
 }
@@ -355,9 +345,9 @@ object LiquidGlassSurface {
             setRefractionOffset(refractionOffsetPx)
             setBlurRadius(blurRadius)
             setDispersion(dispersion)
-            setTintColorRed(0.76f)
-            setTintColorGreen(0.86f)
-            setTintColorBlue(1.0f)
+            setTintColorRed(0.96f)
+            setTintColorGreen(0.97f)
+            setTintColorBlue(0.99f)
             setTintAlpha(tintAlpha)
             setDraggableEnabled(false)
             setElasticEnabled(false)

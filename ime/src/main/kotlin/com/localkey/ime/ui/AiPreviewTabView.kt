@@ -86,7 +86,7 @@ class AiPreviewTabView(
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(
-                    if (useGlass) Color.argb(82, 14, 21, 36) else palette.surfaceCardBg
+                    if (useGlass) Color.argb(66, 16, 16, 20) else palette.surfaceCardBg
                 )
                 if (!useGlass) {
                     setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 175))
@@ -122,12 +122,12 @@ class AiPreviewTabView(
             foreground = card,
             sourceGroup = glassSourceGroup,
             palette = palette,
-            cornerRadiusDp = 14f,
+            cornerRadiusDp = 18f,
             refractionHeightDp = 14f,
             refractionOffsetDp = 40f,
-            blurRadius = 18f,
-            dispersion = 0.55f,
-            tintAlpha = 0.14f,
+            blurRadius = 1.5f,
+            dispersion = 0.65f,
+            tintAlpha = 0.03f,
             touchGlow = false
         )
         addView(deckView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -513,8 +513,9 @@ class AiPreviewTabView(
             val glass = palette.isGlassTheme
             setTextColor(
                 when {
+                    selected && glass -> Color.WHITE
                     selected -> palette.accentHighlight
-                    glass -> Color.argb(242, 236, 243, 255)
+                    glass -> Color.argb(242, 244, 245, 248)
                     else -> palette.mutedTextColor
                 }
             )
@@ -527,16 +528,16 @@ class AiPreviewTabView(
                 cornerRadius = 999f
                 setColor(
                     when {
-                        selected && glass -> Color.argb(152, 34, 76, 134)
+                        selected && glass -> Color.argb(122, 66, 128, 214)
                         selected -> palette.accentContainerBg
-                        glass -> Color.argb(112, 16, 26, 46)
+                        glass -> Color.argb(92, 18, 18, 22)
                         else -> ColorUtils.setAlphaComponent(palette.keyBg, 165)
                     }
                 )
                 if (selected) {
                     setStroke(dp(1), ColorUtils.setAlphaComponent(palette.accentHighlight, 195))
                 } else if (glass) {
-                    setStroke(dp(1), Color.argb(90, 212, 230, 255))
+                    setStroke(dp(1), Color.argb(72, 255, 255, 255))
                 }
             }
             setPadding(dp(11), 0, dp(11), 0)
@@ -550,7 +551,7 @@ class AiPreviewTabView(
         TextView(context).apply {
             text = label
             val glass = palette.isGlassTheme
-            setTextColor(if (glass) Color.argb(242, 236, 243, 255) else palette.mutedTextColor)
+            setTextColor(if (glass) Color.argb(242, 244, 245, 248) else palette.mutedTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (heightDp <= 24) 11f else 12f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
@@ -559,8 +560,8 @@ class AiPreviewTabView(
                 GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 999f
-                    setColor(Color.argb(122, 18, 28, 48))
-                    setStroke(dp(1), Color.argb(95, 212, 230, 255))
+                    setColor(Color.argb(92, 18, 18, 22))
+                    setStroke(dp(1), Color.argb(72, 255, 255, 255))
                 }
             } else {
                 roundedDrawable(

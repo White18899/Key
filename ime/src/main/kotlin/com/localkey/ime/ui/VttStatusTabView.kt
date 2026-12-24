@@ -180,9 +180,9 @@ class VttStatusTabView(
             cornerRadiusDp = 23f,
             refractionHeightDp = 12f,
             refractionOffsetDp = 32f,
-            blurRadius = 16f,
-            dispersion = 0.6f,
-            tintAlpha = 0.14f
+            blurRadius = 1.5f,
+            dispersion = 0.65f,
+            tintAlpha = 0.03f
         )
         modelPill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE

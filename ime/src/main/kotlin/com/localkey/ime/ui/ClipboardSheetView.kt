@@ -89,10 +89,20 @@ class ClipboardSheetView(
                 setColorFilter(if (searchQuery.isNotBlank()) palette.accentHighlight else palette.mutedTextColor)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 setPadding(dp(7), dp(7), dp(7), dp(7))
-                background = roundedDrawable(
-                    if (searchQuery.isNotBlank()) palette.accentContainerBg else palette.modKeyBg,
-                    dp(9).toFloat()
-                )
+                background = if (palette.isGlassTheme) {
+                    palette.keyDrawable(
+                        isModifier = searchQuery.isBlank(),
+                        isAccent = searchQuery.isNotBlank(),
+                        radiusPx = dp(17).toFloat(),
+                        lipPx = dp(1),
+                        pillCorners = true
+                    )
+                } else {
+                    roundedDrawable(
+                        if (searchQuery.isNotBlank()) palette.accentContainerBg else palette.modKeyBg,
+                        dp(9).toFloat()
+                    )
+                }
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     onOpenSearch()
@@ -426,14 +436,24 @@ class ClipboardSheetView(
             typeface = keyTypeface
             gravity = Gravity.CENTER
             maxLines = 1
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 999f
-                setColor(if (accent) palette.accentContainerBg else palette.surfaceCardBg)
-                setStroke(
-                    dp(1),
-                    if (accent) palette.accentHighlight else palette.dividerColor
+            background = if (palette.isGlassTheme) {
+                palette.keyDrawable(
+                    isModifier = !accent,
+                    isAccent = accent,
+                    radiusPx = dp(17).toFloat(),
+                    lipPx = dp(1),
+                    pillCorners = true
                 )
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 999f
+                    setColor(if (accent) palette.accentContainerBg else palette.surfaceCardBg)
+                    setStroke(
+                        dp(1),
+                        if (accent) palette.accentHighlight else palette.dividerColor
+                    )
+                }
             }
             setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener {

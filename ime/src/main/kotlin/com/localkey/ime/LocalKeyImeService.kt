@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -1534,7 +1535,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         imeRootContainer?.setGlassThemeActive(palette.isGlassTheme)
         runCatching {
             val imeWindow = window?.window
-            imeWindow?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            fun dpPx(dp: Float): Float =
+                TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, resources.displayMetrics)
+            if (palette.isGlassTheme && !isLandscape) {
+                val blurShape = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dpPx(34f)
+                    setColor(0x02000000)
+                }
+                imeWindow?.setBackgroundDrawable(blurShape)
+            } else {
+                imeWindow?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            }
             @Suppress("DEPRECATION")
             imeWindow?.navigationBarColor = if (isLandscape || palette.isGlassTheme) {
                 Color.TRANSPARENT
@@ -1543,11 +1555,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
             if (imeWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 imeWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                if (palette.isGlassTheme) {
-                    val blurPx = TypedValue.applyDimension(
-                        TypedValue.COMPLEX_UNIT_DIP, 13f, resources.displayMetrics
-                    ).toInt()
-                    imeWindow.setBackgroundBlurRadius(blurPx)
+                if (palette.isGlassTheme && !isLandscape) {
+                    imeWindow.setBackgroundBlurRadius(dpPx(5f).toInt())
                 } else {
                     imeWindow.setBackgroundBlurRadius(0)
                 }

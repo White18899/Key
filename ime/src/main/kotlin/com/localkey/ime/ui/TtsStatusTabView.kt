@@ -173,7 +173,7 @@ class TtsStatusTabView(
         keyTypeface = newTypeface
         val useGlass = palette.isGlassTheme && glassSourceGroup != null
         val translucentBg = if (useGlass) {
-            Color.argb(82, 16, 24, 40)
+            Color.argb(72, 16, 16, 20)
         } else {
             (palette.topBarBg and 0x00FFFFFF) or (0xC4 shl 24)
         }
@@ -190,12 +190,12 @@ class TtsStatusTabView(
             host = cardHost,
             sourceGroup = glassSourceGroup,
             palette = palette,
-            cornerRadiusDp = 10f,
+            cornerRadiusDp = 14f,
             refractionHeightDp = 12f,
             refractionOffsetDp = 32f,
-            blurRadius = 16f,
-            dispersion = 0.55f,
-            tintAlpha = 0.14f
+            blurRadius = 1.5f,
+            dispersion = 0.6f,
+            tintAlpha = 0.03f
         )
         updateVoiceBadgeStyle()
         speedBadge.setTextColor(palette.accentHighlight)

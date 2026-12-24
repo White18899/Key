@@ -1320,9 +1320,9 @@ class LocalKeyKeyboardView(
             cornerRadiusDp = 16f,
             refractionHeightDp = 12f,
             refractionOffsetDp = 28f,
-            blurRadius = 14f,
-            dispersion = 0.6f,
-            tintAlpha = 0.16f,
+            blurRadius = 1.5f,
+            dispersion = 0.65f,
+            tintAlpha = 0.03f,
             touchGlow = true,
             wrapWidth = true
         )
@@ -1446,9 +1446,9 @@ class LocalKeyKeyboardView(
             cornerRadiusDp = 16f,
             refractionHeightDp = 12f,
             refractionOffsetDp = 30f,
-            blurRadius = 15f,
-            dispersion = 0.6f,
-            tintAlpha = 0.16f,
+            blurRadius = 1.5f,
+            dispersion = 0.65f,
+            tintAlpha = 0.03f,
             touchGlow = true,
             wrapWidth = false
         )
@@ -1525,7 +1525,7 @@ class LocalKeyKeyboardView(
                     else -> palette.textColor
                 }
             )
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (palette.isGlassTheme) 11f else 12f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
             maxLines = 1
@@ -1548,7 +1548,7 @@ class LocalKeyKeyboardView(
                     )
                 }
             }
-            setPadding(dp(6), 0, dp(6), 0)
+            setPadding(dp(if (palette.isGlassTheme) 3 else 6), 0, dp(if (palette.isGlassTheme) 3 else 6), 0)
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onClick()

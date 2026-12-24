@@ -88,11 +88,7 @@ class FloatingImeContainer(
                 LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM
             ).apply {
-                if (isGlassThemeActive) {
-                    setMargins(dp(8), dp(2), dp(8), dp(6))
-                } else {
-                    setMargins(0, 0, 0, 0)
-                }
+                setMargins(0, 0, 0, 0)
             }
             if (isGlassThemeActive) {
                 cardShell.background = GradientDrawable().apply {
@@ -117,11 +113,11 @@ class FloatingImeContainer(
                     context
                 ),
                 cornerRadiusDp = cornerDp,
-                refractionHeightDp = 26f,
-                refractionOffsetDp = 58f,
-                blurRadius = 3.5f,
-                dispersion = 0.90f,
-                tintAlpha = 0.05f,
+                refractionHeightDp = 24f,
+                refractionOffsetDp = 54f,
+                blurRadius = 1.5f,
+                dispersion = 0.85f,
+                tintAlpha = 0.03f,
                 insertGlassAtIndex = 1
             )
             return
@@ -174,11 +170,11 @@ class FloatingImeContainer(
                 context
             ),
             cornerRadiusDp = 26f,
-            refractionHeightDp = 22f,
-            refractionOffsetDp = 48f,
-            blurRadius = 3.5f,
-            dispersion = 0.85f,
-            tintAlpha = 0.05f,
+            refractionHeightDp = 20f,
+            refractionOffsetDp = 46f,
+            blurRadius = 1.5f,
+            dispersion = 0.80f,
+            tintAlpha = 0.03f,
             insertGlassAtIndex = 1
         )
     }
