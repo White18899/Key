@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.localkey.ime"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 29
@@ -26,6 +26,7 @@ dependencies {
     implementation(project(":core-storage"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.recyclerview)
+    implementation(libs.qmdeve.liquidglass)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
 }

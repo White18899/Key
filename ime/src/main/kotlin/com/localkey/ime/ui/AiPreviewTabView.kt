@@ -16,6 +16,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -41,6 +42,7 @@ class AiPreviewTabView(
 
     private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.DYNAMIC_MATERIAL_YOU, context)
     private var keyTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var glassSourceGroup: ViewGroup? = null
     private var currentState = AiPreviewState()
     private var showDiffMarkup = true
     private var streamingTextView: TextView? = null
@@ -49,6 +51,13 @@ class AiPreviewTabView(
         orientation = VERTICAL
         setPadding(dp(6), dp(2), dp(6), dp(6))
         visibility = View.GONE
+    }
+
+    fun setGlassSourceGroup(group: ViewGroup?) {
+        glassSourceGroup = group
+        if (currentState.isVisible) {
+            render(currentState, palette, keyTypeface)
+        }
     }
 
     fun render(
@@ -71,12 +80,17 @@ class AiPreviewTabView(
         removeAllViews()
         streamingTextView = null
 
+        val useGlass = palette.isGlassTheme && glassSourceGroup != null
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(palette.surfaceCardBg)
-                setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 175))
+                setColor(
+                    if (useGlass) Color.argb(82, 14, 21, 36) else palette.surfaceCardBg
+                )
+                if (!useGlass) {
+                    setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 175))
+                }
                 cornerRadius = dp(14).toFloat()
             }
             setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -103,7 +117,20 @@ class AiPreviewTabView(
             AiPreviewStatus.IDLE -> Unit
         }
 
-        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val deckView = LiquidGlassSurface.wrapHeroSurface(
+            context = context,
+            foreground = card,
+            sourceGroup = glassSourceGroup,
+            palette = palette,
+            cornerRadiusDp = 14f,
+            refractionHeightDp = 14f,
+            refractionOffsetDp = 40f,
+            blurRadius = 18f,
+            dispersion = 0.55f,
+            tintAlpha = 0.14f,
+            touchGlow = false
+        )
+        addView(deckView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     fun updateStreaming(rawStream: String) {
@@ -483,7 +510,14 @@ class AiPreviewTabView(
     private fun tonalChip(label: String, selected: Boolean, heightDp: Int, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
-            setTextColor(if (selected) palette.accentHighlight else palette.mutedTextColor)
+            val glass = palette.isGlassTheme
+            setTextColor(
+                when {
+                    selected -> palette.accentHighlight
+                    glass -> Color.argb(242, 236, 243, 255)
+                    else -> palette.mutedTextColor
+                }
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (heightDp <= 24) 11f else 11.5f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
@@ -492,11 +526,17 @@ class AiPreviewTabView(
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 999f
                 setColor(
-                    if (selected) palette.accentContainerBg
-                    else ColorUtils.setAlphaComponent(palette.keyBg, 165)
+                    when {
+                        selected && glass -> Color.argb(152, 34, 76, 134)
+                        selected -> palette.accentContainerBg
+                        glass -> Color.argb(112, 16, 26, 46)
+                        else -> ColorUtils.setAlphaComponent(palette.keyBg, 165)
+                    }
                 )
                 if (selected) {
-                    setStroke(dp(1), ColorUtils.setAlphaComponent(palette.accentHighlight, 170))
+                    setStroke(dp(1), ColorUtils.setAlphaComponent(palette.accentHighlight, 195))
+                } else if (glass) {
+                    setStroke(dp(1), Color.argb(90, 212, 230, 255))
                 }
             }
             setPadding(dp(11), 0, dp(11), 0)
@@ -509,15 +549,25 @@ class AiPreviewTabView(
     private fun ghostPill(label: String, heightDp: Int, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
-            setTextColor(palette.mutedTextColor)
+            val glass = palette.isGlassTheme
+            setTextColor(if (glass) Color.argb(242, 236, 243, 255) else palette.mutedTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (heightDp <= 24) 11f else 12f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
             maxLines = 1
-            background = roundedDrawable(
-                ColorUtils.setAlphaComponent(palette.modKeyBg, 190),
-                999f
-            )
+            background = if (glass) {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 999f
+                    setColor(Color.argb(122, 18, 28, 48))
+                    setStroke(dp(1), Color.argb(95, 212, 230, 255))
+                }
+            } else {
+                roundedDrawable(
+                    ColorUtils.setAlphaComponent(palette.modKeyBg, 190),
+                    999f
+                )
+            }
             setPadding(dp(11), 0, dp(11), 0)
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)

@@ -174,8 +174,9 @@ class MultiTouchKeyboardGrid(
         holder.container.background = palette.keyDrawable(
             isModifier = true,
             isAccent = isCapsLock,
-            radiusPx = dp(6).toFloat(),
-            lipPx = dp(1)
+            radiusPx = dp(if (palette.isGlassTheme) 13 else 6).toFloat(),
+            lipPx = dp(1),
+            pillCorners = palette.isGlassTheme
         )
     }
 
@@ -634,8 +635,8 @@ class MultiTouchKeyboardGrid(
             rows.size >= 5 -> heightPreset.keyHeightDp
             else -> heightPreset.keyHeightDp + 3
         }
-        val rowPadPx = dpF(if (compactHeight) 3f else 4.5f)
-        val keySideMarginPx = dpF(if (compactHeight) 2.25f else 2.75f).coerceAtLeast(1)
+        val rowPadPx = dpF(if (compactHeight) 3f else if (palette.isGlassTheme) 4.8f else 4.5f)
+        val keySideMarginPx = dpF(if (compactHeight) 2.25f else if (palette.isGlassTheme) 3.1f else 2.75f).coerceAtLeast(1)
 
         rows.forEachIndexed { rowIndex, rowSpec ->
             val rowLayout = LinearLayout(context).apply {
@@ -695,9 +696,9 @@ class MultiTouchKeyboardGrid(
         container.background = palette.keyDrawable(
             isModifier = isModifier,
             isAccent = isEnter || (key.role == KeyRole.SHIFT && controller.shiftState == ShiftState.CAPS_LOCK),
-            radiusPx = dp(6).toFloat(),
+            radiusPx = dp(if (palette.isGlassTheme) 13 else 6).toFloat(),
             lipPx = dp(1),
-            pillCorners = isEnter
+            pillCorners = isEnter || (palette.isGlassTheme && (isModifier || key.role == KeyRole.SPACE))
         )
 
         val iconRes = when (key.role) {

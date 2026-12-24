@@ -3,11 +3,13 @@ package com.localkey.ime.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
+import com.localkey.storage.ime.KeyboardTheme
 import kotlin.math.roundToInt
 
 /**
@@ -21,6 +23,9 @@ class FloatingImeContainer(
     val keyboardView: LocalKeyKeyboardView
 ) : FrameLayout(context) {
 
+    private val cardShell = ForegroundSizedFrameLayout(context, keyboardView)
+    val glassBackdrop = LiquidGlassBackdropCanvas(context)
+    private var isGlassThemeActive = false
     private var isLandscape = false
     private var hasCustomOffset = false
 
@@ -28,7 +33,17 @@ class FloatingImeContainer(
         setBackgroundColor(Color.TRANSPARENT)
         clipChildren = false
         clipToPadding = false
-        addView(keyboardView)
+        cardShell.clipChildren = false
+        cardShell.clipToPadding = false
+        cardShell.addView(
+            glassBackdrop,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+        cardShell.addView(
+            keyboardView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        addView(cardShell)
 
         keyboardView.onFloatingDragDelta = { dx, dy ->
             moveFloatingCard(dx, dy)
@@ -38,6 +53,12 @@ class FloatingImeContainer(
             applyFloatingLayout()
         }
         applyFloatingLayout()
+    }
+
+    fun setGlassThemeActive(enabled: Boolean) {
+        isGlassThemeActive = enabled
+        applyFloatingLayout()
+        keyboardView.setGlassSourceGroup(if (enabled) glassBackdrop else null)
     }
 
     fun isFloatingActive(): Boolean = isLandscape
@@ -57,10 +78,48 @@ class FloatingImeContainer(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
             keyboardView.setFloatingMode(false)
-            keyboardView.layoutParams = LayoutParams(
+            val cornerDp = if (isGlassThemeActive) 26f else 0f
+            val cornerPx = if (isGlassThemeActive) dp(26).toFloat() else 0f
+            cardShell.layoutParams = LayoutParams(
                 LayoutParams.MATCH_PARENT,
                 LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM
+            ).apply {
+                if (isGlassThemeActive) {
+                    setMargins(dp(7), dp(2), dp(7), dp(4))
+                } else {
+                    setMargins(0, 0, 0, 0)
+                }
+            }
+            if (isGlassThemeActive) {
+                cardShell.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(Color.TRANSPARENT)
+                    cornerRadius = cornerPx
+                }
+                cardShell.outlineProvider = ViewOutlineProvider.BACKGROUND
+                cardShell.clipToOutline = true
+                cardShell.elevation = dp(10).toFloat()
+            } else {
+                cardShell.background = null
+                cardShell.clipToOutline = false
+                cardShell.elevation = 0f
+            }
+            glassBackdrop.setGlassEnabled(isGlassThemeActive, cornerPx)
+            LiquidGlassSurface.applyGlassCardHost(
+                host = cardShell,
+                sourceGroup = if (isGlassThemeActive) glassBackdrop else null,
+                palette = KeyboardThemePalette.forTheme(
+                    if (isGlassThemeActive) KeyboardTheme.LIQUID_GLASS else KeyboardTheme.MATERIAL_OBSIDIAN,
+                    context
+                ),
+                cornerRadiusDp = cornerDp,
+                refractionHeightDp = 22f,
+                refractionOffsetDp = 52f,
+                blurRadius = 20f,
+                dispersion = 0.85f,
+                tintAlpha = 0.06f,
+                insertGlassAtIndex = 1
             )
             return
         }
@@ -70,7 +129,7 @@ class FloatingImeContainer(
 
         val cardWidth = minOf(dp(384), (dm.widthPixels * 0.56f).roundToInt()).coerceAtLeast(dp(290))
         keyboardView.setFloatingMode(true)
-        val existingLp = keyboardView.layoutParams as? LayoutParams
+        val existingLp = cardShell.layoutParams as? LayoutParams
         val defaultLeft = ((dm.widthPixels - cardWidth) / 2).coerceAtLeast(dp(8))
         val leftMargin = if (hasCustomOffset && existingLp != null) {
             existingLp.leftMargin.coerceIn(dp(8), (dm.widthPixels - cardWidth - dp(8)).coerceAtLeast(dp(8)))
@@ -82,7 +141,7 @@ class FloatingImeContainer(
         } else {
             dp(10)
         }
-        keyboardView.layoutParams = LayoutParams(
+        cardShell.layoutParams = LayoutParams(
             cardWidth,
             LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.START
@@ -90,17 +149,43 @@ class FloatingImeContainer(
             this.leftMargin = leftMargin
             this.bottomMargin = bottomMargin
         }
+        val floatCornerPx = dp(22).toFloat()
+        cardShell.background = if (isGlassThemeActive) {
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(Color.TRANSPARENT)
+                cornerRadius = floatCornerPx
+            }
+        } else null
+        cardShell.outlineProvider = if (isGlassThemeActive) ViewOutlineProvider.BACKGROUND else null
+        cardShell.clipToOutline = isGlassThemeActive
+        glassBackdrop.setGlassEnabled(isGlassThemeActive, floatCornerPx)
+        LiquidGlassSurface.applyGlassCardHost(
+            host = cardShell,
+            sourceGroup = if (isGlassThemeActive) glassBackdrop else null,
+            palette = KeyboardThemePalette.forTheme(
+                if (isGlassThemeActive) KeyboardTheme.LIQUID_GLASS else KeyboardTheme.MATERIAL_OBSIDIAN,
+                context
+            ),
+            cornerRadiusDp = 22f,
+            refractionHeightDp = 20f,
+            refractionOffsetDp = 46f,
+            blurRadius = 18f,
+            dispersion = 0.8f,
+            tintAlpha = 0.06f,
+            insertGlassAtIndex = 1
+        )
     }
 
     private fun moveFloatingCard(dx: Float, dy: Float) {
         if (!isLandscape) return
-        val lp = keyboardView.layoutParams as? LayoutParams ?: return
-        val maxLeft = (width - keyboardView.width - dp(8)).coerceAtLeast(dp(8))
-        val maxBottom = (height - keyboardView.height - dp(8)).coerceAtLeast(dp(8))
+        val lp = cardShell.layoutParams as? LayoutParams ?: return
+        val maxLeft = (width - cardShell.width - dp(8)).coerceAtLeast(dp(8))
+        val maxBottom = (height - cardShell.height - dp(8)).coerceAtLeast(dp(8))
         hasCustomOffset = true
         lp.leftMargin = (lp.leftMargin + dx).roundToInt().coerceIn(dp(8), maxLeft)
         lp.bottomMargin = (lp.bottomMargin - dy).roundToInt().coerceIn(dp(8), maxBottom)
-        keyboardView.layoutParams = lp
+        cardShell.layoutParams = lp
     }
 
     private fun dp(value: Int): Int =

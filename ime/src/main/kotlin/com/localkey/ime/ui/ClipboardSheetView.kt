@@ -257,14 +257,24 @@ class ClipboardSheetView(
         val insights = ClipboardAnalyzer.analyze(item.text, item.createdAtMs, nowMs)
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(palette.keyBg)
-                setStroke(
-                    dp(1),
-                    if (item.isPinned) palette.accentHighlight else palette.dividerColor
+            background = if (palette.isGlassTheme) {
+                palette.keyDrawable(
+                    isModifier = false,
+                    isAccent = item.isPinned,
+                    radiusPx = dp(14).toFloat(),
+                    lipPx = dp(1),
+                    isCardSurface = !item.isPinned
                 )
-                cornerRadius = dp(12).toFloat()
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(palette.keyBg)
+                    setStroke(
+                        dp(1),
+                        if (item.isPinned) palette.accentHighlight else palette.dividerColor
+                    )
+                    cornerRadius = dp(12).toFloat()
+                }
             }
             setPadding(dp(9), dp(8), dp(7), dp(6))
             setOnClickListener {

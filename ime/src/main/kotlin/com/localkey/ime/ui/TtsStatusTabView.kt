@@ -10,6 +10,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -32,7 +34,9 @@ class TtsStatusTabView(
 
     private var palette = KeyboardThemePalette.forTheme(com.localkey.storage.ime.KeyboardTheme.DYNAMIC_MATERIAL_YOU, context)
     private var keyTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var glassSourceGroup: ViewGroup? = null
 
+    private val cardHost: ForegroundSizedFrameLayout
     private val card: LinearLayout
     private val voiceBadge: TextView
     private val speedBadge: TextView
@@ -55,6 +59,10 @@ class TtsStatusTabView(
         card = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(10), dp(7), dp(10), dp(7))
+        }
+        cardHost = ForegroundSizedFrameLayout(context, card).apply {
+            clipToPadding = false
+            clipChildren = true
         }
 
         val headerRow = LinearLayout(context).apply {
@@ -144,21 +152,51 @@ class TtsStatusTabView(
         }
         card.addView(segmentText)
 
-        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        cardHost.addView(
+            card,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        addView(cardHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        applyPalette(palette, keyTypeface)
+    }
+
+    fun setGlassSourceGroup(group: ViewGroup?) {
+        glassSourceGroup = group
         applyPalette(palette, keyTypeface)
     }
 
     fun applyPalette(newPalette: KeyboardThemePalette, newTypeface: Typeface) {
         palette = newPalette
         keyTypeface = newTypeface
-        val translucentBg = (palette.topBarBg and 0x00FFFFFF) or (0xC4 shl 24)
+        val useGlass = palette.isGlassTheme && glassSourceGroup != null
+        val translucentBg = if (useGlass) {
+            Color.argb(82, 16, 24, 40)
+        } else {
+            (palette.topBarBg and 0x00FFFFFF) or (0xC4 shl 24)
+        }
         val translucentBorder = (palette.dividerColor and 0x00FFFFFF) or (0xD0 shl 24)
         card.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(translucentBg)
-            setStroke(dp(1), translucentBorder)
+            if (!useGlass) {
+                setStroke(dp(1), translucentBorder)
+            }
             cornerRadius = dp(10).toFloat()
         }
+        LiquidGlassSurface.applyGlassCardHost(
+            host = cardHost,
+            sourceGroup = glassSourceGroup,
+            palette = palette,
+            cornerRadiusDp = 10f,
+            refractionHeightDp = 12f,
+            refractionOffsetDp = 32f,
+            blurRadius = 16f,
+            dispersion = 0.55f,
+            tintAlpha = 0.14f
+        )
         updateVoiceBadgeStyle()
         speedBadge.setTextColor(palette.accentHighlight)
         speedBadge.background = GradientDrawable().apply {

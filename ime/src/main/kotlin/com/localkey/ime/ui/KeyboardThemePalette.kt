@@ -31,16 +31,32 @@ data class KeyboardThemePalette(
     val dividerColor: Int,
     val popupBg: Int,
     val drawKeyBoxes: Boolean,
-    val successColor: Int = Color.parseColor("#6EE7B7"),
-    val dangerColor: Int = Color.parseColor("#F87171")
+    val successColor: Int = 0xFF6EE7B7.toInt(),
+    val dangerColor: Int = 0xFFF87171.toInt()
 ) {
+    val isGlassTheme: Boolean
+        get() = theme == KeyboardTheme.LIQUID_GLASS
+
     fun keyDrawable(
         isModifier: Boolean,
         isAccent: Boolean,
         radiusPx: Float,
         lipPx: Int,
-        pillCorners: Boolean = false
+        pillCorners: Boolean = false,
+        isCardSurface: Boolean = false
     ): Drawable {
+        if (isGlassTheme) {
+            val softRadius = maxOf(radiusPx, lipPx * 13f)
+            return LiquidGlassKeyDrawable(
+                cornerRadiusPx = softRadius,
+                isModifier = isModifier,
+                isAccent = isAccent,
+                isCardSurface = isCardSurface,
+                pillCorners = pillCorners,
+                accentColor = accentBg,
+                strokeWidthPx = maxOf(lipPx * 1.45f, 2.2f)
+            )
+        }
         if (!drawKeyBoxes && !isModifier && !isAccent) {
             return stateDrawable(
                 normal = Color.TRANSPARENT,
@@ -81,6 +97,14 @@ data class KeyboardThemePalette(
     }
 
     private fun layeredKey(fill: Int, lip: Int, radiusPx: Float, lipPx: Int): Drawable {
+        if (isGlassTheme) {
+            return GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(fill)
+                setStroke(maxOf(lipPx, 1), Color.argb(66, 224, 238, 255))
+                cornerRadius = radiusPx
+            }
+        }
         if (lipPx <= 0 || lip == Color.TRANSPARENT) {
             return GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -112,6 +136,27 @@ data class KeyboardThemePalette(
                     obsidianGraphite(KeyboardTheme.DYNAMIC_MATERIAL_YOU)
                 }
             }
+            KeyboardTheme.LIQUID_GLASS -> KeyboardThemePalette(
+                theme = theme,
+                background = 0x260E1628,
+                topBarBg = 0x00000000,
+                surfaceCardBg = 0x5C162238,
+                keyBg = 0x28FFFFFF,
+                keyPressedBg = 0x68FFFFFF,
+                keyLipColor = 0x4CE2F0FF,
+                modKeyBg = 0x2AA8C7FA,
+                modKeyPressedBg = 0x5EA8C7FA,
+                accentBg = 0xFF90C2FF.toInt(),
+                accentPressedBg = 0xFFB8D9FF.toInt(),
+                accentOnColor = 0xFF081B36.toInt(),
+                accentContainerBg = 0x4E284D7E,
+                accentHighlight = 0xFFC8E2FF.toInt(),
+                textColor = 0xFFFCFDFF.toInt(),
+                mutedTextColor = 0xFFE6F0FF.toInt(),
+                dividerColor = 0x66DCEBFF,
+                popupBg = 0x991A263D.toInt(),
+                drawKeyBoxes = true
+            )
             KeyboardTheme.MATERIAL_OBSIDIAN -> obsidianGraphite(KeyboardTheme.MATERIAL_OBSIDIAN)
             KeyboardTheme.AMOLED_BLACK -> KeyboardThemePalette(
                 theme = theme,
@@ -159,23 +204,23 @@ data class KeyboardThemePalette(
 
         private fun obsidianGraphite(theme: KeyboardTheme): KeyboardThemePalette = KeyboardThemePalette(
             theme = theme,
-            background = Color.parseColor("#121317"),
-            topBarBg = Color.parseColor("#16181D"),
-            surfaceCardBg = Color.parseColor("#1C1F26"),
-            keyBg = Color.parseColor("#282B33"),
-            keyPressedBg = Color.parseColor("#393E49"),
-            keyLipColor = Color.parseColor("#0B0C0F"),
-            modKeyBg = Color.parseColor("#1D2027"),
-            modKeyPressedBg = Color.parseColor("#2C303A"),
-            accentBg = Color.parseColor("#A8C7FA"),
-            accentPressedBg = Color.parseColor("#C2D8FC"),
-            accentOnColor = Color.parseColor("#0A1D3B"),
-            accentContainerBg = Color.parseColor("#242E3F"),
-            accentHighlight = Color.parseColor("#A8C7FA"),
-            textColor = Color.parseColor("#F1F3F6"),
-            mutedTextColor = Color.parseColor("#939AA8"),
-            dividerColor = Color.parseColor("#272B35"),
-            popupBg = Color.parseColor("#323744"),
+            background = 0xFF121317.toInt(),
+            topBarBg = 0xFF16181D.toInt(),
+            surfaceCardBg = 0xFF1C1F26.toInt(),
+            keyBg = 0xFF282B33.toInt(),
+            keyPressedBg = 0xFF393E49.toInt(),
+            keyLipColor = 0xFF0B0C0F.toInt(),
+            modKeyBg = 0xFF1D2027.toInt(),
+            modKeyPressedBg = 0xFF2C303A.toInt(),
+            accentBg = 0xFFA8C7FA.toInt(),
+            accentPressedBg = 0xFFC2D8FC.toInt(),
+            accentOnColor = 0xFF0A1D3B.toInt(),
+            accentContainerBg = 0xFF242E3F.toInt(),
+            accentHighlight = 0xFFA8C7FA.toInt(),
+            textColor = 0xFFF1F3F6.toInt(),
+            mutedTextColor = 0xFF939AA8.toInt(),
+            dividerColor = 0xFF272B35.toInt(),
+            popupBg = 0xFF323744.toInt(),
             drawKeyBoxes = true
         )
 

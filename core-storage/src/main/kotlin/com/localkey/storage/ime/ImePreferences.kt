@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 
 enum class KeyboardTheme(val id: String, val displayName: String) {
     DYNAMIC_MATERIAL_YOU("dynamic", "Dynamic (Material You)"),
+    LIQUID_GLASS("liquid_glass", "Liquid Glass (Refractive)"),
     MATERIAL_OBSIDIAN("obsidian", "Graphite Obsidian"),
     AMOLED_BLACK("amoled", "AMOLED Pure Black"),
     MINIMAL_BORDERLESS("borderless", "Minimal Borderless");

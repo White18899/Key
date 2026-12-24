@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -33,7 +34,9 @@ class VttStatusTabView(
 
     private var palette = KeyboardThemePalette.forTheme(KeyboardTheme.DYNAMIC_MATERIAL_YOU, context)
     private var keyTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var glassSourceGroup: ViewGroup? = null
 
+    private val cardHost: ForegroundSizedFrameLayout
     private val card: LinearLayout
     private val modelPill: LinearLayout
     private val stateDot: View
@@ -56,6 +59,10 @@ class VttStatusTabView(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        cardHost = ForegroundSizedFrameLayout(context, card).apply {
+            clipToPadding = false
+            clipChildren = true
         }
 
         modelPill = LinearLayout(context).apply {
@@ -131,7 +138,19 @@ class VttStatusTabView(
         }
         card.addView(closeIcon, LayoutParams(dp(32), dp(32)))
 
-        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
+        cardHost.addView(
+            card,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        addView(cardHost, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
+        applyPalette(palette, keyTypeface)
+    }
+
+    fun setGlassSourceGroup(group: ViewGroup?) {
+        glassSourceGroup = group
         applyPalette(palette, keyTypeface)
     }
 
@@ -139,12 +158,32 @@ class VttStatusTabView(
         palette = newPalette
         keyTypeface = newTypeface
 
+        val useGlass = palette.isGlassTheme && glassSourceGroup != null
         card.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(ColorUtils.setAlphaComponent(palette.surfaceCardBg, 244))
-            setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 185))
+            setColor(
+                if (useGlass) {
+                    ColorUtils.setAlphaComponent(palette.surfaceCardBg, 88)
+                } else {
+                    ColorUtils.setAlphaComponent(palette.surfaceCardBg, 244)
+                }
+            )
+            if (!useGlass) {
+                setStroke(dp(1), ColorUtils.setAlphaComponent(palette.dividerColor, 185))
+            }
             cornerRadius = 999f
         }
+        LiquidGlassSurface.applyGlassCardHost(
+            host = cardHost,
+            sourceGroup = glassSourceGroup,
+            palette = palette,
+            cornerRadiusDp = 23f,
+            refractionHeightDp = 12f,
+            refractionOffsetDp = 32f,
+            blurRadius = 16f,
+            dispersion = 0.6f,
+            tintAlpha = 0.14f
+        )
         modelPill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(palette.keyBg)

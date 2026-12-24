@@ -10,11 +10,14 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.core.content.ContextCompat
 import com.localkey.ai.ILocalAiService
@@ -1528,10 +1531,27 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val palette = KeyboardThemePalette.forTheme(theme, this)
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         imeRootContainer?.setLandscapeMode(isLandscape)
+        imeRootContainer?.setGlassThemeActive(palette.isGlassTheme)
         runCatching {
-            window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            val imeWindow = window?.window
+            imeWindow?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             @Suppress("DEPRECATION")
-            window?.window?.navigationBarColor = if (isLandscape) Color.TRANSPARENT else palette.background
+            imeWindow?.navigationBarColor = if (isLandscape || palette.isGlassTheme) {
+                Color.TRANSPARENT
+            } else {
+                palette.background
+            }
+            if (imeWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                imeWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                if (palette.isGlassTheme) {
+                    val blurPx = TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP, 36f, resources.displayMetrics
+                    ).toInt()
+                    imeWindow.setBackgroundBlurRadius(blurPx)
+                } else {
+                    imeWindow.setBackgroundBlurRadius(0)
+                }
+            }
         }
         keyboardView?.applyConfig(
             theme = theme,

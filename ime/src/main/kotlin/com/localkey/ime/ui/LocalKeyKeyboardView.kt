@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -131,6 +132,7 @@ class LocalKeyKeyboardView(
     var onFloatingRecenter: (() -> Unit)? = null
 
     private var isFloatingMode = false
+    private var glassSourceGroup: ViewGroup? = null
     private var lastNavBottomInsetPx = 0
     private var showAiDrawer = false
     private var hasTypedInField = false
@@ -277,6 +279,15 @@ class LocalKeyKeyboardView(
         renderKeyboardBody()
     }
 
+    fun setGlassSourceGroup(group: ViewGroup?) {
+        glassSourceGroup = group
+        aiPreviewTabView.setGlassSourceGroup(group)
+        ttsStatusTabView.setGlassSourceGroup(group)
+        vttStatusTabView.setGlassSourceGroup(group)
+        applyModeAppearance()
+        renderTopStrip()
+    }
+
     fun setFloatingMode(enabled: Boolean) {
         if (isFloatingMode == enabled) return
         isFloatingMode = enabled
@@ -286,6 +297,25 @@ class LocalKeyKeyboardView(
     }
 
     private fun applyModeAppearance() {
+        val glass = palette.isGlassTheme
+        if (glass) {
+            background = null
+            clipToOutline = false
+            elevation = 0f
+            if (isFloatingMode) {
+                setPadding(dp(5), dp(4), dp(5), dp(2))
+                dragHandleBar.visibility = View.VISIBLE
+                dragHandleBar.setBackgroundColor(Color.TRANSPARENT)
+                dragHandlePill.background = roundedDrawable(palette.mutedTextColor, dp(3).toFloat())
+                dragHandlePill.alpha = 0.65f
+                (topStripContainer.layoutParams as? LayoutParams)?.height = dp(38)
+            } else {
+                setPadding(dp(4), dp(5), dp(4), maxOf(lastNavBottomInsetPx, dp(36)))
+                dragHandleBar.visibility = View.GONE
+                (topStripContainer.layoutParams as? LayoutParams)?.height = dp(44)
+            }
+            return
+        }
         if (isFloatingMode) {
             val translucentCard = (palette.background and 0x00FFFFFF) or (0xD8 shl 24)
             background = GradientDrawable().apply {
@@ -332,10 +362,10 @@ class LocalKeyKeyboardView(
         this.oneHandedMode = oneHandedMode
         enterAction = action
         recentEmojis = recents
-        setBackgroundColor(palette.background)
-        topStripContainer.setBackgroundColor(palette.topBarBg)
-        transientBanner.setBackgroundColor(palette.topBarBg)
-        inlineSearchBar.setBackgroundColor(palette.topBarBg)
+        val topTint = if (palette.isGlassTheme) Color.TRANSPARENT else palette.topBarBg
+        topStripContainer.setBackgroundColor(topTint)
+        transientBanner.setBackgroundColor(topTint)
+        inlineSearchBar.setBackgroundColor(topTint)
         applyModeAppearance()
         renderTopStrip()
         aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
@@ -664,11 +694,21 @@ class LocalKeyKeyboardView(
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(3), dp(3), dp(3), dp(3))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    setColor(palette.surfaceCardBg)
-                    setStroke(dp(1), Color.argb(150, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
-                    cornerRadius = 999f
+                background = if (palette.isGlassTheme) {
+                    palette.keyDrawable(
+                        isModifier = true,
+                        isAccent = false,
+                        radiusPx = dp(17).toFloat(),
+                        lipPx = dp(1),
+                        pillCorners = true
+                    )
+                } else {
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        setColor(palette.surfaceCardBg)
+                        setStroke(dp(1), Color.argb(150, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
+                        cornerRadius = 999f
+                    }
                 }
             }
             AiPreviewMode.entries.forEach { mode ->
@@ -680,17 +720,34 @@ class LocalKeyKeyboardView(
                 }
                 val seg = TextView(context).apply {
                     text = label
-                    setTextColor(if (selected) palette.accentHighlight else palette.mutedTextColor)
+                    setTextColor(
+                        when {
+                            selected && palette.isGlassTheme -> palette.accentOnColor
+                            selected -> palette.accentHighlight
+                            palette.isGlassTheme -> palette.textColor
+                            else -> palette.mutedTextColor
+                        }
+                    )
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     typeface = keyTypeface
                     gravity = Gravity.CENTER
                     maxLines = 1
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = 999f
-                        setColor(if (selected) palette.accentContainerBg else Color.TRANSPARENT)
-                        if (selected) {
-                            setStroke(dp(1), Color.argb(155, Color.red(palette.accentHighlight), Color.green(palette.accentHighlight), Color.blue(palette.accentHighlight)))
+                    background = if (selected && palette.isGlassTheme) {
+                        palette.keyDrawable(
+                            isModifier = false,
+                            isAccent = true,
+                            radiusPx = dp(14).toFloat(),
+                            lipPx = dp(1),
+                            pillCorners = true
+                        )
+                    } else {
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 999f
+                            setColor(if (selected) palette.accentContainerBg else Color.TRANSPARENT)
+                            if (selected) {
+                                setStroke(dp(1), Color.argb(155, Color.red(palette.accentHighlight), Color.green(palette.accentHighlight), Color.blue(palette.accentHighlight)))
+                            }
                         }
                     }
                     setOnClickListener {
@@ -706,16 +763,26 @@ class LocalKeyKeyboardView(
             )
             val modelBadge = TextView(context).apply {
                 text = "$activeLlmLabel ▾"
-                setTextColor(palette.mutedTextColor)
+                setTextColor(if (palette.isGlassTheme) palette.textColor else palette.mutedTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = keyTypeface
                 gravity = Gravity.CENTER
                 maxLines = 1
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    setColor(palette.surfaceCardBg)
-                    setStroke(dp(1), Color.argb(145, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
-                    cornerRadius = 999f
+                background = if (palette.isGlassTheme) {
+                    palette.keyDrawable(
+                        isModifier = true,
+                        isAccent = false,
+                        radiusPx = dp(16).toFloat(),
+                        lipPx = dp(1),
+                        pillCorners = true
+                    )
+                } else {
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        setColor(palette.surfaceCardBg)
+                        setStroke(dp(1), Color.argb(145, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
+                        cornerRadius = 999f
+                    }
                 }
                 setPadding(dp(8), 0, dp(8), 0)
                 setOnClickListener {
@@ -1048,12 +1115,22 @@ class LocalKeyKeyboardView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
             typeface = keyCapTypeface
             gravity = Gravity.CENTER
-            background = roundedDrawable(palette.popupBg, dp(10).toFloat())
+            background = if (palette.isGlassTheme) {
+                palette.keyDrawable(
+                    isModifier = false,
+                    isAccent = false,
+                    radiusPx = dp(18).toFloat(),
+                    lipPx = dp(1),
+                    isCardSurface = true
+                )
+            } else {
+                roundedDrawable(palette.popupBg, dp(10).toFloat())
+            }
         }
-        val width = maxOf(anchor.width, dp(42))
-        val height = dp(52)
+        val width = maxOf(anchor.width + if (palette.isGlassTheme) dp(6) else 0, dp(46))
+        val height = dp(54)
         val popup = PopupWindow(bubble, width, height, false).apply {
-            elevation = dp(6).toFloat()
+            elevation = dp(8).toFloat()
             isTouchable = false
         }
         val xOff = (anchor.width - width) / 2
@@ -1066,8 +1143,19 @@ class LocalKeyKeyboardView(
         dismissAlternatesPopup()
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
-            background = roundedDrawable(palette.popupBg, dp(10).toFloat())
-            setPadding(dp(6), dp(4), dp(6), dp(4))
+            background = if (palette.isGlassTheme) {
+                palette.keyDrawable(
+                    isModifier = false,
+                    isAccent = false,
+                    radiusPx = dp(18).toFloat(),
+                    lipPx = dp(1),
+                    pillCorners = true,
+                    isCardSurface = true
+                )
+            } else {
+                roundedDrawable(palette.popupBg, dp(10).toFloat())
+            }
+            setPadding(dp(8), dp(5), dp(8), dp(5))
         }
         alternates.forEach { alt ->
             val tv = TextView(context).apply {
@@ -1181,24 +1269,26 @@ class LocalKeyKeyboardView(
         return root
     }
 
-    private fun aiTriggerCapsule(onClick: () -> Unit): LinearLayout =
-        LinearLayout(context).apply {
+    private fun aiTriggerCapsule(onClick: () -> Unit): View {
+        val pill = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(10), 0, dp(11), 0)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(palette.accentContainerBg)
-                setStroke(
-                    dp(1),
-                    Color.argb(
-                        115,
-                        Color.red(palette.accentHighlight),
-                        Color.green(palette.accentHighlight),
-                        Color.blue(palette.accentHighlight)
+            if (!palette.isGlassTheme || glassSourceGroup == null) {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(palette.accentContainerBg)
+                    setStroke(
+                        dp(1),
+                        Color.argb(
+                            115,
+                            Color.red(palette.accentHighlight),
+                            Color.green(palette.accentHighlight),
+                            Color.blue(palette.accentHighlight)
+                        )
                     )
-                )
-                cornerRadius = 999f
+                    cornerRadius = 999f
+                }
             }
             addView(
                 ImageView(context).apply {
@@ -1222,6 +1312,21 @@ class LocalKeyKeyboardView(
                 onClick()
             }
         }
+        return LiquidGlassSurface.wrapHeroSurface(
+            context = context,
+            foreground = pill,
+            sourceGroup = glassSourceGroup,
+            palette = palette,
+            cornerRadiusDp = 16f,
+            refractionHeightDp = 12f,
+            refractionOffsetDp = 28f,
+            blurRadius = 14f,
+            dispersion = 0.6f,
+            tintAlpha = 0.16f,
+            touchGlow = true,
+            wrapWidth = true
+        )
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun micCircleButton(active: Boolean, onClick: () -> Unit): ImageView =
@@ -1281,23 +1386,25 @@ class LocalKeyKeyboardView(
             }
         }
 
-    private fun buildFreshReplyCapsule(clipText: String): LinearLayout =
-        LinearLayout(context).apply {
+    private fun buildFreshReplyCapsule(clipText: String): View {
+        val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 999f
-                setColor(palette.accentContainerBg)
-                setStroke(
-                    dp(1),
-                    Color.argb(
-                        170,
-                        Color.red(palette.accentHighlight),
-                        Color.green(palette.accentHighlight),
-                        Color.blue(palette.accentHighlight)
+            if (!palette.isGlassTheme || glassSourceGroup == null) {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 999f
+                    setColor(palette.accentContainerBg)
+                    setStroke(
+                        dp(1),
+                        Color.argb(
+                            170,
+                            Color.red(palette.accentHighlight),
+                            Color.green(palette.accentHighlight),
+                            Color.blue(palette.accentHighlight)
+                        )
                     )
-                )
+                }
             }
             setPadding(dp(10), 0, dp(4), 0)
             val snippet = clipText.replace('\n', ' ').trim()
@@ -1331,8 +1438,34 @@ class LocalKeyKeyboardView(
                 LayoutParams(dp(26), dp(26))
             )
         }
+        return LiquidGlassSurface.wrapHeroSurface(
+            context = context,
+            foreground = row,
+            sourceGroup = glassSourceGroup,
+            palette = palette,
+            cornerRadiusDp = 16f,
+            refractionHeightDp = 12f,
+            refractionOffsetDp = 30f,
+            blurRadius = 15f,
+            dispersion = 0.6f,
+            tintAlpha = 0.16f,
+            touchGlow = true,
+            wrapWidth = false
+        )
+    }
 
     private fun styleMicCircleView(view: ImageView, active: Boolean) {
+        if (palette.isGlassTheme) {
+            view.setColorFilter(if (active) palette.accentOnColor else palette.textColor)
+            view.background = palette.keyDrawable(
+                isModifier = !active,
+                isAccent = active,
+                radiusPx = dp(17).toFloat(),
+                lipPx = dp(1),
+                pillCorners = true
+            )
+            return
+        }
         view.setColorFilter(if (active) palette.accentOnColor else palette.accentHighlight)
         view.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -1354,16 +1487,27 @@ class LocalKeyKeyboardView(
     private fun iconButton(resId: Int, active: Boolean, onClick: () -> Unit): ImageView =
         ImageView(context).apply {
             setImageResource(resId)
-            setColorFilter(if (active) palette.accentHighlight else palette.mutedTextColor)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(7), dp(7), dp(7), dp(7))
-            background = if (active) {
-                GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(palette.accentContainerBg)
-                }
+            if (palette.isGlassTheme) {
+                setColorFilter(if (active) palette.accentOnColor else palette.textColor)
+                background = palette.keyDrawable(
+                    isModifier = !active,
+                    isAccent = active,
+                    radiusPx = dp(17).toFloat(),
+                    lipPx = dp(1),
+                    pillCorners = true
+                )
             } else {
-                roundedDrawable(Color.TRANSPARENT, 999f)
+                setColorFilter(if (active) palette.accentHighlight else palette.mutedTextColor)
+                background = if (active) {
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(palette.accentContainerBg)
+                    }
+                } else {
+                    roundedDrawable(Color.TRANSPARENT, 999f)
+                }
             }
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -1374,19 +1518,35 @@ class LocalKeyKeyboardView(
     private fun pillButton(label: String, accent: Boolean, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
-            setTextColor(if (accent) palette.accentHighlight else palette.textColor)
+            setTextColor(
+                when {
+                    accent && palette.isGlassTheme -> palette.accentOnColor
+                    accent -> palette.accentHighlight
+                    else -> palette.textColor
+                }
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = keyTypeface
             gravity = Gravity.CENTER
             maxLines = 1
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 999f
-                setColor(if (accent) palette.accentContainerBg else palette.surfaceCardBg)
-                setStroke(
-                    dp(1),
-                    if (accent) palette.accentHighlight else palette.dividerColor
+            background = if (palette.isGlassTheme) {
+                palette.keyDrawable(
+                    isModifier = !accent,
+                    isAccent = accent,
+                    radiusPx = dp(16).toFloat(),
+                    lipPx = dp(1),
+                    pillCorners = true
                 )
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 999f
+                    setColor(if (accent) palette.accentContainerBg else palette.surfaceCardBg)
+                    setStroke(
+                        dp(1),
+                        if (accent) palette.accentHighlight else palette.dividerColor
+                    )
+                }
             }
             setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener {

@@ -251,6 +251,7 @@ private fun LocalKeyHomeScreen() {
                             val isSelected = theme == selectedTheme
                             val shortName = when (theme) {
                                 KeyboardTheme.DYNAMIC_MATERIAL_YOU -> "Dynamic"
+                                KeyboardTheme.LIQUID_GLASS -> "Liquid Glass"
                                 KeyboardTheme.MATERIAL_OBSIDIAN -> "Obsidian"
                                 KeyboardTheme.AMOLED_BLACK -> "AMOLED"
                                 KeyboardTheme.MINIMAL_BORDERLESS -> "Borderless"
