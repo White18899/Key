@@ -143,53 +143,40 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
 
+            // Subtle clear smoked tint + razor-light specular perimeter highlights so underlying
+            // blurred icons/text remain crystal clear without milky fog.
             basePaint.shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
                 intArrayOf(
-                    Color.argb(38, 18, 28, 48),
-                    Color.argb(46, 12, 20, 36),
-                    Color.argb(62, 10, 16, 30)
-                ),
-                floatArrayOf(0f, 0.45f, 1f),
-                Shader.TileMode.CLAMP
-            )
-
-            orb1Paint.shader = RadialGradient(
-                w * 0.18f,
-                h * 0.22f,
-                maxOf(w, h) * 0.55f,
-                intArrayOf(
-                    Color.argb(72, 130, 194, 255),
-                    Color.argb(26, 82, 148, 240),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
-
-            orb2Paint.shader = RadialGradient(
-                w * 0.84f,
-                h * 0.72f,
-                maxOf(w, h) * 0.52f,
-                intArrayOf(
-                    Color.argb(64, 150, 232, 255),
-                    Color.argb(24, 132, 152, 255),
-                    Color.TRANSPARENT
+                    Color.argb(24, 10, 16, 30),
+                    Color.argb(30, 8, 14, 26),
+                    Color.argb(42, 8, 14, 26)
                 ),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
 
-            ribbonPaint.shader = LinearGradient(
-                0f, 0f, w.toFloat(), h * 0.42f,
+            orb1Paint.shader = LinearGradient(
+                0f, 0f, w.toFloat(), h * 0.25f,
                 intArrayOf(
-                    Color.argb(46, 245, 250, 255),
-                    Color.argb(14, 200, 228, 255),
+                    Color.argb(32, 220, 238, 255),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.4f, 1f),
+                null,
                 Shader.TileMode.CLAMP
             )
+
+            orb2Paint.shader = LinearGradient(
+                w.toFloat(), h.toFloat(), w * 0.35f, h * 0.65f,
+                intArrayOf(
+                    Color.argb(26, 150, 206, 255),
+                    Color.TRANSPARENT
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+
+            ribbonPaint.shader = null
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -197,7 +184,6 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), basePaint)
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), orb1Paint)
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), orb2Paint)
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), ribbonPaint)
         }
     }
 }
@@ -384,14 +370,12 @@ object LiquidGlassSurface {
         View(context).apply {
             isClickable = false
             isFocusable = false
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(Color.TRANSPARENT)
-                setStroke(
-                    maxOf(strokePx.toInt(), 1),
-                    Color.argb(110, 224, 240, 255)
-                )
-                cornerRadius = cornerPx
+            background = LiquidGlassKeyDrawable(
+                cornerRadiusPx = cornerPx,
+                strokeOnly = true,
+                strokeWidthPx = maxOf(strokePx, 2f)
+            ).apply {
+                alpha = 190
             }
         }
 }

@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
@@ -14,9 +13,9 @@ import android.graphics.drawable.Drawable
 import kotlin.math.min
 
 /**
- * Custom zero-allocation optical glass [Drawable] giving keys, capsules, popups, and cards
- * soft curved corners, translucent crystal depth, convex upper meniscus shine, and directional
- * Fresnel + chromatic rim highlights matching Apple / QmDeve Liquid Glass surfaces.
+ * Clean optical Liquid Glass [Drawable] for keys, capsules, popups, and cards:
+ * crystal-clear translucent center, soft rounded silhouette, subtle outer contrast halo,
+ * and a single crisp directional Fresnel rim without internal banding lines.
  */
 class LiquidGlassKeyDrawable(
     private val cornerRadiusPx: Float,
@@ -24,26 +23,25 @@ class LiquidGlassKeyDrawable(
     private val isAccent: Boolean = false,
     private val isCardSurface: Boolean = false,
     private val pillCorners: Boolean = false,
+    private val strokeOnly: Boolean = false,
     private val accentColor: Int = 0xFF90C2FF.toInt(),
-    strokeWidthPx: Float = 2.6f
+    strokeWidthPx: Float = 2.2f
 ) : Drawable() {
 
     private var isPressedState = false
+    private val outerHaloRectF = RectF()
     private val boundsF = RectF()
-    private val sheenRectF = RectF()
-    private val clipPath = Path()
-    private val sheenPath = Path()
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = maxOf(strokeWidthPx * 0.7f, 1.2f)
+        color = Color.argb(46, 6, 12, 24)
+    }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = strokeWidthPx
-    }
-    private val prismPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = maxOf(strokeWidthPx * 0.52f, 1f)
     }
 
     override fun isStateful(): Boolean = true
@@ -64,35 +62,26 @@ class LiquidGlassKeyDrawable(
         val h = bounds.height().toFloat()
         if (w <= 1f || h <= 1f) return
 
-        val inset = rimPaint.strokeWidth * 0.55f
+        val inset = rimPaint.strokeWidth * 0.65f
         boundsF.set(
             bounds.left + inset,
             bounds.top + inset,
             bounds.right - inset,
             bounds.bottom - inset
         )
-
-        val r = effectiveRadius(boundsF.width(), boundsF.height())
-        clipPath.reset()
-        clipPath.addRoundRect(boundsF, r, r, Path.Direction.CW)
-
-        // Convex top meniscus gloss over upper ~38% of droplet
-        val sheenInset = rimPaint.strokeWidth * 1.15f
-        sheenRectF.set(
-            boundsF.left + sheenInset,
-            boundsF.top + sheenInset,
-            boundsF.right - sheenInset,
-            boundsF.top + boundsF.height() * 0.44f
+        outerHaloRectF.set(
+            bounds.left + haloPaint.strokeWidth * 0.45f,
+            bounds.top + haloPaint.strokeWidth * 0.45f,
+            bounds.right - haloPaint.strokeWidth * 0.45f,
+            bounds.bottom - haloPaint.strokeWidth * 0.45f
         )
-        val sr = (r - sheenInset).coerceAtLeast(2f)
-        sheenPath.reset()
-        sheenPath.addRoundRect(sheenRectF, sr, sr, Path.Direction.CW)
 
         val l = boundsF.left
         val t = boundsF.top
         val ri = boundsF.right
         val b = boundsF.bottom
 
+        // Clear translucent crystal fill (no milky white fog, no sharp internal bands)
         fillPaint.shader = LinearGradient(
             l, t, l, b,
             when {
@@ -101,76 +90,53 @@ class LiquidGlassKeyDrawable(
                     val cg = Color.green(accentColor)
                     val cb = Color.blue(accentColor)
                     intArrayOf(
-                        Color.argb(218, minOf(cr + 28, 255), minOf(cg + 22, 255), 255),
-                        Color.argb(176, cr, cg, cb),
-                        Color.argb(198, (cr * 0.85f).toInt(), (cg * 0.90f).toInt(), cb)
+                        Color.argb(188, minOf(cr + 24, 255), minOf(cg + 18, 255), 255),
+                        Color.argb(148, cr, cg, cb),
+                        Color.argb(172, (cr * 0.85f).toInt(), (cg * 0.90f).toInt(), cb)
                     )
                 }
                 isCardSurface -> intArrayOf(
-                    Color.argb(122, 24, 34, 56),
-                    Color.argb(98, 15, 22, 38),
-                    Color.argb(114, 20, 30, 50)
+                    Color.argb(96, 16, 24, 40),
+                    Color.argb(74, 12, 18, 32),
+                    Color.argb(88, 16, 24, 40)
                 )
                 isModifier -> intArrayOf(
-                    Color.argb(74, 154, 194, 248),
-                    Color.argb(38, 108, 154, 226),
-                    Color.argb(58, 138, 182, 246)
+                    Color.argb(56, 28, 42, 68),
+                    Color.argb(32, 16, 26, 46),
+                    Color.argb(46, 24, 38, 62)
                 )
                 else -> intArrayOf(
-                    Color.argb(66, 255, 255, 255),
-                    Color.argb(28, 218, 234, 255),
-                    Color.argb(50, 178, 212, 255)
+                    Color.argb(44, 255, 255, 255),
+                    Color.argb(16, 224, 238, 255),
+                    Color.argb(28, 186, 214, 255)
                 )
             },
-            floatArrayOf(0f, 0.52f, 1f),
+            floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP
         )
 
         pressedPaint.shader = LinearGradient(
             l, t, l, b,
             intArrayOf(
-                Color.argb(138, 255, 255, 255),
-                Color.argb(96, 192, 226, 255),
-                Color.argb(118, 158, 206, 255)
+                Color.argb(122, 255, 255, 255),
+                Color.argb(84, 198, 228, 255),
+                Color.argb(104, 168, 212, 255)
             ),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP
         )
 
-        sheenPaint.shader = LinearGradient(
-            l, sheenRectF.top, l, sheenRectF.bottom,
-            intArrayOf(
-                Color.argb(if (isCardSurface) 44 else if (isAccent) 88 else 72, 255, 255, 255),
-                Color.argb(12, 235, 246, 255),
-                Color.TRANSPARENT
-            ),
-            floatArrayOf(0f, 0.48f, 1f),
-            Shader.TileMode.CLAMP
-        )
-
-        // Directional Fresnel catch light: luminous top-left specular -> clear mid -> soft aqua bottom-right bounce
+        // Single clean Fresnel edge catch-light: crisp specular top-left & bottom-right bounce
         rimPaint.shader = LinearGradient(
             l, t, ri, b,
             intArrayOf(
-                Color.argb(if (isAccent) 235 else 218, 255, 255, 255),
-                Color.argb(92, 212, 234, 255),
-                Color.argb(28, 190, 222, 255),
-                Color.argb(96, 168, 214, 255),
-                Color.argb(176, 216, 238, 255)
+                Color.argb(if (isAccent) 232 else 212, 255, 255, 255),
+                Color.argb(74, 218, 238, 255),
+                Color.argb(24, 190, 222, 255),
+                Color.argb(84, 174, 220, 255),
+                Color.argb(168, 224, 242, 255)
             ),
-            floatArrayOf(0f, 0.26f, 0.52f, 0.78f, 1f),
-            Shader.TileMode.CLAMP
-        )
-
-        // Subtle chromatic edge dispersion fringe (cyan top-left -> soft violet-blue bottom-right)
-        prismPaint.shader = LinearGradient(
-            l, t, ri, b,
-            intArrayOf(
-                Color.argb(72, 130, 234, 255),
-                Color.TRANSPARENT,
-                Color.argb(54, 186, 152, 255)
-            ),
-            floatArrayOf(0f, 0.5f, 1f),
+            floatArrayOf(0f, 0.25f, 0.52f, 0.78f, 1f),
             Shader.TileMode.CLAMP
         )
     }
@@ -178,34 +144,16 @@ class LiquidGlassKeyDrawable(
     override fun draw(canvas: Canvas) {
         if (bounds.width() <= 1 || bounds.height() <= 1) return
         val r = effectiveRadius(boundsF.width(), boundsF.height())
+        val hr = effectiveRadius(outerHaloRectF.width(), outerHaloRectF.height())
 
-        canvas.drawRoundRect(boundsF, r, r, fillPaint)
-        if (isPressedState) {
-            canvas.drawRoundRect(boundsF, r, r, pressedPaint)
+        canvas.drawRoundRect(outerHaloRectF, hr, hr, haloPaint)
+        if (!strokeOnly) {
+            canvas.drawRoundRect(boundsF, r, r, fillPaint)
+            if (isPressedState) {
+                canvas.drawRoundRect(boundsF, r, r, pressedPaint)
+            }
         }
-
-        val save = canvas.save()
-        canvas.clipPath(clipPath)
-        canvas.drawPath(sheenPath, sheenPaint)
-        canvas.restoreToCount(save)
-
-        val insetPrism = rimPaint.strokeWidth * 0.85f
-        val pr = (r - insetPrism).coerceAtLeast(1f)
-        canvas.drawRoundRect(
-            boundsF.left + insetPrism,
-            boundsF.top + insetPrism,
-            boundsF.right - insetPrism,
-            boundsF.bottom - insetPrism,
-            pr,
-            pr,
-            prismPaint
-        )
         canvas.drawRoundRect(boundsF, r, r, rimPaint)
-
-        if (isPressedState) {
-            rimPaint.alpha = 255
-            canvas.drawRoundRect(boundsF, r, r, rimPaint)
-        }
     }
 
     private fun effectiveRadius(w: Float, h: Float): Float =
@@ -218,7 +166,7 @@ class LiquidGlassKeyDrawable(
     override fun setAlpha(alpha: Int) {
         fillPaint.alpha = alpha
         rimPaint.alpha = alpha
-        sheenPaint.alpha = alpha
+        haloPaint.alpha = alpha
         invalidateSelf()
     }
 

@@ -73,9 +73,12 @@ class FloatingImeContainer(
     private fun applyFloatingLayout() {
         val dm = resources.displayMetrics
         if (!isLandscape) {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+            layoutParams = (layoutParams as? LayoutParams)?.apply {
+                width = LayoutParams.MATCH_PARENT
+                height = LayoutParams.WRAP_CONTENT
+            } ?: LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                LayoutParams.WRAP_CONTENT
             )
             keyboardView.setFloatingMode(false)
             val cornerDp = if (isGlassThemeActive) 26f else 0f
@@ -114,18 +117,21 @@ class FloatingImeContainer(
                     context
                 ),
                 cornerRadiusDp = cornerDp,
-                refractionHeightDp = 22f,
-                refractionOffsetDp = 52f,
-                blurRadius = 20f,
-                dispersion = 0.85f,
-                tintAlpha = 0.06f,
+                refractionHeightDp = 20f,
+                refractionOffsetDp = 46f,
+                blurRadius = 2.0f,
+                dispersion = 0.9f,
+                tintAlpha = 0.04f,
                 insertGlassAtIndex = 1
             )
             return
         }
 
         val canvasHeight = (dm.heightPixels * 0.90f).roundToInt().coerceAtLeast(dp(240))
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, canvasHeight)
+        layoutParams = (layoutParams as? LayoutParams)?.apply {
+            width = LayoutParams.MATCH_PARENT
+            height = canvasHeight
+        } ?: LayoutParams(LayoutParams.MATCH_PARENT, canvasHeight)
 
         val cardWidth = minOf(dp(384), (dm.widthPixels * 0.56f).roundToInt()).coerceAtLeast(dp(290))
         keyboardView.setFloatingMode(true)
@@ -168,11 +174,11 @@ class FloatingImeContainer(
                 context
             ),
             cornerRadiusDp = 22f,
-            refractionHeightDp = 20f,
-            refractionOffsetDp = 46f,
-            blurRadius = 18f,
-            dispersion = 0.8f,
-            tintAlpha = 0.06f,
+            refractionHeightDp = 18f,
+            refractionOffsetDp = 42f,
+            blurRadius = 2.0f,
+            dispersion = 0.85f,
+            tintAlpha = 0.04f,
             insertGlassAtIndex = 1
         )
     }
