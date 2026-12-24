@@ -36,6 +36,16 @@ class PersonalNgramStore(
         return ln(1.0 + count.toDouble()) * 2.5
     }
 
+    fun wordCount(wordLower: String): Int = unigrams[wordLower] ?: 0
+
+    fun confirmWord(word: String) {
+        val clean = normalizeWord(word)
+        if (clean.length < 2) return
+        if (unigrams.size < maxUnigrams || unigrams.containsKey(clean)) {
+            unigrams.merge(clean, 3) { old, _ -> maxOf(old, 3) }
+        }
+    }
+
     fun bigramBonus(prevLower: String?, candidateLower: String): Double {
         if (prevLower.isNullOrEmpty()) return 0.0
         val count = bigrams["$prevLower\t$candidateLower"] ?: return 0.0

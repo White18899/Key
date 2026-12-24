@@ -129,4 +129,47 @@ class SymSpellEngineTest {
         val cands = bilingual.suggest("bha", previousWord = null, limit = 3)
         assertTrue("Expected Hinglish prefix completion 'bhai'", cands.any { it.text == "bhai" })
     }
+
+    @Test
+    fun fixesContractionsStandaloneIAndPrefixShadowedTypos() {
+        val dictFile = java.io.File("src/main/assets/dicts/en_freq.txt")
+        val bigramFile = java.io.File("src/main/assets/dicts/en_bigrams.txt")
+        val realEngine = SymSpellEngine()
+        dictFile.inputStream().use { u ->
+            bigramFile.inputStream().use { b ->
+                realEngine.loadFromStreams(u, b)
+            }
+        }
+
+        // Contractions & standalone "i"
+        assertEquals("I", realEngine.bestAutoCorrection("i", null))
+        assertEquals("I'm", realEngine.bestAutoCorrection("im", null))
+        assertEquals("don't", realEngine.bestAutoCorrection("dont", null))
+        assertEquals("won't", realEngine.bestAutoCorrection("wont", null))
+        assertEquals("can't", realEngine.bestAutoCorrection("cant", null))
+
+        // Prefix-shadowed typos ("frien" is a prefix of "friend", "becaus" of "because", etc.)
+        assertEquals("friend", realEngine.bestAutoCorrection("frien", null))
+        assertEquals("because", realEngine.bestAutoCorrection("becaus", null))
+        assertEquals("tomorrow", realEngine.bestAutoCorrection("tomorro", null))
+
+        // Real typos from user messaging
+        assertEquals("correction", realEngine.bestAutoCorrection("currention", null))
+        assertEquals("working", realEngine.bestAutoCorrection("wroking", null))
+        assertEquals("pressing", realEngine.bestAutoCorrection("preesing", null))
+        assertEquals("probably", realEngine.bestAutoCorrection("probaly", null))
+        assertEquals("definitely", realEngine.bestAutoCorrection("defnitely", null))
+        assertEquals("separate", realEngine.bestAutoCorrection("seperate", null))
+    }
+
+    @Test
+    fun singleMissedWordDoesNotPoisonAutocorrectUntilConfirmedOrRepeatedThreeTimes() {
+        // Simulating a typo accidentally committed once still allows autocorrect until 3 intentional uses or undo confirmation
+        engine.recordCommittedWord(null, "helo", allowLearning = true)
+        assertEquals("hello", engine.bestAutoCorrection("helo", null))
+
+        engine.confirmOriginalWord("Nithin", allowLearning = true)
+        assertTrue(engine.isKnownWord("Nithin"))
+        assertNull(engine.bestAutoCorrection("Nithin", null))
+    }
 }

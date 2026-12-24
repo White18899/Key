@@ -295,7 +295,8 @@ class MultiTouchKeyboardGrid(
         when (session.currentKey.spec.role) {
             KeyRole.SPACE -> {
                 val dx = x - session.lastX
-                if (!session.swipedOrDragged && abs(x - session.startX) > touchSlop) {
+                val spaceSwipeThreshold = maxOf(touchSlop * 2.2f, dp(22).toFloat())
+                if (!session.swipedOrDragged && abs(x - session.startX) > spaceSwipeThreshold) {
                     session.swipedOrDragged = true
                 }
                 if (session.swipedOrDragged) {

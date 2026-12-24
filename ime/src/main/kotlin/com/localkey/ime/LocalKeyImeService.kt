@@ -316,6 +316,19 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             return
         }
         val ic = currentInputConnection ?: return
+        if (controller.currentPage != KeyboardPage.NUMPAD &&
+            text.length == 1 &&
+            text[0] in charArrayOf('.', ',', '!', '?', ';', ':')
+        ) {
+            val beforePunct = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+            val tokenStart = beforePunct.indexOfLast { it.isWhitespace() } + 1
+            val rawToken = beforePunct.substring(tokenStart)
+            val looksLikeUrlOrEmail = rawToken.contains('.') || rawToken.contains('@') || rawToken.contains('/')
+            if (!looksLikeUrlOrEmail) {
+                val wordCtx = KeyboardInputController.extractWordContext(beforePunct)
+                applyAutoCorrectIfConfident(ic, wordCtx, allowLearning = !isSensitiveContext(), trailing = "")
+            }
+        }
         val smartPlan = if (controller.currentPage != KeyboardPage.NUMPAD &&
             imePreferences.isSmartFormattingEnabled()
         ) {
@@ -377,7 +390,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 ic.deleteSurroundingText(undo.correctedWordWithTrailing.length, 0)
                 if (undo.originalWord.isNotEmpty()) {
                     ic.commitText(undo.originalWord, 1)
-                    recordLearnedWord(null, undo.originalWord, allowLearning = !isSensitiveContext())
+                    spellEngine.confirmOriginalWord(undo.originalWord, allowLearning = !isSensitiveContext())
+                    if (!isSensitiveContext() && undo.originalWord.trim().length >= 2) {
+                        personalNgramsDirty = true
+                    }
                 }
                 refreshSuggestionsAsync()
                 return
@@ -438,15 +454,20 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         allowLearning: Boolean,
         trailing: String
     ): Boolean {
-        if (wordCtx.currentWord.isNotEmpty() && dictionariesLoaded && allowLearning) {
+        if (wordCtx.currentWord.isNotEmpty() &&
+            dictionariesLoaded &&
+            !InputSecurityGuard.shouldDisableAutoCorrect(currentInputEditorInfo)
+        ) {
             val correction = spellEngine.bestAutoCorrection(wordCtx.currentWord, wordCtx.previousWord)
             if (correction != null && correction != wordCtx.currentWord) {
-                maybeCalibrateFromNeighborSlip(wordCtx.currentWord, correction)
+                if (allowLearning) {
+                    maybeCalibrateFromNeighborSlip(wordCtx.currentWord, correction)
+                }
                 ic.deleteSurroundingText(wordCtx.currentWord.length, 0)
                 val replacementWithTrailing = "$correction$trailing"
                 ic.commitText(replacementWithTrailing, 1)
                 controller.recordAutoCorrect(wordCtx.currentWord, replacementWithTrailing)
-                recordLearnedWord(wordCtx.previousWord, correction, allowLearning = true)
+                recordLearnedWord(wordCtx.previousWord, correction, allowLearning)
                 return true
             }
         }

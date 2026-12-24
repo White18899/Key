@@ -105,45 +105,30 @@ class SymSpellEngine(
         }
 
         val queryLower = currentWord.lowercase()
-        val queryPrefix = if (queryLower.length > prefixLength) {
-            queryLower.substring(0, prefixLength)
-        } else {
-            queryLower
-        }
-
-        val candidateIds = LinkedHashSet<Int>()
-        wordToId[queryLower]?.let { candidateIds.add(it) }
-
         // SymSpell delete-hash lookup
-        val queryDeletes = generateDeletes(queryPrefix, min(maxEditDistance, queryPrefix.length))
-        queryDeletes.add(queryPrefix)
-        for (del in queryDeletes) {
-            deletes[del]?.let { candidateIds.addAll(it) }
-            // Also check if `del` itself is an exact dictionary word (handles extra char typo)
-            wordToId[del]?.let { candidateIds.add(it) }
-        }
-
+        val candidateIds = collectCandidateIds(queryLower)
         val scored = ArrayList<SuggestionCandidate>(candidateIds.size + 8)
         val seenWords = HashSet<String>()
 
-        // Exact + Edit-distance <= maxEditDistance matches (weighted by QWERTY neighbor geometry)
-        for (id in candidateIds) {
-            val entry = entries[id]
-            val dist = damerauLevenshtein(queryLower, entry.word, maxEditDistance)
-            if (dist <= maxEditDistance) {
-                seenWords.add(entry.word)
-                val weightedDist = weightedEditDistance(queryLower, entry.word, maxEditDistance)
-                val baseScore = ln(1.0 + entry.freq.toDouble())
-                val personal = personalStore.unigramBonus(entry.word)
-                val bigram = bigramScore(prevLower, entry.word)
-                val distPenalty = weightedDist * 8.5
-                val total = baseScore + personal + bigram - distPenalty
+        scoreEditCandidates(
+            currentWord = currentWord,
+            queryLower = queryLower,
+            prevLower = prevLower,
+            candidateIds = candidateIds,
+            scored = scored,
+            seenWords = seenWords
+        )
+
+        // Exact contraction suggestion in top strip (e.g. "dont" -> "don't", "im" -> "I'm")
+        UNAMBIGUOUS_CONTRACTIONS[queryLower]?.let { expanded ->
+            val lowerExpanded = expanded.lowercase()
+            if (seenWords.add(lowerExpanded)) {
                 scored.add(
                     SuggestionCandidate(
-                        text = matchCase(currentWord, entry.word),
-                        editDistance = dist,
-                        score = total,
-                        isCorrection = dist > 0
+                        text = matchContractionCase(currentWord, expanded),
+                        editDistance = 1,
+                        score = 18.0,
+                        isCorrection = true
                     )
                 )
             }
@@ -175,6 +160,56 @@ class SymSpellEngine(
         return scored
             .sortedWith(compareByDescending<SuggestionCandidate> { if (it.editDistance == 0) 1 else 0 }.thenByDescending { it.score })
             .take(limit)
+    }
+
+    private fun collectCandidateIds(queryLower: String): LinkedHashSet<Int> {
+        val queryPrefix = if (queryLower.length > prefixLength) {
+            queryLower.substring(0, prefixLength)
+        } else {
+            queryLower
+        }
+        val candidateIds = LinkedHashSet<Int>()
+        wordToId[queryLower]?.let { candidateIds.add(it) }
+
+        val queryDeletes = generateDeletes(queryPrefix, min(maxEditDistance, queryPrefix.length))
+        queryDeletes.add(queryPrefix)
+        for (del in queryDeletes) {
+            deletes[del]?.let { candidateIds.addAll(it) }
+            // Also check if `del` itself is an exact dictionary word (handles extra char typo)
+            wordToId[del]?.let { candidateIds.add(it) }
+        }
+        return candidateIds
+    }
+
+    private fun scoreEditCandidates(
+        currentWord: String,
+        queryLower: String,
+        prevLower: String?,
+        candidateIds: Set<Int>,
+        scored: MutableList<SuggestionCandidate>,
+        seenWords: MutableSet<String>
+    ) {
+        for (id in candidateIds) {
+            val entry = entries[id]
+            val dist = damerauLevenshtein(queryLower, entry.word, maxEditDistance)
+            if (dist <= maxEditDistance) {
+                seenWords.add(entry.word)
+                val weightedDist = weightedEditDistance(queryLower, entry.word, maxEditDistance)
+                val baseScore = ln(1.0 + entry.freq.toDouble())
+                val personal = personalStore.unigramBonus(entry.word)
+                val bigram = bigramScore(prevLower, entry.word)
+                val distPenalty = weightedDist * 7.2 + if (dist >= 2) 3.8 else 0.0
+                val total = baseScore + personal + bigram - distPenalty
+                scored.add(
+                    SuggestionCandidate(
+                        text = matchCase(currentWord, entry.word),
+                        editDistance = dist,
+                        score = total,
+                        isCorrection = dist > 0
+                    )
+                )
+            }
+        }
     }
 
     /**
@@ -315,20 +350,57 @@ class SymSpellEngine(
         personalStore.replaceSnapshot(unigrams, bigrams)
     }
 
+    fun confirmOriginalWord(word: String, allowLearning: Boolean) {
+        if (!allowLearning) return
+        personalStore.confirmWord(word)
+    }
+
+    fun isKnownWord(word: String): Boolean {
+        val lower = word.trim().lowercase()
+        if (lower.isEmpty()) return false
+        return wordToId.containsKey(lower) || personalStore.wordCount(lower) >= 3
+    }
+
     /**
      * Returns top auto-correction if the typed word is NOT in the dictionary and has
-     * a confident edit-distance 1 match (or edit-distance 2 only for words of length >= 5).
+     * a confident edit-distance 1 match (or edit-distance 2 only for words of length >= 5),
+     * or is a standalone `"i"` / unambiguous missing-apostrophe contraction (`dont`, `wont`, `im`).
      */
     fun bestAutoCorrection(currentWord: String, previousWord: String?): String? {
-        if (currentWord.length < 3) return null
+        if (currentWord.isEmpty()) return null
         if (currentWord.any { !it.isLetter() && it != '\'' }) return null
         val lower = currentWord.lowercase()
+        if (currentWord == "i") return "I"
         if (lower in PROTECTED_SHORT_WORDS) return null
+        if (personalStore.wordCount(lower) >= 3) return null
+
+        UNAMBIGUOUS_CONTRACTIONS[lower]?.let { expanded ->
+            return matchContractionCase(currentWord, expanded)
+        }
+
+        if (currentWord.length < 3) return null
         if (wordToId.containsKey(lower)) return null
-        if (personalStore.unigramBonus(lower) > 0.0) return null
+
+        val prevLower = previousWord?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val candidateIds = collectCandidateIds(lower)
+        val scored = ArrayList<SuggestionCandidate>(candidateIds.size)
+        val seenWords = HashSet<String>()
+        scoreEditCandidates(
+            currentWord = currentWord,
+            queryLower = lower,
+            prevLower = prevLower,
+            candidateIds = candidateIds,
+            scored = scored,
+            seenWords = seenWords
+        )
+
         val maxAllowedDist = if (lower.length >= 5) 2 else 1
-        val top = suggest(currentWord, previousWord, limit = 1).firstOrNull() ?: return null
-        if (!top.isCorrection || top.editDistance > maxAllowedDist) return null
+        val top = scored
+            .asSequence()
+            .filter { it.isCorrection && it.editDistance in 1..maxAllowedDist }
+            .sortedByDescending { it.score }
+            .firstOrNull() ?: return null
+
         if (kotlin.math.abs(top.text.length - lower.length) > 1 && lower.length < 5) return null
         // For short 3-letter words, only auto-correct confident neighbor-key slips / transpositions
         if (lower.length == 3) {
@@ -337,6 +409,15 @@ class SymSpellEngine(
         }
         return top.text
     }
+
+    private fun matchContractionCase(template: String, canonical: String): String =
+        when {
+            template.length > 1 && template.all { it.isUpperCase() } -> canonical.uppercase()
+            canonical.startsWith("I'") -> canonical
+            template.firstOrNull()?.isUpperCase() == true ->
+                canonical.replaceFirstChar { it.titlecase() }
+            else -> canonical
+        }
 
     private fun weightedEditDistance(a: String, b: String, maxLimit: Int): Double {
         if (a == b) return 0.0
@@ -365,6 +446,42 @@ class SymSpellEngine(
     }
 
     companion object {
+        private val UNAMBIGUOUS_CONTRACTIONS = mapOf(
+            "im" to "I'm",
+            "ive" to "I've",
+            "dont" to "don't",
+            "cant" to "can't",
+            "wont" to "won't",
+            "didnt" to "didn't",
+            "doesnt" to "doesn't",
+            "isnt" to "isn't",
+            "arent" to "aren't",
+            "wasnt" to "wasn't",
+            "werent" to "weren't",
+            "havent" to "haven't",
+            "hasnt" to "hasn't",
+            "hadnt" to "hadn't",
+            "wouldnt" to "wouldn't",
+            "couldnt" to "couldn't",
+            "shouldnt" to "shouldn't",
+            "youre" to "you're",
+            "youve" to "you've",
+            "youll" to "you'll",
+            "youd" to "you'd",
+            "theyre" to "they're",
+            "theyve" to "they've",
+            "theyll" to "they'll",
+            "thats" to "that's",
+            "whats" to "what's",
+            "heres" to "here's",
+            "theres" to "there's",
+            "wheres" to "where's",
+            "whos" to "who's",
+            "hes" to "he's",
+            "shes" to "she's",
+            "weve" to "we've"
+        )
+
         private val PROTECTED_SHORT_WORDS = setOf(
             "dev", "api", "apk", "upi", "csm", "bro", "ok", "lol", "idk", "brb",
             "dm", "pm", "ai", "ui", "ux", "tts", "stt", "vtt", "gpu", "cpu",
