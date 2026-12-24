@@ -29,6 +29,11 @@ class FloatingImeContainer(
     private var isGlassThemeActive = false
     private var isLandscape = false
     private var hasCustomOffset = false
+    private var floatingWindowX = 0
+    private var floatingWindowY = 0
+    private var floatingCardWidthPx = 0
+
+    var onWindowBoundsChanged: ((widthPx: Int, xPx: Int, yPx: Int, isFloating: Boolean) -> Unit)? = null
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
@@ -127,36 +132,34 @@ class FloatingImeContainer(
                 tintAlpha = 0.03f,
                 insertGlassAtIndex = 1
             )
+            onWindowBoundsChanged?.invoke(LayoutParams.MATCH_PARENT, 0, 0, false)
             return
         }
 
-        val canvasHeight = (dm.heightPixels * 0.90f).roundToInt().coerceAtLeast(dp(240))
+        val targetWidth = minOf(dp(384), (dm.widthPixels * 0.56f).roundToInt()).coerceAtLeast(dp(290))
+        floatingCardWidthPx = targetWidth
+        keyboardView.setFloatingMode(true)
+        if (!hasCustomOffset) {
+            floatingWindowX = ((dm.widthPixels - targetWidth) / 2).coerceAtLeast(dp(8))
+            floatingWindowY = dp(40)
+        } else {
+            val maxX = (dm.widthPixels - targetWidth - dp(8)).coerceAtLeast(dp(8))
+            val maxY = (dm.heightPixels * 0.52f).roundToInt().coerceAtLeast(dp(44))
+            floatingWindowX = floatingWindowX.coerceIn(dp(8), maxX)
+            floatingWindowY = floatingWindowY.coerceIn(dp(32), maxY)
+        }
+
         layoutParams = (layoutParams as? LayoutParams)?.apply {
             width = LayoutParams.MATCH_PARENT
-            height = canvasHeight
-        } ?: LayoutParams(LayoutParams.MATCH_PARENT, canvasHeight)
+            height = LayoutParams.WRAP_CONTENT
+        } ?: LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
 
-        val cardWidth = minOf(dp(384), (dm.widthPixels * 0.56f).roundToInt()).coerceAtLeast(dp(290))
-        keyboardView.setFloatingMode(true)
-        val existingLp = cardShell.layoutParams as? LayoutParams
-        val defaultLeft = ((dm.widthPixels - cardWidth) / 2).coerceAtLeast(dp(8))
-        val leftMargin = if (hasCustomOffset && existingLp != null) {
-            existingLp.leftMargin.coerceIn(dp(8), (dm.widthPixels - cardWidth - dp(8)).coerceAtLeast(dp(8)))
-        } else {
-            defaultLeft
-        }
-        val bottomMargin = if (hasCustomOffset && existingLp != null) {
-            existingLp.bottomMargin.coerceIn(dp(8), (canvasHeight - dp(180)).coerceAtLeast(dp(8)))
-        } else {
-            dp(10)
-        }
         cardShell.layoutParams = LayoutParams(
-            cardWidth,
+            LayoutParams.MATCH_PARENT,
             LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.START
         ).apply {
-            this.leftMargin = leftMargin
-            this.bottomMargin = bottomMargin
+            setMargins(0, 0, 0, 0)
         }
         val floatCornerPx = dp(26).toFloat()
         cardShell.background = if (isGlassThemeActive) {
@@ -168,6 +171,7 @@ class FloatingImeContainer(
         } else null
         cardShell.outlineProvider = if (isGlassThemeActive) ViewOutlineProvider.BACKGROUND else null
         cardShell.clipToOutline = isGlassThemeActive
+        cardShell.elevation = if (isGlassThemeActive) dp(10).toFloat() else 0f
         glassBackdrop.setGlassEnabled(isGlassThemeActive, floatCornerPx)
         LiquidGlassSurface.applyGlassCardHost(
             host = cardShell,
@@ -184,17 +188,18 @@ class FloatingImeContainer(
             tintAlpha = 0.03f,
             insertGlassAtIndex = 1
         )
+        onWindowBoundsChanged?.invoke(targetWidth, floatingWindowX, floatingWindowY, true)
     }
 
     private fun moveFloatingCard(dx: Float, dy: Float) {
-        if (!isLandscape) return
-        val lp = cardShell.layoutParams as? LayoutParams ?: return
-        val maxLeft = (width - cardShell.width - dp(8)).coerceAtLeast(dp(8))
-        val maxBottom = (height - cardShell.height - dp(8)).coerceAtLeast(dp(8))
+        if (!isLandscape || floatingCardWidthPx <= 0) return
+        val dm = resources.displayMetrics
+        val maxX = (dm.widthPixels - floatingCardWidthPx - dp(8)).coerceAtLeast(dp(8))
+        val maxY = (dm.heightPixels * 0.52f).roundToInt().coerceAtLeast(dp(44))
         hasCustomOffset = true
-        lp.leftMargin = (lp.leftMargin + dx).roundToInt().coerceIn(dp(8), maxLeft)
-        lp.bottomMargin = (lp.bottomMargin - dy).roundToInt().coerceIn(dp(8), maxBottom)
-        cardShell.layoutParams = lp
+        floatingWindowX = (floatingWindowX + dx).roundToInt().coerceIn(dp(8), maxX)
+        floatingWindowY = (floatingWindowY - dy).roundToInt().coerceIn(dp(32), maxY)
+        onWindowBoundsChanged?.invoke(floatingCardWidthPx, floatingWindowX, floatingWindowY, true)
     }
 
     private fun dp(value: Int): Int =

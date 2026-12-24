@@ -16,8 +16,10 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.core.content.ContextCompat
@@ -96,6 +98,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     private var keyboardView: LocalKeyKeyboardView? = null
     private var imeRootContainer: FloatingImeContainer? = null
+    private var floatingWindowActive = false
+    private var floatingWindowWidth = WindowManager.LayoutParams.MATCH_PARENT
+    private var floatingWindowX = 0
+    private var floatingWindowY = 0
     private var aiService: ILocalAiService? = null
     private var isBound = false
     private var manualIncognito = false
@@ -194,6 +200,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
         }
         val container = FloatingImeContainer(this, view).apply {
+            onWindowBoundsChanged = { widthPx, xPx, yPx, isFloating ->
+                floatingWindowWidth = widthPx
+                floatingWindowX = xPx
+                floatingWindowY = yPx
+                floatingWindowActive = isFloating
+                applyFloatingWindowBounds(window?.window)
+            }
             setLandscapeMode(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
         }
         keyboardView = view
@@ -211,25 +224,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         keyboardView?.refreshLayout()
     }
 
+    override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
+        applyFloatingWindowBounds(win)
+    }
+
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         val root = imeRootContainer ?: return
-        val card = keyboardView ?: return
-        if (!root.isFloatingActive() || card.width <= 0 || card.height <= 0) return
-
+        if (!root.isFloatingActive()) return
         val decor = window?.window?.decorView ?: return
-        val cardLoc = IntArray(2)
-        val decorLoc = IntArray(2)
-        card.getLocationInWindow(cardLoc)
-        decor.getLocationInWindow(decorLoc)
-        if (cardLoc[0] == 0 && cardLoc[1] == 0 && decorLoc[0] == 0 && decorLoc[1] == 0 && card.top == 0) {
-            return
-        }
-        val left = cardLoc[0] - decorLoc[0]
-        val top = cardLoc[1] - decorLoc[1]
-        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        outInsets.touchableRegion.set(left, top, left + card.width, top + card.height)
         val decorHeight = decor.height.takeIf { it > 0 } ?: root.height
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME
         outInsets.contentTopInsets = decorHeight
         outInsets.visibleTopInsets = decorHeight
     }
@@ -1528,6 +1534,27 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private fun isSensitiveContext(): Boolean =
         InputSecurityGuard.isSensitiveInput(currentInputEditorInfo, manualIncognito)
 
+    private fun applyFloatingWindowBounds(win: Window?) {
+        val targetWin = win ?: return
+        runCatching {
+            val lp = targetWin.attributes ?: return
+            if (floatingWindowActive && floatingWindowWidth > 0) {
+                lp.width = floatingWindowWidth
+                lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+                lp.gravity = Gravity.BOTTOM or Gravity.START
+                lp.x = floatingWindowX
+                lp.y = floatingWindowY
+            } else {
+                lp.width = WindowManager.LayoutParams.MATCH_PARENT
+                lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+                lp.gravity = Gravity.BOTTOM
+                lp.x = 0
+                lp.y = 0
+            }
+            targetWin.attributes = lp
+        }
+    }
+
     private fun applyVisualPreferences(editorInfo: EditorInfo?) {
         val theme = imePreferences.getTheme()
         val backdropMode = imePreferences.getGlassBackdropMode()
@@ -1544,12 +1571,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         )
         runCatching {
             val imeWindow = window?.window
+            applyFloatingWindowBounds(imeWindow)
             fun dpPx(dp: Float): Float =
                 TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, resources.displayMetrics)
-            if (palette.isGlassTheme && !isLandscape) {
+            val cornerDp = if (isLandscape) 26f else 34f
+            if (palette.isGlassTheme) {
                 val blurShape = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dpPx(34f)
+                    cornerRadius = dpPx(cornerDp)
                     setColor(0x02000000)
                 }
                 imeWindow?.setBackgroundDrawable(blurShape)
@@ -1564,10 +1593,11 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
             if (imeWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 imeWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                val needsLiveWindowBlur = palette.isGlassTheme && !isLandscape &&
+                val needsLiveWindowBlur = palette.isGlassTheme &&
                     (backdropMode == GlassBackdropMode.LIVE_APP_BLUR || backdropOpacity < 0.92f)
                 if (needsLiveWindowBlur) {
-                    imeWindow.setBackgroundBlurRadius(dpPx(5f).toInt())
+                    val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) 18f else 12f
+                    imeWindow.setBackgroundBlurRadius(dpPx(blurDp).toInt())
                 } else {
                     imeWindow.setBackgroundBlurRadius(0)
                 }
