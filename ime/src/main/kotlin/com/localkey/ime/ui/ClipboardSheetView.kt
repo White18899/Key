@@ -51,7 +51,8 @@ class ClipboardSheetView(
     private val onAnalyzeClipWithAi: (String) -> Unit,
     private val onReplyClip: (String) -> Unit = {},
     private val onTogglePin: (String, HistoryEntryType) -> Unit,
-    private val onDeleteItem: (String, HistoryEntryType) -> Unit
+    private val onDeleteItem: (String, HistoryEntryType) -> Unit,
+    private val glassBackdrop: LiquidGlassBackdropCanvas? = null
 ) : LinearLayout(context) {
 
     init {
@@ -102,6 +103,9 @@ class ClipboardSheetView(
                         if (searchQuery.isNotBlank()) palette.accentContainerBg else palette.modKeyBg,
                         dp(9).toFloat()
                     )
+                }
+                if (palette.isGlassTheme) {
+                    bindGlassOptics(glassBackdrop)
                 }
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -286,6 +290,9 @@ class ClipboardSheetView(
                     cornerRadius = dp(12).toFloat()
                 }
             }
+            if (palette.isGlassTheme) {
+                bindGlassOptics(glassBackdrop)
+            }
             setPadding(dp(9), dp(8), dp(7), dp(6))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -454,6 +461,9 @@ class ClipboardSheetView(
                         if (accent) palette.accentHighlight else palette.dividerColor
                     )
                 }
+            }
+            if (palette.isGlassTheme) {
+                bindGlassOptics(glassBackdrop)
             }
             setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener {

@@ -43,6 +43,7 @@ import com.localkey.ime.layout.ShiftState
 import com.localkey.ime.security.InputSecurityGuard
 import com.localkey.ime.spell.QwertySpatialModel
 import com.localkey.ime.spell.SuggestionCandidate
+import com.localkey.storage.ime.GlassBackdropMode
 import com.localkey.ime.spell.SymSpellEngine
 import com.localkey.ime.ui.FloatingImeContainer
 import com.localkey.ime.ui.KeyboardCallbacks
@@ -1529,10 +1530,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     private fun applyVisualPreferences(editorInfo: EditorInfo?) {
         val theme = imePreferences.getTheme()
+        val backdropMode = imePreferences.getGlassBackdropMode()
+        val backdropOpacity = imePreferences.getGlassBackdropOpacity()
+        val backdropRevision = imePreferences.getGlassBackdropRevision()
         val palette = KeyboardThemePalette.forTheme(theme, this)
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         imeRootContainer?.setLandscapeMode(isLandscape)
-        imeRootContainer?.setGlassThemeActive(palette.isGlassTheme)
+        imeRootContainer?.setGlassThemeActive(
+            enabled = palette.isGlassTheme,
+            backdropMode = backdropMode,
+            backdropOpacity = backdropOpacity,
+            backdropRevision = backdropRevision
+        )
         runCatching {
             val imeWindow = window?.window
             fun dpPx(dp: Float): Float =
@@ -1555,7 +1564,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
             if (imeWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 imeWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                if (palette.isGlassTheme && !isLandscape) {
+                val needsLiveWindowBlur = palette.isGlassTheme && !isLandscape &&
+                    (backdropMode == GlassBackdropMode.LIVE_APP_BLUR || backdropOpacity < 0.92f)
+                if (needsLiveWindowBlur) {
                     imeWindow.setBackgroundBlurRadius(dpPx(5f).toInt())
                 } else {
                     imeWindow.setBackgroundBlurRadius(0)

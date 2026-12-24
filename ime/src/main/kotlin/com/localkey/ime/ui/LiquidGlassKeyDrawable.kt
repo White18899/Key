@@ -10,15 +10,22 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.view.View
+import androidx.annotation.RequiresApi
+import java.lang.ref.WeakReference
 import kotlin.math.min
 
 /**
  * Plush optical Liquid Glass [Drawable] inspired by soft curved corner lighting:
  * - Zero hard wireframe borders or internal clipping lines
- * - Soft diffused inner bevel light (focused on top-left & bottom-right curves)
- * - Gentle translucent smoked-crystal body with soft ambient drop glow
+ * - On Android 13+ (API 33+) when bound to a [LiquidGlassBackdropCanvas], runs a single-pass
+ *   AGSL [RuntimeShader] that samples, bends, magnifies, and prism-disperses real backdrop pixels
+ *   around the rounded bevel rim (`sdRoundedRect`)
+ * - Falls back smoothly to soft diffused smoked-crystal lighting for Live Blur or older APIs
  */
 class LiquidGlassKeyDrawable(
     private val cornerRadiusPx: Float,
@@ -28,33 +35,45 @@ class LiquidGlassKeyDrawable(
     private val pillCorners: Boolean = false,
     private val strokeOnly: Boolean = false,
     private val accentColor: Int = 0xFF90C2FF.toInt(),
-    strokeWidthPx: Float = 2.4f
+    private val strokeWidthPx: Float = 2.4f
 ) : Drawable() {
 
     private var isPressedState = false
     private val boundsF = RectF()
     private val clipPath = Path()
 
+    private var hostRef: WeakReference<View>? = null
+    private var backdropRef: WeakReference<LiquidGlassBackdropCanvas>? = null
+    private val viewOffset = FloatArray(2)
+
     private val dropGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(34, 4, 8, 16)
+        color = Color.argb(36, 4, 8, 16)
         maskFilter = BlurMaskFilter(maxOf(strokeWidthPx * 1.4f, 3f), BlurMaskFilter.Blur.NORMAL)
     }
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val opticalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-    // Soft diffused inner light rim (blurred & clipped inside the rounded glass dome)
     private val softLightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = maxOf(strokeWidthPx * 2.2f, 5f)
         maskFilter = BlurMaskFilter(maxOf(strokeWidthPx * 1.35f, 3.2f), BlurMaskFilter.Blur.NORMAL)
     }
 
-    // Ultra-delicate corner sheen whisper (high transparency so edges look softly curved, never wired)
     private val whisperRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = maxOf(strokeWidthPx * 0.52f, 1.1f)
+    }
+
+    private var agslShader: Any? = null
+    private var agslFailed = false
+
+    fun attachBackdrop(host: View, backdrop: LiquidGlassBackdropCanvas?) {
+        hostRef = WeakReference(host)
+        backdropRef = backdrop?.let { WeakReference(it) }
+        invalidateSelf()
     }
 
     override fun isStateful(): Boolean = true
@@ -136,7 +155,6 @@ class LiquidGlassKeyDrawable(
             Shader.TileMode.CLAMP
         )
 
-        // Wide, soft corner light: pure neutral white mist at top-left & bottom-right corners
         softLightPaint.shader = LinearGradient(
             l, t, ri, b,
             intArrayOf(
@@ -168,6 +186,10 @@ class LiquidGlassKeyDrawable(
         if (bounds.width() <= 1 || bounds.height() <= 1) return
         val r = effectiveRadius(boundsF.width(), boundsF.height())
 
+        if (!strokeOnly && drawOpticalLensIfAvailable(canvas, r)) {
+            return
+        }
+
         if (!strokeOnly) {
             canvas.drawRoundRect(boundsF, r, r, dropGlowPaint)
             canvas.drawRoundRect(boundsF, r, r, fillPaint)
@@ -184,6 +206,74 @@ class LiquidGlassKeyDrawable(
         canvas.drawRoundRect(boundsF, r, r, whisperRimPaint)
     }
 
+    private fun drawOpticalLensIfAvailable(canvas: Canvas, radiusPx: Float): Boolean {
+        if (isAccent || agslFailed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return false
+        }
+        val host = hostRef?.get() ?: return false
+        val backdrop = backdropRef?.get() ?: return false
+        val shader = backdrop.getBackdropShader() ?: return false
+        if (!backdrop.computeOffsetFromBackdrop(host, viewOffset)) {
+            return false
+        }
+
+        return drawAgslLens(canvas, radiusPx, shader, backdrop.getBackdropOpacity())
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun drawAgslLens(
+        canvas: Canvas,
+        radiusPx: Float,
+        backdropShader: Shader,
+        backdropOpacity: Float
+    ): Boolean {
+        val runtime = (agslShader as? RuntimeShader) ?: runCatching {
+            RuntimeShader(KEY_REFRACTION_AGSL).also { agslShader = it }
+        }.getOrElse {
+            agslFailed = true
+            return false
+        }
+
+        val halfW = boundsF.width() * 0.5f
+        val halfH = boundsF.height() * 0.5f
+        if (halfW <= 1f || halfH <= 1f) return false
+
+        val minHalf = min(halfW, halfH)
+        val rimWidth = when {
+            isCardSurface -> min(minHalf * 0.65f, maxOf(radiusPx * 0.95f, 34f))
+            else -> min(minHalf * 0.72f, maxOf(radiusPx * 0.85f, 24f))
+        }
+        val refractionPx = when {
+            isCardSurface -> min(minHalf * 0.48f, 26f)
+            else -> min(minHalf * 0.42f, 18f)
+        }
+        val dispersionPx = if (isCardSurface) 4.2f else 3.0f
+
+        runtime.setInputShader("uBackdrop", backdropShader)
+        runtime.setFloatUniform("uCenter", boundsF.centerX(), boundsF.centerY())
+        runtime.setFloatUniform("uHalfSize", halfW, halfH)
+        runtime.setFloatUniform("uViewOffset", viewOffset[0], viewOffset[1])
+        runtime.setFloatUniform("uCornerRadius", radiusPx)
+        runtime.setFloatUniform("uRimWidth", maxOf(rimWidth, 8f))
+        runtime.setFloatUniform("uRefractionPx", refractionPx)
+        runtime.setFloatUniform("uDispersionPx", dispersionPx)
+
+        val tintAlpha = when {
+            isCardSurface -> 0.40f
+            isModifier -> 0.44f
+            else -> 0.34f
+        }
+        runtime.setFloatUniform("uTint", 0.04f, 0.05f, 0.07f, tintAlpha)
+        runtime.setFloatUniform("uPressed", if (isPressedState) 1f else 0f)
+        runtime.setFloatUniform("uBackdropAlpha", backdropOpacity.coerceIn(0.25f, 1f))
+
+        opticalPaint.shader = runtime
+
+        canvas.drawRoundRect(boundsF, radiusPx, radiusPx, dropGlowPaint)
+        canvas.drawRoundRect(boundsF, radiusPx, radiusPx, opticalPaint)
+        return true
+    }
+
     private fun effectiveRadius(w: Float, h: Float): Float =
         if (pillCorners) {
             min(w, h) * 0.5f
@@ -195,6 +285,7 @@ class LiquidGlassKeyDrawable(
         fillPaint.alpha = alpha
         softLightPaint.alpha = alpha
         whisperRimPaint.alpha = alpha
+        opticalPaint.alpha = alpha
         dropGlowPaint.alpha = (alpha * 0.14f).toInt()
         invalidateSelf()
     }
@@ -202,9 +293,75 @@ class LiquidGlassKeyDrawable(
     override fun setColorFilter(colorFilter: ColorFilter?) {
         fillPaint.colorFilter = colorFilter
         softLightPaint.colorFilter = colorFilter
+        opticalPaint.colorFilter = colorFilter
         invalidateSelf()
     }
 
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    companion object {
+        private const val KEY_REFRACTION_AGSL = """
+            uniform shader uBackdrop;
+            uniform float2 uCenter;
+            uniform float2 uHalfSize;
+            uniform float2 uViewOffset;
+            uniform float uCornerRadius;
+            uniform float uRimWidth;
+            uniform float uRefractionPx;
+            uniform float uDispersionPx;
+            uniform float4 uTint;
+            uniform float uPressed;
+            uniform float uBackdropAlpha;
+
+            half4 main(float2 fragCoord) {
+                float2 p = fragCoord - uCenter;
+                float2 q = abs(p) - (uHalfSize - uCornerRadius);
+                float2 maxQ = max(q, float2(0.0));
+                float qLen = length(maxQ);
+                float d = qLen + min(max(q.x, q.y), 0.0) - uCornerRadius;
+
+                float aa = clamp(0.5 - d, 0.0, 1.0);
+                if (aa <= 0.0) {
+                    return half4(0.0);
+                }
+
+                float2 g = (qLen > 0.001)
+                    ? (maxQ / qLen)
+                    : (q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
+                float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+                float2 n = s * g;
+
+                float distInside = max(-d, 0.0);
+                float edgeT = clamp(1.0 - distInside / uRimWidth, 0.0, 1.0);
+                float curve = edgeT * edgeT * (3.0 - 2.0 * edgeT);
+
+                float2 baseCoord = fragCoord + uViewOffset;
+                float2 refractedCoord = baseCoord - n * (curve * uRefractionPx);
+                float2 disp = n * (curve * uDispersionPx);
+
+                half rSample = uBackdrop.eval(refractedCoord + disp).r;
+                half gSample = uBackdrop.eval(refractedCoord).g;
+                half bSample = uBackdrop.eval(refractedCoord - disp).b;
+                half3 glassBg = half3(rSample, gSample, bSample);
+
+                // Subtle contrast lift + translucent smoked-crystal dome veil for legible white labels
+                half3 domeTint = half3(uTint.rgb);
+                half3 col = mix(glassBg, domeTint, half(uTint.a));
+
+                // Diagonal corner specular catchlight (top-left warm/white + bottom-right whisper)
+                float topLeftCatch = clamp(dot(n, float2(-0.707, -0.707)), 0.0, 1.0);
+                float bottomRightCatch = clamp(dot(n, float2(0.707, 0.707)), 0.0, 1.0);
+                float rimBand = pow(edgeT, 1.75);
+                float specular = rimBand * (0.14 + 0.34 * topLeftCatch + 0.22 * bottomRightCatch);
+                col += half3(specular);
+
+                // Bright frosted feedback lift on key press
+                col = mix(col, half3(0.86, 0.92, 1.0), half(uPressed * 0.44));
+
+                float finalAlpha = clamp(mix(0.45, 0.96, uBackdropAlpha) + specular * 0.25, 0.0, 1.0) * aa;
+                return half4(col * finalAlpha, finalAlpha);
+            }
+        """
+    }
 }

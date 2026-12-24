@@ -57,7 +57,8 @@ class MultiTouchKeyboardGrid(
     private val onShowKeyPreview: (anchor: View, glyph: String) -> Unit,
     private val onDismissKeyPreview: () -> Unit,
     private val onShowAlternates: (anchor: View, alternates: List<String>) -> Unit,
-    private val onDismissAlternates: () -> Unit
+    private val onDismissAlternates: () -> Unit,
+    private val glassBackdrop: LiquidGlassBackdropCanvas? = null
 ) : LinearLayout(context) {
 
     private data class KeyHolder(
@@ -178,6 +179,7 @@ class MultiTouchKeyboardGrid(
             lipPx = dp(1),
             pillCorners = palette.isGlassTheme
         )
+        holder.container.bindGlassOptics(glassBackdrop)
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
@@ -700,6 +702,7 @@ class MultiTouchKeyboardGrid(
             lipPx = dp(1),
             pillCorners = isEnter || (palette.isGlassTheme && (isModifier || key.role == KeyRole.SPACE))
         )
+        container.bindGlassOptics(glassBackdrop)
 
         val iconRes = when (key.role) {
             KeyRole.SHIFT -> if (controller.shiftState == ShiftState.CAPS_LOCK) R.drawable.ic_shift_locked else R.drawable.ic_shift

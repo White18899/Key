@@ -280,12 +280,16 @@ class LocalKeyKeyboardView(
     }
 
     fun setGlassSourceGroup(group: ViewGroup?) {
+        val changed = glassSourceGroup !== group
         glassSourceGroup = group
         aiPreviewTabView.setGlassSourceGroup(group)
         ttsStatusTabView.setGlassSourceGroup(group)
         vttStatusTabView.setGlassSourceGroup(group)
         applyModeAppearance()
         renderTopStrip()
+        if (changed) {
+            renderKeyboardBody()
+        }
     }
 
     fun setFloatingMode(enabled: Boolean) {
@@ -1020,7 +1024,8 @@ class LocalKeyKeyboardView(
                             callbacks.onReplyToClip(text)
                         },
                         onTogglePin = { id, type -> callbacks.onToggleHistoryPin(id, type) },
-                        onDeleteItem = { id, type -> callbacks.onDeleteHistoryItem(id, type) }
+                        onDeleteItem = { id, type -> callbacks.onDeleteHistoryItem(id, type) },
+                        glassBackdrop = glassSourceGroup as? LiquidGlassBackdropCanvas
                     )
                 )
             }
@@ -1049,7 +1054,8 @@ class LocalKeyKeyboardView(
             onShowKeyPreview = { anchor, glyph -> showKeyPreview(anchor, glyph) },
             onDismissKeyPreview = { dismissKeyPreview() },
             onShowAlternates = { anchor, alts -> showAlternatesPopup(anchor, alts) },
-            onDismissAlternates = { dismissAlternatesPopup() }
+            onDismissAlternates = { dismissAlternatesPopup() },
+            glassBackdrop = glassSourceGroup as? LiquidGlassBackdropCanvas
         )
         activeGrid = grid
         if (!isFloatingMode && oneHandedMode != OneHandedMode.OFF) {
@@ -1464,6 +1470,7 @@ class LocalKeyKeyboardView(
                 lipPx = dp(1),
                 pillCorners = true
             )
+            view.bindGlassOptics(glassSourceGroup as? LiquidGlassBackdropCanvas)
             return
         }
         view.setColorFilter(if (active) palette.accentOnColor else palette.accentHighlight)
@@ -1498,6 +1505,7 @@ class LocalKeyKeyboardView(
                     lipPx = dp(1),
                     pillCorners = true
                 )
+                bindGlassOptics(glassSourceGroup as? LiquidGlassBackdropCanvas)
             } else {
                 setColorFilter(if (active) palette.accentHighlight else palette.mutedTextColor)
                 background = if (active) {
@@ -1547,6 +1555,9 @@ class LocalKeyKeyboardView(
                         if (accent) palette.accentHighlight else palette.dividerColor
                     )
                 }
+            }
+            if (palette.isGlassTheme) {
+                bindGlassOptics(glassSourceGroup as? LiquidGlassBackdropCanvas)
             }
             setPadding(dp(if (palette.isGlassTheme) 3 else 6), 0, dp(if (palette.isGlassTheme) 3 else 6), 0)
             setOnClickListener {

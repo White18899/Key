@@ -1,6 +1,8 @@
 package com.localkey.app
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -9,6 +11,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +56,7 @@ import com.localkey.storage.cache.TtsCacheCleaner
 import com.localkey.storage.crypto.AndroidKeystoreCipherProvider
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
+import com.localkey.storage.ime.GlassBackdropMode
 import com.localkey.storage.ime.ImePreferences
 import com.localkey.storage.ime.KeyboardHeightPreset
 import com.localkey.storage.ime.KeyboardTheme
@@ -64,6 +70,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,6 +100,10 @@ private fun LocalKeyHomeScreen() {
     val modelStore = remember { LocalModelStore.forContext(context) }
     val coroutineScope = rememberCoroutineScope()
     var selectedTheme by remember { mutableStateOf(imePrefs.getTheme()) }
+    var selectedGlassMode by remember { mutableStateOf(imePrefs.getGlassBackdropMode()) }
+    var glassOpacity by remember { mutableFloatStateOf(imePrefs.getGlassBackdropOpacity()) }
+    var customGlassPhotoExists by remember { mutableStateOf(File(context.filesDir, "liquid_glass_backdrop.jpg").exists()) }
+    var glassPhotoStatus by remember { mutableStateOf("") }
     var selectedHeightPreset by remember { mutableStateOf(imePrefs.getHeightPreset()) }
     var selectedOneHanded by remember { mutableStateOf(imePrefs.getOneHandedMode()) }
     var numberRowEnabled by remember { mutableStateOf(imePrefs.isNumberRowEnabled()) }
@@ -116,6 +129,60 @@ private fun LocalKeyHomeScreen() {
     var shaStatus by remember { mutableStateOf("") }
     var benchmarkReport by remember { mutableStateOf("Tap Run Benchmarks to measure on-device RAM, thermal, and AI throughput.") }
     var isBenchmarking by remember { mutableStateOf(false) }
+
+    val glassPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        glassPhotoStatus = "Saving glass photo..."
+        coroutineScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val outFile = File(context.filesDir, "liquid_glass_backdrop.jpg")
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, boundsOpts)
+                    }
+                    if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
+                        return@runCatching false
+                    }
+                    var sample = 1
+                    while (max(boundsOpts.outWidth / sample, boundsOpts.outHeight / sample) > 2048) {
+                        sample *= 2
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, decodeOpts)
+                    } ?: return@runCatching false
+                    val maxDim = max(decoded.width, decoded.height)
+                    val scaled = if (maxDim > 1440) {
+                        val factor = 1440f / maxDim.toFloat()
+                        val w = (decoded.width * factor).roundToInt().coerceAtLeast(1)
+                        val h = (decoded.height * factor).roundToInt().coerceAtLeast(1)
+                        Bitmap.createScaledBitmap(decoded, w, h, true).also {
+                            if (it !== decoded) decoded.recycle()
+                        }
+                    } else {
+                        decoded
+                    }
+                    FileOutputStream(outFile).use { fos ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                    }
+                    scaled.recycle()
+                    true
+                }.getOrDefault(false)
+            }
+            if (saved) {
+                customGlassPhotoExists = true
+                selectedGlassMode = GlassBackdropMode.CUSTOM_PHOTO
+                imePrefs.setGlassBackdropMode(GlassBackdropMode.CUSTOM_PHOTO)
+                imePrefs.bumpGlassBackdropRevision()
+                glassPhotoStatus = "Custom glass photo saved — reopen keyboard to preview."
+            } else {
+                glassPhotoStatus = "Could not load selected image."
+            }
+        }
+    }
 
     val ttsPackPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -268,6 +335,59 @@ private fun LocalKeyHomeScreen() {
                                 }) { Text(shortName) }
                             }
                         }
+                    }
+                    if (selectedTheme == KeyboardTheme.LIQUID_GLASS) {
+                        Text(
+                            "Optical Backdrop: ${selectedGlassMode.displayName}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GlassBackdropMode.entries.forEach { mode ->
+                                val active = mode == selectedGlassMode
+                                if (active) {
+                                    Button(onClick = {
+                                        selectedGlassMode = mode
+                                        imePrefs.setGlassBackdropMode(mode)
+                                    }) { Text(mode.displayName) }
+                                } else {
+                                    OutlinedButton(onClick = {
+                                        selectedGlassMode = mode
+                                        imePrefs.setGlassBackdropMode(mode)
+                                    }) { Text(mode.displayName) }
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(onClick = {
+                                glassPhotoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }) {
+                                Text(if (customGlassPhotoExists) "Change Photo" else "Choose Photo")
+                            }
+                            if (glassPhotoStatus.isNotEmpty()) {
+                                Text(glassPhotoStatus, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Text(
+                            "Backdrop Opacity: ${(glassOpacity * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Slider(
+                            value = glassOpacity,
+                            onValueChange = { next ->
+                                glassOpacity = next
+                                imePrefs.setGlassBackdropOpacity(next)
+                            },
+                            valueRange = 0.25f..1.0f
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

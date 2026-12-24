@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
+import com.localkey.storage.ime.GlassBackdropMode
 import com.localkey.storage.ime.KeyboardTheme
 import kotlin.math.roundToInt
 
@@ -55,8 +56,14 @@ class FloatingImeContainer(
         applyFloatingLayout()
     }
 
-    fun setGlassThemeActive(enabled: Boolean) {
+    fun setGlassThemeActive(
+        enabled: Boolean,
+        backdropMode: GlassBackdropMode = GlassBackdropMode.CRYSTAL_BOTANICAL,
+        backdropOpacity: Float = 0.85f,
+        backdropRevision: Long = 0L
+    ) {
         isGlassThemeActive = enabled
+        glassBackdrop.setBackdropConfig(backdropMode, backdropOpacity, backdropRevision)
         applyFloatingLayout()
         keyboardView.setGlassSourceGroup(if (enabled) glassBackdrop else null)
     }

@@ -45,6 +45,18 @@ enum class OneHandedMode(val id: String, val displayName: String) {
     }
 }
 
+enum class GlassBackdropMode(val id: String, val displayName: String) {
+    CRYSTAL_BOTANICAL("botanical", "Botanical"),
+    PRISM_AURORA("aurora", "Aurora"),
+    CUSTOM_PHOTO("custom_photo", "My Photo"),
+    LIVE_APP_BLUR("live_app", "Live Blur");
+
+    companion object {
+        fun fromId(id: String?): GlassBackdropMode =
+            entries.firstOrNull { it.id == id } ?: CRYSTAL_BOTANICAL
+    }
+}
+
 /**
  * Shared preferences for keyboard theme, height preset, 5th number row toggle,
  * recent emojis, and private per-key touch calibration offsets.
@@ -86,6 +98,27 @@ class ImePreferences(context: Context) {
 
     fun setSmartFormattingEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SMART_FORMATTING, enabled).apply()
+    }
+
+    fun getGlassBackdropMode(): GlassBackdropMode =
+        GlassBackdropMode.fromId(prefs.getString(KEY_GLASS_BACKDROP_MODE, GlassBackdropMode.CRYSTAL_BOTANICAL.id))
+
+    fun setGlassBackdropMode(mode: GlassBackdropMode) {
+        prefs.edit().putString(KEY_GLASS_BACKDROP_MODE, mode.id).apply()
+    }
+
+    fun getGlassBackdropOpacity(): Float =
+        prefs.getFloat(KEY_GLASS_BACKDROP_OPACITY, 0.85f).coerceIn(0.25f, 1.0f)
+
+    fun setGlassBackdropOpacity(opacity: Float) {
+        prefs.edit().putFloat(KEY_GLASS_BACKDROP_OPACITY, opacity.coerceIn(0.25f, 1.0f)).apply()
+    }
+
+    fun getGlassBackdropRevision(): Long =
+        prefs.getLong(KEY_GLASS_BACKDROP_REV, 0L)
+
+    fun bumpGlassBackdropRevision() {
+        prefs.edit().putLong(KEY_GLASS_BACKDROP_REV, getGlassBackdropRevision() + 1L).apply()
     }
 
     fun getNgramRevision(): Long =
@@ -140,6 +173,9 @@ class ImePreferences(context: Context) {
         private const val KEY_ONE_HANDED = "one_handed_mode"
         private const val KEY_NUMBER_ROW = "show_number_row"
         private const val KEY_SMART_FORMATTING = "smart_formatting_enabled"
+        private const val KEY_GLASS_BACKDROP_MODE = "glass_backdrop_mode"
+        private const val KEY_GLASS_BACKDROP_OPACITY = "glass_backdrop_opacity"
+        private const val KEY_GLASS_BACKDROP_REV = "glass_backdrop_rev"
         private const val KEY_NGRAM_REVISION = "ngram_revision"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_TOUCH_CALIBRATION = "touch_calibration_dp"
