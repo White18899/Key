@@ -17,6 +17,7 @@ interface ILocalAiService {
     void suggestReplies(String incomingMessage, String currentDraft, ITextAiCallback callback);
     void rewriteTone(String text, String tone, ITextAiCallback callback);
     void simplifyText(String text, ITextAiCallback callback);
+    void answerAssistantQuery(String query, String subMode, ITextAiCallback callback);
     void cancelTextGeneration();
 
     void startListening(String sttMode, ISttCallback callback);

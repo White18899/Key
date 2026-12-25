@@ -178,6 +178,51 @@ class LocalAiService : Service() {
             textAiEngine.cancelActive()
         }
 
+        override fun answerAssistantQuery(query: String, subMode: String, callback: ITextAiCallback) {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) {
+                runCatching { callback.onError(ERR_EXECUTION, "Enter a question, code prompt, or expression.") }
+                return
+            }
+            val assistantMode = Qwen3PromptBuilder.AssistantMode.fromId(subMode)
+            if (assistantMode == Qwen3PromptBuilder.AssistantMode.MATH) {
+                val mathHit = MathEvaluator.evaluate(trimmed)
+                if (mathHit != null) {
+                    val answer = "${mathHit.normalizedExpression} = ${mathHit.formattedValue}"
+                    runCatching { callback.onCompleted(answer) }
+                    return
+                }
+            }
+            val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
+            val prompt = Qwen3PromptBuilder.buildAssistantPrompt(trimmed, assistantMode)
+            val maxTokens = when (assistantMode) {
+                Qwen3PromptBuilder.AssistantMode.CODE -> 176
+                Qwen3PromptBuilder.AssistantMode.MATH -> 160
+                Qwen3PromptBuilder.AssistantMode.ASK -> 160
+            }
+            val temperature = when (assistantMode) {
+                Qwen3PromptBuilder.AssistantMode.MATH -> 0.1f
+                Qwen3PromptBuilder.AssistantMode.CODE -> 0.15f
+                Qwen3PromptBuilder.AssistantMode.ASK -> 0.25f
+            }
+            textAiEngine.runTaskAsync(
+                profile = profile,
+                prompt = prompt,
+                maxTokens = maxTokens,
+                temperature = temperature,
+                onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
+                onComplete = { result ->
+                    scheduleNextIdleCheck()
+                    if (result.usedNativeModel && result.text.isNotEmpty()) {
+                        runCatching { callback.onCompleted(result.text) }
+                    } else {
+                        runCatching { callback.onError(ERR_MODEL_UNAVAILABLE, result.statusNote) }
+                    }
+                },
+                onError = { msg -> runCatching { callback.onError(ERR_EXECUTION, msg) } }
+            )
+        }
+
         override fun startListening(sttMode: String, callback: ISttCallback) {
             sttEngine.startListening(
                 mode = SttMode.fromId(sttMode),

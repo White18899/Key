@@ -128,6 +128,14 @@ class ImePreferences(context: Context) {
         prefs.edit().putBoolean(KEY_GLASS_BLUR_ENABLED, enabled).apply()
     }
 
+    fun registerChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     fun getNgramRevision(): Long =
         prefs.getLong(KEY_NGRAM_REVISION, 0L)
 

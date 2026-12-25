@@ -116,6 +116,32 @@ object Qwen3PromptBuilder {
         user = inputText.trim()
     )
 
+    enum class AssistantMode(val id: String) {
+        ASK("ask"),
+        CODE("code"),
+        MATH("math");
+
+        companion object {
+            fun fromId(id: String?): AssistantMode =
+                entries.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) } ?: ASK
+        }
+    }
+
+    fun buildAssistantPrompt(query: String, mode: AssistantMode): String {
+        val systemPrompt = when (mode) {
+            AssistantMode.ASK ->
+                "You are a concise on-keyboard assistant. Answer directly in 2-4 crisp sentences or short bullets. Be accurate, practical, and omit filler or disclaimers. /no_think"
+            AssistantMode.CODE ->
+                "You are an expert software engineer assistant inside a mobile keyboard. Provide a clean, copy-ready code snippet, command, or exact bug fix first, followed by at most 1 short sentence explaining why. /no_think"
+            AssistantMode.MATH ->
+                "You are a math and logic solver. Show brief step-by-step calculation and clearly give the final answer on the last line prefixed with 'Answer: '. Be exact. /no_think"
+        }
+        return chatMl(
+            system = systemPrompt,
+            user = query.trim()
+        )
+    }
+
     fun stripThinkTags(rawOutput: String): String {
         if (rawOutput.isEmpty()) return ""
         val withoutClosedThink = rawOutput.replace(THINK_BLOCK_REGEX, "")

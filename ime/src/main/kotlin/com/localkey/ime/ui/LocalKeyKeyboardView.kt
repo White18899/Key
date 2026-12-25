@@ -56,6 +56,11 @@ interface KeyboardCallbacks {
     fun onToggleLlmProfile()
     fun onOpenAiPreview(mode: AiPreviewMode)
     fun onRetryAiPreview()
+    fun onUpdateAiPrompt(prompt: String)
+    fun onSubmitAiPrompt(queryOverride: String? = null)
+    fun onFocusAiPrompt(focused: Boolean)
+    fun onUseClipboardInAiPrompt()
+    fun onCopyAiOutput(text: String)
     fun onApplyAiReply(replyText: String)
     fun onActionFixGrammar()
     fun onActionSuggestReplies()
@@ -295,6 +300,7 @@ class LocalKeyKeyboardView(
     fun setFloatingMode(enabled: Boolean) {
         if (isFloatingMode == enabled) return
         isFloatingMode = enabled
+        aiPreviewTabView.setCompactMode(enabled)
         dismissPopups()
         applyModeAppearance()
         renderKeyboardBody()
@@ -506,6 +512,17 @@ class LocalKeyKeyboardView(
         aiPreviewTabView.updateStreaming(rawText)
     }
 
+    fun updateAiPromptPreview(prompt: String, liveMathResult: String?) {
+        aiPreviewState = aiPreviewState.copy(promptText = prompt)
+        aiPreviewTabView.updatePromptPreview(prompt, liveMathResult)
+    }
+
+    fun isAiPromptInputActive(): Boolean =
+        aiPreviewState.isVisible &&
+            isPreviewAllowedOnPage() &&
+            aiPreviewState.mode.isAssistantMode() &&
+            aiPreviewState.isPromptFocused
+
     fun clearAiPreview() {
         aiPreviewState = AiPreviewState()
         aiPreviewTabView.render(aiPreviewState, palette, keyTypeface)
@@ -692,111 +709,32 @@ class LocalKeyKeyboardView(
                 iconButton(R.drawable.ic_close, active = false) {
                     callbacks.onActionDiscardAiEdit()
                 },
-                LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(4), 0) }
+                LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(3), 0) }
             )
-            val segmentedTrack = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(3), dp(3), dp(3), dp(3))
-                background = if (palette.isGlassTheme) {
-                    palette.keyDrawable(
-                        isModifier = true,
-                        isAccent = false,
-                        radiusPx = dp(17).toFloat(),
-                        lipPx = dp(1),
-                        pillCorners = true
-                    )
-                } else {
-                    GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        setColor(palette.surfaceCardBg)
-                        setStroke(dp(1), Color.argb(150, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
-                        cornerRadius = 999f
+            val quickTools = listOf(
+                Triple("$activeLlmLabel ▾", false) { callbacks.onToggleLlmProfile() },
+                Triple("Speak", false) { callbacks.onActionSpeak() },
+                Triple("1H", oneHandedMode != OneHandedMode.OFF) {
+                    val next = when (oneHandedMode) {
+                        OneHandedMode.OFF -> OneHandedMode.RIGHT
+                        OneHandedMode.RIGHT -> OneHandedMode.LEFT
+                        OneHandedMode.LEFT -> OneHandedMode.OFF
                     }
-                }
-            }
-            AiPreviewMode.entries.forEach { mode ->
-                val selected = aiPreviewState.mode == mode
-                val label = when (mode) {
-                    AiPreviewMode.FIX -> "✦ Fix"
-                    AiPreviewMode.REPLY -> "↩ Reply"
-                    AiPreviewMode.TONE -> "Tone"
-                }
-                val seg = TextView(context).apply {
-                    text = label
-                    setTextColor(
-                        when {
-                            selected && palette.isGlassTheme -> palette.accentOnColor
-                            selected -> palette.accentHighlight
-                            palette.isGlassTheme -> palette.textColor
-                            else -> palette.mutedTextColor
-                        }
-                    )
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    typeface = keyTypeface
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    background = if (selected && palette.isGlassTheme) {
-                        palette.keyDrawable(
-                            isModifier = false,
-                            isAccent = true,
-                            radiusPx = dp(14).toFloat(),
-                            lipPx = dp(1),
-                            pillCorners = true
-                        )
-                    } else {
-                        GradientDrawable().apply {
-                            shape = GradientDrawable.RECTANGLE
-                            cornerRadius = 999f
-                            setColor(if (selected) palette.accentContainerBg else Color.TRANSPARENT)
-                            if (selected) {
-                                setStroke(dp(1), Color.argb(155, Color.red(palette.accentHighlight), Color.green(palette.accentHighlight), Color.blue(palette.accentHighlight)))
-                            }
-                        }
-                    }
-                    setOnClickListener {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        callbacks.onOpenAiPreview(mode)
-                    }
-                }
-                segmentedTrack.addView(seg, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-            }
-            topStripContainer.addView(
-                segmentedTrack,
-                LayoutParams(0, dp(34), 1f).apply { setMargins(0, 0, dp(5), 0) }
+                    callbacks.onSetOneHandedMode(next)
+                },
+                Triple("Priv", isIncognito) { callbacks.onToggleIncognito() }
             )
-            val modelBadge = TextView(context).apply {
-                text = "$activeLlmLabel ▾"
-                setTextColor(if (palette.isGlassTheme) palette.textColor else palette.mutedTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = keyTypeface
-                gravity = Gravity.CENTER
-                maxLines = 1
-                background = if (palette.isGlassTheme) {
-                    palette.keyDrawable(
-                        isModifier = true,
-                        isAccent = false,
-                        radiusPx = dp(16).toFloat(),
-                        lipPx = dp(1),
-                        pillCorners = true
-                    )
-                } else {
-                    GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        setColor(palette.surfaceCardBg)
-                        setStroke(dp(1), Color.argb(145, Color.red(palette.dividerColor), Color.green(palette.dividerColor), Color.blue(palette.dividerColor)))
-                        cornerRadius = 999f
-                    }
-                }
-                setPadding(dp(8), 0, dp(8), 0)
-                setOnClickListener {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    callbacks.onToggleLlmProfile()
-                }
+            quickTools.forEach { (label, active, action) ->
+                val pill = pillButton(label, accent = active, onClick = action)
+                topStripContainer.addView(
+                    pill,
+                    LayoutParams(0, dp(32), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
+                )
             }
+            val micActive = vttStatusTabView.isVisibleNow() || controller.currentPage == KeyboardPage.VOICE
             topStripContainer.addView(
-                modelBadge,
-                LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply { setMargins(0, 0, dp(2), 0) }
+                micCircleButton(active = micActive) { callbacks.onActionMic() },
+                LayoutParams(dp(34), dp(34)).apply { setMargins(dp(3), 0, dp(2), 0) }
             )
             return
         }
@@ -810,10 +748,11 @@ class LocalKeyKeyboardView(
                 LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
             )
             val actions = listOf(
-                Triple(activeLlmLabel, false) { callbacks.onToggleLlmProfile() },
+                Triple("Ask", false) { callbacks.onOpenAiPreview(AiPreviewMode.ASK) },
+                Triple("Code", false) { callbacks.onOpenAiPreview(AiPreviewMode.CODE) },
+                Triple("Math", false) { callbacks.onOpenAiPreview(AiPreviewMode.MATH) },
                 Triple("Fix", false) { callbacks.onOpenAiPreview(AiPreviewMode.FIX) },
                 Triple("Reply", false) { callbacks.onOpenAiPreview(AiPreviewMode.REPLY) },
-                Triple("Tone", false) { callbacks.onOpenAiPreview(AiPreviewMode.TONE) },
                 Triple("Speak", false) { callbacks.onActionSpeak() },
                 Triple("1H", oneHandedMode != OneHandedMode.OFF) {
                     val next = when (oneHandedMode) {
@@ -848,16 +787,14 @@ class LocalKeyKeyboardView(
         if (showExpandedAiPill) {
             topStripContainer.addView(
                 aiTriggerCapsule {
-                    showAiDrawer = true
-                    renderTopStrip()
+                    callbacks.onOpenAiPreview(AiPreviewMode.ASK)
                 },
                 LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply { setMargins(dp(4), 0, dp(6), 0) }
             )
         } else {
             topStripContainer.addView(
                 iconButton(R.drawable.ic_sparkle, active = true) {
-                    showAiDrawer = true
-                    renderTopStrip()
+                    callbacks.onOpenAiPreview(AiPreviewMode.ASK)
                 },
                 LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(2), 0) }
             )
@@ -1415,8 +1352,16 @@ class LocalKeyKeyboardView(
             setPadding(dp(10), 0, dp(4), 0)
             val snippet = clipText.replace('\n', ' ').trim()
             addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_insert_arrow)
+                    setColorFilter(palette.accentHighlight)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                },
+                LayoutParams(dp(13), dp(13)).apply { setMargins(0, 0, dp(5), 0) }
+            )
+            addView(
                 TextView(context).apply {
-                    text = "↩ Reply: \"$snippet\""
+                    text = "Reply: \"$snippet\""
                     setTextColor(palette.accentHighlight)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     typeface = keyTypeface

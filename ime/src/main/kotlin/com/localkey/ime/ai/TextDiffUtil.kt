@@ -7,9 +7,15 @@ data class PendingAiEdit(
 )
 
 enum class AiPreviewMode(val tabLabel: String) {
+    ASK("Ask"),
+    CODE("Code"),
+    MATH("Math"),
     FIX("Fix"),
     REPLY("Reply"),
-    TONE("Tone")
+    TONE("Tone");
+
+    fun isAssistantMode(): Boolean =
+        this == ASK || this == CODE || this == MATH
 }
 
 enum class AiPreviewStatus {
@@ -34,12 +40,16 @@ data class DiffSegment(
 
 data class AiPreviewState(
     val isVisible: Boolean = false,
-    val mode: AiPreviewMode = AiPreviewMode.FIX,
+    val mode: AiPreviewMode = AiPreviewMode.ASK,
     val tone: String = "concise",
     val replyStance: String = "auto",
     val status: AiPreviewStatus = AiPreviewStatus.IDLE,
     val llmLabel: String = "0.6B",
     val sourceLabel: String = "",
+    val promptText: String = "",
+    val isPromptFocused: Boolean = false,
+    val hasClipboardText: Boolean = false,
+    val hasFieldDraft: Boolean = false,
     val originalText: String = "",
     val streamingText: String = "",
     val proposedText: String = "",
@@ -50,6 +60,9 @@ data class AiPreviewState(
     fun toPendingEdit(): PendingAiEdit? {
         if (proposedText.isBlank()) return null
         val label = when (mode) {
+            AiPreviewMode.ASK -> "Answer"
+            AiPreviewMode.CODE -> "Code"
+            AiPreviewMode.MATH -> "Math"
             AiPreviewMode.FIX -> "Grammar"
             AiPreviewMode.TONE -> "Tone ($tone)"
             AiPreviewMode.REPLY -> "Reply"

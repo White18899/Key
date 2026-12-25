@@ -1,10 +1,13 @@
 package com.localkey.ime
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -28,6 +31,7 @@ import com.localkey.ai.ISttCallback
 import com.localkey.ai.ITextAiCallback
 import com.localkey.ai.ITtsCallback
 import com.localkey.ai.LlmProfile
+import com.localkey.ai.MathEvaluator
 import com.localkey.ai.SttMode
 import com.localkey.ime.ai.AiPreviewMode
 import com.localkey.ime.ai.AiPreviewState
@@ -98,6 +102,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     private var keyboardView: LocalKeyKeyboardView? = null
     private var imeRootContainer: FloatingImeContainer? = null
+    private var lastWindowBgSignature: String? = null
+    private var lastBlurWindowIdentity: Int = 0
     private var floatingWindowActive = false
     private var floatingWindowWidth = WindowManager.LayoutParams.MATCH_PARENT
     private var floatingWindowX = 0
@@ -109,6 +115,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var appliedAiEdit: PendingAiEdit? = null
     private var aiPreviewState = AiPreviewState()
     private var aiClipSourceText: String? = null
+    private var aiPromptInput: String = ""
     private var selectedTone: String = "concise"
     private var selectedReplyStance: String = "auto"
     @Volatile
@@ -126,6 +133,22 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var isMicListening: Boolean = false
     private var lastVoicePartial: String = ""
     private val recentCharTaps = ArrayList<Triple<Char, Float, Float>>(16)
+
+    private val imePrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "keyboard_theme" ||
+            key == "glass_backdrop_mode" ||
+            key == "glass_backdrop_opacity" ||
+            key == "glass_blur_enabled" ||
+            key == "glass_backdrop_rev" ||
+            key == "show_number_row" ||
+            key == "keyboard_height_preset" ||
+            key == "one_handed_mode"
+        ) {
+            mainHandler.post {
+                applyVisualPreferences(currentInputEditorInfo)
+            }
+        }
+    }
 
     private val aiConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -158,6 +181,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         historyRepository = LocalHistoryRepository.getInstance(this)
         ttsPreferences = TtsPreferences(this)
         imePreferences = ImePreferences(this)
+        imePreferences.registerChangeListener(imePrefsListener)
         val cipherProvider = AndroidKeystoreCipherProvider()
         ngramPersistence = EncryptedNgramPersistence(
             File(filesDir, "ngram_stats.bin"),
@@ -302,6 +326,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onDestroy() {
+        imePreferences.unregisterChangeListener(imePrefsListener)
         clipboardWatcher?.stop()
         savePersonalNgramsAndPruneAsync()
         spellExecutor.shutdownNow()
@@ -318,6 +343,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onCommitChar(text: String) {
         if (keyboardView?.isInlineSearchActive() == true) {
             keyboardView?.handleInlineSearchChar(text)
+            return
+        }
+        if (keyboardView?.isAiPromptInputActive() == true) {
+            appendAiPromptText(text)
+            controller.onCharacterCommitted()
+            if (controller.currentPage == KeyboardPage.QWERTY) {
+                keyboardView?.syncShiftVisuals()
+            }
             return
         }
         val ic = currentInputConnection ?: return
@@ -387,6 +420,12 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             keyboardView?.handleInlineSearchBackspace()
             return
         }
+        if (keyboardView?.isAiPromptInputActive() == true) {
+            if (aiPromptInput.isNotEmpty()) {
+                onUpdateAiPrompt(aiPromptInput.dropLast(1))
+            }
+            return
+        }
         val ic = currentInputConnection ?: return
         val undo = controller.consumeAutoCorrectUndo()
         if (undo != null) {
@@ -421,6 +460,12 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onBackspaceWord() {
+        if (keyboardView?.isAiPromptInputActive() == true) {
+            val trimmed = aiPromptInput.trimEnd()
+            val lastSpace = trimmed.lastIndexOf(' ')
+            onUpdateAiPrompt(if (lastSpace >= 0) trimmed.substring(0, lastSpace + 1) else "")
+            return
+        }
         val ic = currentInputConnection ?: return
         recentCharTaps.clear()
         controller.clearPendingUndo()
@@ -435,6 +480,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onSpaceTap() {
         if (keyboardView?.isInlineSearchActive() == true) {
             keyboardView?.handleInlineSearchChar(" ")
+            return
+        }
+        if (keyboardView?.isAiPromptInputActive() == true) {
+            appendAiPromptText(" ")
             return
         }
         val ic = currentInputConnection ?: return
@@ -511,6 +560,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onEnter() {
+        if (keyboardView?.isAiPromptInputActive() == true) {
+            onSubmitAiPrompt(null)
+            return
+        }
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
         val wordCtx = KeyboardInputController.extractWordContext(before)
@@ -609,10 +662,225 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             keyboardView?.refreshLayout()
         }
         when (mode) {
+            AiPreviewMode.ASK,
+            AiPreviewMode.CODE,
+            AiPreviewMode.MATH -> openAssistantMode(mode)
             AiPreviewMode.FIX -> onActionFixGrammar()
             AiPreviewMode.REPLY -> onActionSuggestReplies()
             AiPreviewMode.TONE -> onActionRewriteTone(selectedTone)
         }
+    }
+
+    override fun onUpdateAiPrompt(prompt: String) {
+        aiPromptInput = prompt
+        val mathPreview = if (aiPreviewState.mode == AiPreviewMode.MATH) {
+            MathEvaluator.evaluate(prompt)?.formattedValue
+        } else {
+            null
+        }
+        aiPreviewState = aiPreviewState.copy(promptText = prompt)
+        keyboardView?.updateAiPromptPreview(prompt, mathPreview)
+    }
+
+    override fun onFocusAiPrompt(focused: Boolean) {
+        if (!aiPreviewState.isVisible) return
+        aiPreviewState = aiPreviewState.copy(isPromptFocused = focused)
+        keyboardView?.showAiPreviewState(aiPreviewState)
+        if (focused && controller.currentPage == KeyboardPage.QWERTY) {
+            controller.onContextStart(if (aiPromptInput.isEmpty()) "" else "a")
+            keyboardView?.syncShiftVisuals()
+        }
+    }
+
+    override fun onUseClipboardInAiPrompt() {
+        val clip = readClipboardSnippet() ?: return
+        if (aiPreviewState.mode.isAssistantMode()) {
+            aiClipSourceText = clip
+            onUpdateAiPrompt(clip.take(360))
+            onFocusAiPrompt(true)
+        } else {
+            aiClipSourceText = clip
+        }
+    }
+
+    override fun onCopyAiOutput(text: String) {
+        if (text.isBlank()) return
+        runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("LocalKey AI", text))
+            refreshStatusBanner("Copied AI result")
+        }
+    }
+
+    override fun onSubmitAiPrompt(queryOverride: String?) {
+        if (isSensitiveContext()) {
+            refreshStatusBanner("AI disabled in password / incognito field")
+            return
+        }
+        val mode = if (aiPreviewState.mode.isAssistantMode()) aiPreviewState.mode else AiPreviewMode.ASK
+        val rawOverride = queryOverride?.trim()
+        val combinedQuery = when {
+            rawOverride != null && rawOverride.endsWith(":") -> {
+                val extra = (aiClipSourceText ?: readClipboardSnippet() ?: aiPromptInput).trim()
+                if (extra.isNotBlank()) "$rawOverride\n$extra" else rawOverride.removeSuffix(":")
+            }
+            rawOverride != null -> rawOverride
+            else -> aiPromptInput.trim()
+        }
+        if (combinedQuery.isBlank()) {
+            aiPreviewState = aiPreviewState.copy(
+                isVisible = true,
+                mode = mode,
+                isPromptFocused = true,
+                status = AiPreviewStatus.EMPTY_INPUT,
+                statusMessage = "Type a question, code prompt, or math expression above."
+            )
+            keyboardView?.showAiPreviewState(aiPreviewState)
+            return
+        }
+
+        val llmLabel = currentLlmLabel()
+        if (mode == AiPreviewMode.MATH) {
+            val exact = MathEvaluator.evaluate(combinedQuery)
+            if (exact != null) {
+                startNextAiRequest()
+                val formatted = exact.formattedValue
+                val edit = PendingAiEdit(originalText = "", proposedText = formatted, label = "Math")
+                pendingAiEdit = edit
+                aiPreviewState = aiPreviewState.copy(
+                    isVisible = true,
+                    mode = AiPreviewMode.MATH,
+                    status = AiPreviewStatus.READY,
+                    llmLabel = llmLabel,
+                    sourceLabel = "Exact (<1ms)",
+                    promptText = combinedQuery,
+                    isPromptFocused = false,
+                    hasClipboardText = readClipboardSnippet() != null,
+                    originalText = "",
+                    proposedText = formatted
+                )
+                keyboardView?.showAiPreviewState(aiPreviewState)
+                return
+            }
+        }
+
+        val requestId = startNextAiRequest()
+        pendingAiEdit = null
+        appliedAiEdit = null
+        aiPreviewState = aiPreviewState.copy(
+            isVisible = true,
+            mode = mode,
+            status = AiPreviewStatus.LOADING,
+            llmLabel = llmLabel,
+            sourceLabel = llmLabel,
+            promptText = aiPromptInput.ifBlank { combinedQuery },
+            isPromptFocused = false,
+            hasClipboardText = readClipboardSnippet() != null,
+            originalText = "",
+            streamingText = ""
+        )
+        keyboardView?.showAiPreviewState(aiPreviewState)
+
+        val service = aiService
+        if (service == null) {
+            showAiPreviewError(requestId, mode, "AI service is connecting — tap Retry in a moment.")
+            return
+        }
+        val streamBuffer = StringBuilder()
+        service.answerAssistantQuery(combinedQuery, mode.tabLabel.lowercase(), object : ITextAiCallback.Stub() {
+            override fun onTokenChunk(token: String?) {
+                if (token.isNullOrEmpty()) return
+                streamBuffer.append(token)
+                val snapshot = streamBuffer.toString()
+                mainHandler.post {
+                    if (requestId == activeAiRequestId) {
+                        keyboardView?.updateAiPreviewStream(snapshot)
+                    }
+                }
+            }
+
+            override fun onCompleted(fullText: String?) {
+                val result = TextDiffUtil.sanitizeStreamingPreview(fullText.orEmpty())
+                if (result.isEmpty()) {
+                    mainHandler.post {
+                        showAiPreviewError(requestId, mode, "No answer returned by model.")
+                    }
+                    return
+                }
+                val edit = PendingAiEdit("", result, mode.tabLabel)
+                mainHandler.post {
+                    if (requestId != activeAiRequestId) return@post
+                    pendingAiEdit = edit
+                    aiPreviewState = aiPreviewState.copy(
+                        isVisible = true,
+                        mode = mode,
+                        status = AiPreviewStatus.READY,
+                        llmLabel = currentLlmLabel(),
+                        sourceLabel = if (mode == AiPreviewMode.MATH) "AI Solver" else currentLlmLabel(),
+                        originalText = "",
+                        proposedText = result,
+                        isPromptFocused = false
+                    )
+                    keyboardView?.showAiPreviewState(aiPreviewState)
+                }
+            }
+
+            override fun onError(code: Int, message: String?) {
+                mainHandler.post {
+                    showAiPreviewError(requestId, mode, message ?: "AI unavailable")
+                }
+            }
+        })
+    }
+
+    private fun openAssistantMode(mode: AiPreviewMode) {
+        if (isSensitiveContext()) {
+            refreshStatusBanner("AI disabled in password / incognito field")
+            return
+        }
+        val wasSameModeResultReady =
+            aiPreviewState.isVisible && aiPreviewState.mode == mode && aiPreviewState.status == AiPreviewStatus.READY
+        if (wasSameModeResultReady) {
+            onFocusAiPrompt(true)
+            return
+        }
+        val clip = readClipboardSnippet()
+        val hasDraft = !currentInputConnection?.getTextBeforeCursor(16, 0).isNullOrBlank()
+        aiPreviewState = AiPreviewState(
+            isVisible = true,
+            mode = mode,
+            tone = selectedTone,
+            replyStance = selectedReplyStance,
+            status = AiPreviewStatus.IDLE,
+            llmLabel = currentLlmLabel(),
+            promptText = aiPromptInput,
+            isPromptFocused = true,
+            hasClipboardText = clip != null,
+            hasFieldDraft = hasDraft
+        )
+        keyboardView?.showAiPreviewState(aiPreviewState)
+        controller.onContextStart(if (aiPromptInput.isEmpty()) "" else "a")
+        keyboardView?.syncShiftVisuals()
+        if (mode == AiPreviewMode.MATH && aiPromptInput.isNotEmpty()) {
+            val mathRes = MathEvaluator.evaluate(aiPromptInput)?.formattedValue
+            keyboardView?.updateAiPromptPreview(aiPromptInput, mathRes)
+        }
+    }
+
+    private fun appendAiPromptText(delta: String) {
+        if (delta.isEmpty()) return
+        onUpdateAiPrompt(aiPromptInput + delta)
+    }
+
+    private fun readClipboardSnippet(): String? {
+        if (isSensitiveContext()) return null
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val primary = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (primary != null) return primary
+        return historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 1)
+            .firstOrNull()?.text?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     override fun onAnalyzeClipWithAi(clipText: String) {
@@ -629,10 +897,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     override fun onRetryAiPreview() {
-        if (aiPreviewState.mode == AiPreviewMode.REPLY) {
-            runSuggestReplies(bypassCache = true)
-        } else {
-            onOpenAiPreview(aiPreviewState.mode)
+        when {
+            aiPreviewState.mode.isAssistantMode() -> onSubmitAiPrompt(null)
+            aiPreviewState.mode == AiPreviewMode.REPLY -> runSuggestReplies(bypassCache = true)
+            else -> onOpenAiPreview(aiPreviewState.mode)
         }
     }
 
@@ -913,6 +1181,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 status = AiPreviewStatus.EMPTY_INPUT,
                 llmLabel = currentLlmLabel(),
                 sourceLabel = sourceLabel,
+                hasClipboardText = readClipboardSnippet() != null,
                 statusMessage = emptyPrompt
             )
             keyboardView?.showAiPreviewState(aiPreviewState)
@@ -995,11 +1264,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onActionApplyAiEdit() {
         val edit = pendingAiEdit ?: aiPreviewState.toPendingEdit() ?: return
         val ic = currentInputConnection ?: return
-        if (aiClipSourceText != null) {
+        if (aiClipSourceText != null || aiPreviewState.mode.isAssistantMode()) {
             ic.commitText(edit.proposedText, 1)
             appliedAiEdit = edit.copy(originalText = "")
             pendingAiEdit = null
-            aiPreviewState = aiPreviewState.copy(status = AiPreviewStatus.APPLIED)
+            aiPreviewState = aiPreviewState.copy(
+                status = AiPreviewStatus.APPLIED,
+                isPromptFocused = false
+            )
             keyboardView?.showAiPreviewState(aiPreviewState)
             refreshSuggestionsAsync()
             return
@@ -1053,6 +1325,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         pendingAiEdit = null
         appliedAiEdit = null
         aiClipSourceText = null
+        aiPromptInput = ""
         aiPreviewState = AiPreviewState()
         keyboardView?.clearAiPreview()
     }
@@ -1073,6 +1346,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             status = AiPreviewStatus.ERROR,
             llmLabel = currentLlmLabel(),
             sourceLabel = if (aiClipSourceText != null) "Clip" else "",
+            promptText = aiPromptInput,
+            isPromptFocused = mode.isAssistantMode(),
+            hasClipboardText = readClipboardSnippet() != null,
             originalText = originalText,
             statusMessage = message
         )
@@ -1603,15 +1879,27 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             fun dpPx(dp: Float): Float =
                 TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, resources.displayMetrics)
             val cornerDp = if (isLandscape) 26f else 34f
-            if (palette.isGlassTheme) {
-                val blurShape = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dpPx(cornerDp)
-                    setColor(0x02000000)
+            val windowId = imeWindow?.let { System.identityHashCode(it) } ?: 0
+            val bgSignature = "${palette.isGlassTheme}:$cornerDp:$floatingWindowActive"
+            val bgChanged = windowId != lastBlurWindowIdentity || bgSignature != lastWindowBgSignature
+            if (imeWindow != null && bgChanged) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    // Reset before replacing decorView background so PhoneWindow does not keep stale
+                    // mBackgroundBlurRadius state while discarding its wrapped BackgroundBlurDrawable.
+                    imeWindow.setBackgroundBlurRadius(0)
                 }
-                imeWindow?.setBackgroundDrawable(blurShape)
-            } else {
-                imeWindow?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                if (palette.isGlassTheme) {
+                    val blurShape = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dpPx(cornerDp)
+                        setColor(0x02000000)
+                    }
+                    imeWindow.setBackgroundDrawable(blurShape)
+                } else {
+                    imeWindow.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                }
+                lastBlurWindowIdentity = windowId
+                lastWindowBgSignature = bgSignature
             }
             @Suppress("DEPRECATION")
             imeWindow?.navigationBarColor = if (isLandscape || palette.isGlassTheme) {
@@ -1624,15 +1912,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 val needsLiveWindowBlur = palette.isGlassTheme && blurEnabled &&
                     (backdropMode == GlassBackdropMode.LIVE_APP_BLUR || backdropOpacity < 0.92f)
                 if (needsLiveWindowBlur) {
-                    val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) {
-                        (10f + backdropOpacity * 16f).coerceIn(10f, 26f)
-                    } else {
-                        12f
-                    }
-                    imeWindow.setBackgroundBlurRadius(dpPx(blurDp).toInt())
+                    val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) 26f else 16f
+                    val radiusPx = dpPx(blurDp).toInt().coerceAtLeast(1)
+                    imeWindow.setBackgroundBlurRadius(radiusPx)
                 } else {
                     imeWindow.setBackgroundBlurRadius(0)
                 }
+                imeWindow.decorView.invalidate()
             }
         }
         keyboardView?.applyConfig(
@@ -1643,6 +1929,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             action = EnterAction.fromEditorInfo(editorInfo),
             recents = imePreferences.getRecentEmojis()
         )
+        imeRootContainer?.invalidate()
     }
 
     private fun refreshStatusBanner(overrideMessage: String? = null) {

@@ -206,7 +206,7 @@ class ClipboardSheetView(
 
         val listContainer = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(4))
+            setPadding(dp(2), dp(2), dp(2), dp(8))
         }
         if (filtered.isEmpty()) {
             val emptyMessage = if (searchQuery.isNotBlank()) {
@@ -257,7 +257,12 @@ class ClipboardSheetView(
             }
         }
 
-        val scroll = ScrollView(context).apply { addView(listContainer) }
+        val scroll = ScrollView(context).apply {
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(18))
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+            addView(listContainer)
+        }
         val scrollHeight = when {
             voicePickerExpanded && searchQuery.isNotBlank() -> dp(96)
             voicePickerExpanded -> dp(128)
