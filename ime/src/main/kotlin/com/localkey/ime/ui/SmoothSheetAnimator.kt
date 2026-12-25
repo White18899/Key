@@ -7,23 +7,23 @@ import android.widget.FrameLayout
 import java.util.WeakHashMap
 
 /**
- * 120 Hz GPU-composited (`withLayer()`) transition coordinator for IME sheets and page swaps.
+ * Lightweight 120 Hz RenderNode transition coordinator (`alpha` + `translationY` only)
+ * for IME overlay sheets and keyboard page swaps.
  *
- * Avoids per-frame `layoutParams.height` mutations (`requestLayout` / `relayoutWindow` loops),
- * which trigger expensive SurfaceFlinger cross-window blur reallocations and shader redraws.
- * Every transition performs at most a single layout pass and runs on RenderThread at full refresh rate.
+ * Uses native RenderNode properties directly (avoiding both per-frame `requestLayout()`
+ * loops and redundant `withLayer()` offscreen FBO allocations over `VitroGlassView` shaders).
  */
 object SmoothSheetAnimator {
 
     private val EASE_OUT = PathInterpolator(0.2f, 0f, 0f, 1f)
     private val EASE_IN = PathInterpolator(0.4f, 0f, 1f, 1f)
 
-    private const val PANEL_OPEN_MS = 155L
-    private const val PANEL_CLOSE_MS = 115L
-    private const val PANEL_CROSSFADE_MS = 110L
-    private const val PAGE_SWAP_IN_MS = 145L
-    private const val PAGE_SWAP_OUT_MS = 95L
-    private const val STRIP_FADE_MS = 110L
+    private const val PANEL_OPEN_MS = 145L
+    private const val PANEL_CLOSE_MS = 110L
+    private const val PANEL_CROSSFADE_MS = 100L
+    private const val PAGE_SWAP_IN_MS = 135L
+    private const val PAGE_SWAP_OUT_MS = 90L
+    private const val STRIP_FADE_MS = 100L
 
     private class PanelState(
         var targetVisible: Boolean = false
@@ -41,7 +41,7 @@ object SmoothSheetAnimator {
 
     /**
      * Smoothly reveals or dismisses an inline IME sheet (`AiPreviewTabView`, `TtsStatusTabView`,
-     * `VttStatusTabView`, `inlineSearchBar`, `transientBanner`) purely on the GPU RenderThread.
+     * `VttStatusTabView`, `inlineSearchBar`, `transientBanner`) with zero layout thrashing.
      */
     fun animatePanelVisibility(
         view: View,
@@ -70,15 +70,11 @@ object SmoothSheetAnimator {
                 return
             }
 
-            view.pivotX = view.width * 0.5f
-            view.pivotY = view.height.toFloat().coerceAtLeast(1f)
             view.animate()
                 .alpha(0f)
-                .translationY(-slidePx * 0.75f)
-                .scaleY(0.95f)
+                .translationY(-slidePx * 0.7f)
                 .setDuration(PANEL_CLOSE_MS)
                 .setInterpolator(EASE_IN)
-                .withLayer()
                 .withEndAction {
                     if (!state.targetVisible) {
                         view.visibility = View.GONE
@@ -106,43 +102,31 @@ object SmoothSheetAnimator {
             view.visibility = View.VISIBLE
             view.alpha = 0f
             view.translationY = -slidePx
-            view.scaleY = 0.94f
-            // Defer pivotY until layout bounds exist cleanly on pre-draw
-            view.post {
-                if (state.targetVisible && view.height > 0) {
-                    view.pivotX = view.width * 0.5f
-                    view.pivotY = view.height.toFloat()
-                }
-            }
             view.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .scaleY(1f)
                 .setDuration(PANEL_OPEN_MS)
                 .setInterpolator(EASE_OUT)
-                .withLayer()
                 .start()
         } else if (animateContentCrossfade) {
             val targetFade = contentToFade ?: view
             targetFade.animate().cancel()
-            targetFade.alpha = 0.62f
+            targetFade.alpha = 0.68f
             targetFade.translationY = -slidePx * 0.35f
             targetFade.animate()
                 .alpha(1f)
                 .translationY(0f)
                 .setDuration(PANEL_CROSSFADE_MS)
                 .setInterpolator(EASE_OUT)
-                .withLayer()
                 .start()
         } else {
-            // Ensure an interrupted closing animation immediately recovers full visibility
             view.animate().cancel()
             resetTransform(view)
         }
     }
 
     /**
-     * Zero-relayout 120 Hz cross-fade + vertical glide for keyboard page swaps
+     * Zero-relayout cross-fade + vertical glide for keyboard page swaps
      * (`QWERTY <-> CLIPBOARD <-> EMOJI <-> VOICE <-> SYMBOLS`).
      */
     fun swapPage(
@@ -171,13 +155,12 @@ object SmoothSheetAnimator {
 
         if (!animatePageTransition && animateSubCrossfade) {
             container.removeAllViews()
-            newContent.alpha = 0.58f
+            newContent.alpha = 0.62f
             container.addView(newContent)
             newContent.animate()
                 .alpha(1f)
-                .setDuration(105L)
+                .setDuration(100L)
                 .setInterpolator(EASE_OUT)
-                .withLayer()
                 .start()
             return
         }
@@ -189,13 +172,11 @@ object SmoothSheetAnimator {
         state.activeOutgoing = outgoing
         outgoing.animate().cancel()
 
-        val inOffset = if (directionUp) slidePx * 0.75f else -slidePx * 0.55f
-        val outOffset = if (directionUp) -slidePx * 0.45f else slidePx * 0.55f
+        val inOffset = if (directionUp) slidePx * 0.7f else -slidePx * 0.5f
+        val outOffset = if (directionUp) -slidePx * 0.45f else slidePx * 0.5f
 
         newContent.alpha = 0f
         newContent.translationY = inOffset
-        newContent.scaleX = 0.985f
-        newContent.scaleY = 0.985f
         container.addView(newContent)
 
         outgoing.animate()
@@ -203,7 +184,6 @@ object SmoothSheetAnimator {
             .translationY(outOffset)
             .setDuration(PAGE_SWAP_OUT_MS)
             .setInterpolator(EASE_IN)
-            .withLayer()
             .withEndAction {
                 if (outgoing.parent === container) {
                     container.removeView(outgoing)
@@ -217,34 +197,28 @@ object SmoothSheetAnimator {
         newContent.animate()
             .alpha(1f)
             .translationY(0f)
-            .scaleX(1f)
-            .scaleY(1f)
             .setDuration(PAGE_SWAP_IN_MS)
             .setInterpolator(EASE_OUT)
-            .withLayer()
             .start()
     }
 
     /**
-     * Quick GPU layer fade when switching top strip modes.
+     * Quick fade when switching top strip modes.
      */
     fun fadeTopStrip(strip: View) {
         if (!strip.isLaidOut || strip.windowToken == null) return
         strip.animate().cancel()
-        strip.alpha = 0.6f
+        strip.alpha = 0.65f
         strip.animate()
             .alpha(1f)
             .setDuration(STRIP_FADE_MS)
             .setInterpolator(EASE_OUT)
-            .withLayer()
             .start()
     }
 
     private fun resetTransform(view: View) {
         view.alpha = 1f
         view.translationY = 0f
-        view.scaleX = 1f
-        view.scaleY = 1f
     }
 
     private fun restoreWrapContentHeight(view: View) {

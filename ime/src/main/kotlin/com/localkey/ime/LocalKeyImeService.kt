@@ -1649,7 +1649,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onOpenHistory(type: HistoryEntryType) {
         controller.setPage(KeyboardPage.CLIPBOARD)
         storageExecutor.execute {
-            val items = historyRepository.list(type, limit = 30)
+            val items = historyRepository.list(type, limit = 16)
             mainHandler.post {
                 keyboardView?.updateHistoryItems(type, items, renderNow = false)
                 keyboardView?.refreshLayout()
