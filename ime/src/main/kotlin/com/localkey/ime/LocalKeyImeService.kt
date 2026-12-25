@@ -1651,7 +1651,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         storageExecutor.execute {
             val items = historyRepository.list(type, limit = 30)
             mainHandler.post {
-                keyboardView?.updateHistoryItems(type, items)
+                keyboardView?.updateHistoryItems(type, items, renderNow = false)
                 keyboardView?.refreshLayout()
             }
         }

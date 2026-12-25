@@ -563,10 +563,14 @@ class LocalKeyKeyboardView(
             controller.currentPage == KeyboardPage.SYMBOLS_1 ||
             controller.currentPage == KeyboardPage.SYMBOLS_2
 
-    fun updateHistoryItems(type: HistoryEntryType, items: List<DecodedHistoryItem>) {
+    fun updateHistoryItems(
+        type: HistoryEntryType,
+        items: List<DecodedHistoryItem>,
+        renderNow: Boolean = true
+    ) {
         activeHistoryType = type
         historyItems = items
-        if (controller.currentPage == KeyboardPage.CLIPBOARD) {
+        if (renderNow && controller.currentPage == KeyboardPage.CLIPBOARD) {
             renderKeyboardBody()
         }
     }
