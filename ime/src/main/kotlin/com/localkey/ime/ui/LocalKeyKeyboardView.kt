@@ -147,6 +147,9 @@ class LocalKeyKeyboardView(
     private var lastRenderedPage: KeyboardPage? = null
     private var lastRenderedHistoryType: HistoryEntryType? = null
     private var lastRenderedVoicePickerExpanded: Boolean = false
+    private var cachedQwertyView: View? = null
+    private var cachedQwertyGrid: MultiTouchKeyboardGrid? = null
+    private var cachedQwertySignature: String? = null
     private var inlineSearchQuery = ""
     private var clipboardFilterQuery = ""
     private var freshReplyClipText: String? = null
@@ -953,7 +956,7 @@ class LocalKeyKeyboardView(
 
         activeGrid = null
         val newContent: View = when (currentPage) {
-            KeyboardPage.QWERTY -> buildGridContent(KeyboardLayouts.qwertyRows(showNumberRow), isQwerty = true)
+            KeyboardPage.QWERTY -> getOrCreateQwertyContent()
             KeyboardPage.SYMBOLS_1 -> buildGridContent(KeyboardLayouts.symbols1Rows, isQwerty = false)
             KeyboardPage.SYMBOLS_2 -> buildGridContent(KeyboardLayouts.symbols2Rows, isQwerty = false)
             KeyboardPage.NUMPAD -> buildGridContent(KeyboardLayouts.numpadRows, isQwerty = false)
@@ -1044,6 +1047,26 @@ class LocalKeyKeyboardView(
             directionUp = expandingSheet,
             slidePx = dp(12).toFloat()
         )
+    }
+
+    private fun getOrCreateQwertyContent(): View {
+        val signature = "${palette.hashCode()}:$showNumberRow:${heightPreset.name}:${oneHandedMode.name}:${enterAction.name}:$isFloatingMode:${System.identityHashCode(glassSourceGroup)}"
+        val existingView = cachedQwertyView
+        val existingGrid = cachedQwertyGrid
+        if (existingView != null && existingGrid != null && cachedQwertySignature == signature) {
+            existingView.animate().cancel()
+            existingView.alpha = 1f
+            existingView.translationY = 0f
+            (existingView.parent as? ViewGroup)?.removeView(existingView)
+            activeGrid = existingGrid
+            existingGrid.syncShiftVisuals()
+            return existingView
+        }
+        val built = buildGridContent(KeyboardLayouts.qwertyRows(showNumberRow), isQwerty = true)
+        cachedQwertyView = built
+        cachedQwertyGrid = activeGrid
+        cachedQwertySignature = signature
+        return built
     }
 
     private fun buildGridContent(rows: List<KeyRowSpec>, isQwerty: Boolean): View {

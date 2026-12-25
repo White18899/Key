@@ -53,6 +53,11 @@ class AiPreviewTabView(
     private var showDiffMarkup = true
     private var compactMode = false
 
+    private val deckHost = android.widget.FrameLayout(context).apply {
+        clipChildren = true
+        clipToPadding = false
+    }
+    private val cardSlot = android.widget.FrameLayout(context)
     private var streamingTextView: TextView? = null
     private var promptInputView: TextView? = null
     private var liveMathBadgeView: TextView? = null
@@ -61,6 +66,14 @@ class AiPreviewTabView(
         orientation = VERTICAL
         setPadding(dp(6), dp(2), dp(6), dp(5))
         visibility = View.GONE
+        deckHost.addView(
+            cardSlot,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        addView(deckHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     fun setCompactMode(compact: Boolean) {
@@ -124,14 +137,14 @@ class AiPreviewTabView(
                         streamingTextView = null
                         promptInputView = null
                         liveMathBadgeView = null
-                        removeAllViews()
+                        cardSlot.removeAllViews()
                     }
                 }
             )
             return
         }
 
-        removeAllViews()
+        cardSlot.removeAllViews()
         streamingTextView = null
         promptInputView = null
         liveMathBadgeView = null
@@ -189,9 +202,15 @@ class AiPreviewTabView(
             AiPreviewStatus.IDLE -> Unit
         }
 
-        val deckView = LiquidGlassSurface.wrapHeroSurface(
-            context = context,
-            foreground = card,
+        cardSlot.addView(
+            card,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        LiquidGlassSurface.applyGlassCardHost(
+            host = deckHost,
             sourceGroup = glassSourceGroup,
             palette = palette,
             cornerRadiusDp = 18f,
@@ -200,9 +219,8 @@ class AiPreviewTabView(
             blurRadius = 2.2f,
             dispersion = 0.035f,
             tintAlpha = 0.05f,
-            touchGlow = false
+            insertGlassAtIndex = 0
         )
-        addView(deckView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val modeOrStatusChanged = prevState.isVisible &&
             (prevState.mode != state.mode || prevState.status != state.status)
         SmoothSheetAnimator.animatePanelVisibility(
@@ -210,7 +228,7 @@ class AiPreviewTabView(
             show = true,
             widthHintPx = widthHint,
             slidePx = -dp(8).toFloat(),
-            contentToFade = deckView,
+            contentToFade = cardSlot,
             animateContentCrossfade = modeOrStatusChanged
         )
     }

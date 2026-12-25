@@ -75,6 +75,7 @@ object SmoothSheetAnimator {
                 .translationY(-slidePx * 0.7f)
                 .setDuration(PANEL_CLOSE_MS)
                 .setInterpolator(EASE_IN)
+                .withLayer()
                 .withEndAction {
                     if (!state.targetVisible) {
                         view.visibility = View.GONE
@@ -107,6 +108,7 @@ object SmoothSheetAnimator {
                 .translationY(0f)
                 .setDuration(PANEL_OPEN_MS)
                 .setInterpolator(EASE_OUT)
+                .withLayer()
                 .start()
         } else if (animateContentCrossfade) {
             val targetFade = contentToFade ?: view
@@ -118,6 +120,7 @@ object SmoothSheetAnimator {
                 .translationY(0f)
                 .setDuration(PANEL_CROSSFADE_MS)
                 .setInterpolator(EASE_OUT)
+                .withLayer()
                 .start()
         } else {
             view.animate().cancel()
@@ -161,6 +164,7 @@ object SmoothSheetAnimator {
                 .alpha(1f)
                 .setDuration(100L)
                 .setInterpolator(EASE_OUT)
+                .withLayer()
                 .start()
             return
         }
@@ -169,6 +173,11 @@ object SmoothSheetAnimator {
             container.removeViewAt(0)
         }
         val outgoing = container.getChildAt(0)
+        if (outgoing === newContent) {
+            state.activeOutgoing = null
+            resetTransform(newContent)
+            return
+        }
         state.activeOutgoing = outgoing
         outgoing.animate().cancel()
 
@@ -184,6 +193,7 @@ object SmoothSheetAnimator {
             .translationY(outOffset)
             .setDuration(PAGE_SWAP_OUT_MS)
             .setInterpolator(EASE_IN)
+            .withLayer()
             .withEndAction {
                 if (outgoing.parent === container) {
                     container.removeView(outgoing)
@@ -199,6 +209,7 @@ object SmoothSheetAnimator {
             .translationY(0f)
             .setDuration(PAGE_SWAP_IN_MS)
             .setInterpolator(EASE_OUT)
+            .withLayer()
             .start()
     }
 
@@ -213,6 +224,7 @@ object SmoothSheetAnimator {
             .alpha(1f)
             .setDuration(STRIP_FADE_MS)
             .setInterpolator(EASE_OUT)
+            .withLayer()
             .start()
     }
 
