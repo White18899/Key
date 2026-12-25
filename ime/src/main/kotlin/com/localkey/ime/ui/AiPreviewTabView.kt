@@ -53,11 +53,11 @@ class AiPreviewTabView(
     private var showDiffMarkup = true
     private var compactMode = false
 
-    private val deckHost = android.widget.FrameLayout(context).apply {
+    private val cardSlot = android.widget.FrameLayout(context)
+    private val deckHost = ForegroundSizedFrameLayout(context, cardSlot).apply {
         clipChildren = true
         clipToPadding = false
     }
-    private val cardSlot = android.widget.FrameLayout(context)
     private var streamingTextView: TextView? = null
     private var promptInputView: TextView? = null
     private var liveMathBadgeView: TextView? = null
