@@ -79,6 +79,14 @@ class TtsStatusTabView(
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 isVoicePickerExpanded = !isVoicePickerExpanded
                 updateVoicePickerUi()
+                val widthHint = (this@TtsStatusTabView.parent as? View)?.width?.takeIf { it > 0 }
+                    ?: resources.displayMetrics.widthPixels
+                SmoothSheetAnimator.animatePanelVisibility(
+                    view = this@TtsStatusTabView,
+                    show = true,
+                    widthHintPx = widthHint,
+                    slidePx = -dp(6).toFloat()
+                )
             }
         }
         headerRow.addView(voiceBadge, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply {
@@ -220,7 +228,7 @@ class TtsStatusTabView(
     }
 
     fun showVoicePicker(voiceId: String, speedLabel: String, hint: String) {
-        visibility = View.VISIBLE
+        val prevPicker = isVoicePickerExpanded
         isErrorOrDone = true
         isVoicePickerExpanded = true
         activeVoiceId = voiceId
@@ -232,6 +240,14 @@ class TtsStatusTabView(
         actionPill.text = "Close"
         updateVoicePickerUi()
         updateActionButtonStyle()
+        val widthHint = (parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        SmoothSheetAnimator.animatePanelVisibility(
+            view = this,
+            show = true,
+            widthHintPx = widthHint,
+            slidePx = -dp(6).toFloat(),
+            animateContentCrossfade = !prevPicker
+        )
     }
 
     fun showProgress(
@@ -242,7 +258,8 @@ class TtsStatusTabView(
         totalSegments: Int,
         activeSegment: String
     ) {
-        visibility = View.VISIBLE
+        val wasVisible = SmoothSheetAnimator.isPanelVisible(this)
+        val prevSegmentVisible = segmentText.visibility == View.VISIBLE
         progressBar.visibility = View.VISIBLE
         isErrorOrDone = phase == "finished" || phase == "error"
         activeVoiceId = voiceId
@@ -291,12 +308,30 @@ class TtsStatusTabView(
 
         actionPill.text = if (isErrorOrDone) "Close" else "Stop"
         updateActionButtonStyle()
+        val nowSegmentVisible = segmentText.visibility == View.VISIBLE
+        if (!wasVisible || prevSegmentVisible != nowSegmentVisible) {
+            val widthHint = (parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            SmoothSheetAnimator.animatePanelVisibility(
+                view = this,
+                show = true,
+                widthHintPx = widthHint,
+                slidePx = -dp(6).toFloat()
+            )
+        }
     }
 
     fun hide() {
-        isVoicePickerExpanded = false
-        voicePickerScroll.visibility = View.GONE
-        visibility = View.GONE
+        val widthHint = (parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        SmoothSheetAnimator.animatePanelVisibility(
+            view = this,
+            show = false,
+            widthHintPx = widthHint,
+            slidePx = -dp(6).toFloat(),
+            onHidden = {
+                isVoicePickerExpanded = false
+                voicePickerScroll.visibility = View.GONE
+            }
+        )
     }
 
     private fun updateVoiceBadgeStyle() {
@@ -328,6 +363,13 @@ class TtsStatusTabView(
         ) { pickedVoiceId ->
             isVoicePickerExpanded = false
             updateVoicePickerUi()
+            val widthHint = (parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            SmoothSheetAnimator.animatePanelVisibility(
+                view = this,
+                show = true,
+                widthHintPx = widthHint,
+                slidePx = -dp(6).toFloat()
+            )
             onSelectVoiceClick(pickedVoiceId)
         }
     }

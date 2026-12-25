@@ -121,6 +121,7 @@ class LocalKeyKeyboardView(
     var onSwipeCompleted: ((List<GesturePathDecoder.PathPoint>, Map<Char, Pair<Float, Float>>, Float) -> Unit)? = null
 
     private enum class ActiveSearchMode { NONE, EMOJI, CLIPBOARD }
+    private enum class TopStripMode { AI_ACTIVE, AI_DRAWER, SUGGESTIONS, REPLY_CAPSULE, IDLE }
 
     private val transientBanner: LinearLayout
     private val transientBannerText: TextView
@@ -142,6 +143,10 @@ class LocalKeyKeyboardView(
     private var showAiDrawer = false
     private var hasTypedInField = false
     private var activeSearchMode = ActiveSearchMode.NONE
+    private var lastTopStripMode: TopStripMode? = null
+    private var lastRenderedPage: KeyboardPage? = null
+    private var lastRenderedHistoryType: HistoryEntryType? = null
+    private var lastRenderedVoicePickerExpanded: Boolean = false
     private var inlineSearchQuery = ""
     private var clipboardFilterQuery = ""
     private var freshReplyClipText: String? = null
@@ -465,7 +470,13 @@ class LocalKeyKeyboardView(
     fun showTransientBanner(message: String, autoHideMs: Long = 3500L) {
         handler.removeCallbacks(hideBannerRunnable)
         transientBannerText.text = message
-        transientBanner.visibility = View.VISIBLE
+        val w = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        SmoothSheetAnimator.animatePanelVisibility(
+            view = transientBanner,
+            show = true,
+            widthHintPx = w,
+            slidePx = -dp(6).toFloat()
+        )
         if (autoHideMs > 0L) {
             handler.postDelayed(hideBannerRunnable, autoHideMs)
         }
@@ -473,10 +484,16 @@ class LocalKeyKeyboardView(
 
     fun hideTransientBanner() {
         handler.removeCallbacks(hideBannerRunnable)
-        transientBanner.visibility = View.GONE
+        val w = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        SmoothSheetAnimator.animatePanelVisibility(
+            view = transientBanner,
+            show = false,
+            widthHintPx = w,
+            slidePx = -dp(6).toFloat()
+        )
     }
 
-    private val hideBannerRunnable = Runnable { transientBanner.visibility = View.GONE }
+    private val hideBannerRunnable = Runnable { hideTransientBanner() }
 
     fun updateSuggestions(suggestions: List<SuggestionCandidate>, typingActive: Boolean) {
         currentSuggestions = suggestions
@@ -641,16 +658,27 @@ class LocalKeyKeyboardView(
     fun exitInlineSearch() {
         activeSearchMode = ActiveSearchMode.NONE
         inlineSearchQuery = ""
-        inlineSearchBar.visibility = View.GONE
+        val w = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        SmoothSheetAnimator.animatePanelVisibility(
+            view = inlineSearchBar,
+            show = false,
+            widthHintPx = w,
+            slidePx = -dp(6).toFloat(),
+            onHidden = {
+                if (activeSearchMode == ActiveSearchMode.NONE) {
+                    inlineSearchBar.removeAllViews()
+                }
+            }
+        )
     }
 
     private fun renderInlineSearchBar() {
-        inlineSearchBar.removeAllViews()
         if (activeSearchMode == ActiveSearchMode.NONE) {
-            inlineSearchBar.visibility = View.GONE
+            exitInlineSearch()
             return
         }
-        inlineSearchBar.visibility = View.VISIBLE
+        val wasOpen = SmoothSheetAnimator.isPanelVisible(inlineSearchBar)
+        inlineSearchBar.removeAllViews()
 
         val closeBtn = iconButton(R.drawable.ic_close, active = false) {
             val prevMode = activeSearchMode
@@ -699,10 +727,32 @@ class LocalKeyKeyboardView(
             }
         }
         inlineSearchBar.addView(strip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        if (!wasOpen) {
+            val w = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            SmoothSheetAnimator.animatePanelVisibility(
+                view = inlineSearchBar,
+                show = true,
+                widthHintPx = w,
+                slidePx = -dp(6).toFloat()
+            )
+        }
     }
 
     private fun renderTopStrip() {
+        val nextMode = when {
+            aiPreviewState.isVisible && isPreviewAllowedOnPage() -> TopStripMode.AI_ACTIVE
+            showAiDrawer -> TopStripMode.AI_DRAWER
+            hasTypedInField && currentSuggestions.isNotEmpty() -> TopStripMode.SUGGESTIONS
+            freshReplyClipText?.takeIf { controller.currentPage != KeyboardPage.CLIPBOARD } != null ->
+                TopStripMode.REPLY_CAPSULE
+            else -> TopStripMode.IDLE
+        }
+        val prevMode = lastTopStripMode
+        lastTopStripMode = nextMode
         topStripContainer.removeAllViews()
+        if (prevMode != null && prevMode != nextMode) {
+            SmoothSheetAnimator.fadeTopStrip(topStripContainer)
+        }
 
         if (aiPreviewState.isVisible && isPreviewAllowedOnPage()) {
             topStripContainer.addView(
@@ -885,95 +935,114 @@ class LocalKeyKeyboardView(
     }
 
     private fun renderKeyboardBody() {
-        keyboardBody.removeAllViews()
+        val currentPage = controller.currentPage
+        val prevPage = lastRenderedPage
+        val isPageChange = prevPage != null && prevPage != currentPage
+        val isClipboardSubChange = !isPageChange &&
+            currentPage == KeyboardPage.CLIPBOARD &&
+            prevPage == KeyboardPage.CLIPBOARD &&
+            (lastRenderedHistoryType != activeHistoryType || lastRenderedVoicePickerExpanded != clipboardVoicePickerExpanded)
+
+        lastRenderedPage = currentPage
+        lastRenderedHistoryType = activeHistoryType
+        lastRenderedVoicePickerExpanded = clipboardVoicePickerExpanded
+
         activeGrid = null
-        when (controller.currentPage) {
-            KeyboardPage.QWERTY -> mountGrid(KeyboardLayouts.qwertyRows(showNumberRow), isQwerty = true)
-            KeyboardPage.SYMBOLS_1 -> mountGrid(KeyboardLayouts.symbols1Rows, isQwerty = false)
-            KeyboardPage.SYMBOLS_2 -> mountGrid(KeyboardLayouts.symbols2Rows, isQwerty = false)
-            KeyboardPage.NUMPAD -> mountGrid(KeyboardLayouts.numpadRows, isQwerty = false)
+        val newContent: View = when (currentPage) {
+            KeyboardPage.QWERTY -> buildGridContent(KeyboardLayouts.qwertyRows(showNumberRow), isQwerty = true)
+            KeyboardPage.SYMBOLS_1 -> buildGridContent(KeyboardLayouts.symbols1Rows, isQwerty = false)
+            KeyboardPage.SYMBOLS_2 -> buildGridContent(KeyboardLayouts.symbols2Rows, isQwerty = false)
+            KeyboardPage.NUMPAD -> buildGridContent(KeyboardLayouts.numpadRows, isQwerty = false)
             KeyboardPage.EMOJI -> {
                 exitInlineSearch()
-                keyboardBody.addView(
-                    EmojiSheetView(
-                        context = context,
-                        palette = palette,
-                        recentEmojis = recentEmojis,
-                        activeCategoryId = activeEmojiCategoryId,
-                        onSelectCategory = { catId ->
-                            activeEmojiCategoryId = catId
-                            renderKeyboardBody()
-                        },
-                        onEmojiClick = { emoji -> callbacks.onCommitEmoji(emoji) },
-                        onBackToAbc = { callbacks.onSwitchPage(KeyboardPage.QWERTY) },
-                        onOpenSearch = { enterInlineSearch(ActiveSearchMode.EMOJI) },
-                        onBackspace = { callbacks.onBackspace() }
-                    )
+                EmojiSheetView(
+                    context = context,
+                    palette = palette,
+                    recentEmojis = recentEmojis,
+                    activeCategoryId = activeEmojiCategoryId,
+                    onSelectCategory = { catId ->
+                        activeEmojiCategoryId = catId
+                        renderKeyboardBody()
+                    },
+                    onEmojiClick = { emoji -> callbacks.onCommitEmoji(emoji) },
+                    onBackToAbc = { callbacks.onSwitchPage(KeyboardPage.QWERTY) },
+                    onOpenSearch = { enterInlineSearch(ActiveSearchMode.EMOJI) },
+                    onBackspace = { callbacks.onBackspace() }
                 )
             }
             KeyboardPage.CLIPBOARD -> {
                 exitInlineSearch()
-                keyboardBody.addView(
-                    ClipboardSheetView(
-                        context = context,
-                        palette = palette,
-                        keyTypeface = keyTypeface,
-                        activeHistoryType = activeHistoryType,
-                        historyItems = historyItems,
-                        searchQuery = clipboardFilterQuery,
-                        selectedVoiceId = activeVoiceId,
-                        speechSpeedLabel = activeSpeedLabel,
-                        voicePickerExpanded = clipboardVoicePickerExpanded,
-                        onToggleVoicePicker = {
-                            clipboardVoicePickerExpanded = !clipboardVoicePickerExpanded
-                            renderKeyboardBody()
-                        },
-                        onSelectVoice = { voiceId ->
-                            clipboardVoicePickerExpanded = false
-                            callbacks.onSelectTtsVoice(voiceId, replayCurrent = false)
-                        },
-                        onCycleSpeed = {
-                            callbacks.onCycleTtsSpeed(replayCurrent = false)
-                        },
-                        onSwitchToAbc = {
-                            clipboardVoicePickerExpanded = false
-                            clipboardFilterQuery = ""
-                            callbacks.onSwitchPage(KeyboardPage.QWERTY)
-                        },
-                        onSelectHistoryType = { type -> callbacks.onOpenHistory(type) },
-                        onOpenSearch = { enterInlineSearch(ActiveSearchMode.CLIPBOARD) },
-                        onClearSearchFilter = {
-                            clipboardFilterQuery = ""
-                            renderKeyboardBody()
-                        },
-                        onClearHistoryType = { type ->
-                            clipboardFilterQuery = ""
-                            callbacks.onClearHistoryType(type)
-                        },
-                        onPasteText = { text -> callbacks.onCommitChar(text) },
-                        onSpeakClip = { text -> callbacks.onSpeakText(text) },
-                        onAnalyzeClipWithAi = { text ->
-                            clipboardFilterQuery = ""
-                            callbacks.onAnalyzeClipWithAi(text)
-                        },
-                        onReplyClip = { text ->
-                            clipboardFilterQuery = ""
-                            callbacks.onReplyToClip(text)
-                        },
-                        onTogglePin = { id, type -> callbacks.onToggleHistoryPin(id, type) },
-                        onDeleteItem = { id, type -> callbacks.onDeleteHistoryItem(id, type) },
-                        glassBackdrop = glassSourceGroup as? LiquidGlassBackdropCanvas
-                    )
+                ClipboardSheetView(
+                    context = context,
+                    palette = palette,
+                    keyTypeface = keyTypeface,
+                    activeHistoryType = activeHistoryType,
+                    historyItems = historyItems,
+                    searchQuery = clipboardFilterQuery,
+                    selectedVoiceId = activeVoiceId,
+                    speechSpeedLabel = activeSpeedLabel,
+                    voicePickerExpanded = clipboardVoicePickerExpanded,
+                    onToggleVoicePicker = {
+                        clipboardVoicePickerExpanded = !clipboardVoicePickerExpanded
+                        renderKeyboardBody()
+                    },
+                    onSelectVoice = { voiceId ->
+                        clipboardVoicePickerExpanded = false
+                        callbacks.onSelectTtsVoice(voiceId, replayCurrent = false)
+                    },
+                    onCycleSpeed = {
+                        callbacks.onCycleTtsSpeed(replayCurrent = false)
+                    },
+                    onSwitchToAbc = {
+                        clipboardVoicePickerExpanded = false
+                        clipboardFilterQuery = ""
+                        callbacks.onSwitchPage(KeyboardPage.QWERTY)
+                    },
+                    onSelectHistoryType = { type -> callbacks.onOpenHistory(type) },
+                    onOpenSearch = { enterInlineSearch(ActiveSearchMode.CLIPBOARD) },
+                    onClearSearchFilter = {
+                        clipboardFilterQuery = ""
+                        renderKeyboardBody()
+                    },
+                    onClearHistoryType = { type ->
+                        clipboardFilterQuery = ""
+                        callbacks.onClearHistoryType(type)
+                    },
+                    onPasteText = { text -> callbacks.onCommitChar(text) },
+                    onSpeakClip = { text -> callbacks.onSpeakText(text) },
+                    onAnalyzeClipWithAi = { text ->
+                        clipboardFilterQuery = ""
+                        callbacks.onAnalyzeClipWithAi(text)
+                    },
+                    onReplyClip = { text ->
+                        clipboardFilterQuery = ""
+                        callbacks.onReplyToClip(text)
+                    },
+                    onTogglePin = { id, type -> callbacks.onToggleHistoryPin(id, type) },
+                    onDeleteItem = { id, type -> callbacks.onDeleteHistoryItem(id, type) },
+                    glassBackdrop = glassSourceGroup as? LiquidGlassBackdropCanvas
                 )
             }
             KeyboardPage.VOICE -> {
                 exitInlineSearch()
-                keyboardBody.addView(buildVoiceSheet())
+                buildVoiceSheet()
             }
         }
+
+        val expandingSheet = currentPage == KeyboardPage.EMOJI ||
+            currentPage == KeyboardPage.CLIPBOARD ||
+            currentPage == KeyboardPage.VOICE
+        SmoothSheetAnimator.swapPage(
+            container = keyboardBody,
+            newContent = newContent,
+            animatePageTransition = isPageChange,
+            animateSubCrossfade = isClipboardSubChange,
+            directionUp = expandingSheet,
+            slidePx = dp(12).toFloat()
+        )
     }
 
-    private fun mountGrid(rows: List<KeyRowSpec>, isQwerty: Boolean) {
+    private fun buildGridContent(rows: List<KeyRowSpec>, isQwerty: Boolean): View {
         val grid = MultiTouchKeyboardGrid(
             context = context,
             rows = rows,
@@ -995,7 +1064,7 @@ class LocalKeyKeyboardView(
             glassBackdrop = glassSourceGroup as? LiquidGlassBackdropCanvas
         )
         activeGrid = grid
-        if (!isFloatingMode && oneHandedMode != OneHandedMode.OFF) {
+        return if (!isFloatingMode && oneHandedMode != OneHandedMode.OFF) {
             val dockRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1008,9 +1077,9 @@ class LocalKeyKeyboardView(
                 dockRow.addView(grid, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.80f))
                 dockRow.addView(rail, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.20f))
             }
-            keyboardBody.addView(dockRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            dockRow
         } else {
-            keyboardBody.addView(grid)
+            grid
         }
     }
 

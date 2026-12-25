@@ -106,20 +106,31 @@ class AiPreviewTabView(
         newPalette: KeyboardThemePalette,
         newTypeface: Typeface
     ) {
+        val prevState = currentState
         currentState = state
         palette = newPalette
         keyTypeface = newTypeface
 
+        val widthHint = (parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+
         if (!state.isVisible) {
-            visibility = View.GONE
-            streamingTextView = null
-            promptInputView = null
-            liveMathBadgeView = null
-            removeAllViews()
+            SmoothSheetAnimator.animatePanelVisibility(
+                view = this,
+                show = false,
+                widthHintPx = widthHint,
+                slidePx = -dp(8).toFloat(),
+                onHidden = {
+                    if (!currentState.isVisible) {
+                        streamingTextView = null
+                        promptInputView = null
+                        liveMathBadgeView = null
+                        removeAllViews()
+                    }
+                }
+            )
             return
         }
 
-        visibility = View.VISIBLE
         removeAllViews()
         streamingTextView = null
         promptInputView = null
@@ -192,6 +203,16 @@ class AiPreviewTabView(
             touchGlow = false
         )
         addView(deckView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val modeOrStatusChanged = prevState.isVisible &&
+            (prevState.mode != state.mode || prevState.status != state.status)
+        SmoothSheetAnimator.animatePanelVisibility(
+            view = this,
+            show = true,
+            widthHintPx = widthHint,
+            slidePx = -dp(8).toFloat(),
+            contentToFade = deckView,
+            animateContentCrossfade = modeOrStatusChanged
+        )
     }
 
     fun updateStreaming(rawStream: String) {

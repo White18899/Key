@@ -202,7 +202,7 @@ class VttStatusTabView(
     }
 
     fun showState(modeLabel: String, listening: Boolean, speaking: Boolean, partialText: String) {
-        visibility = View.VISIBLE
+        val wasVisible = isVisibleNow()
         isListening = listening
         isSpeaking = speaking
         isTranscribing = partialText.startsWith("Transcribing")
@@ -245,6 +245,15 @@ class VttStatusTabView(
         actionPill.isEnabled = !isTranscribing
         actionPill.alpha = if (isTranscribing) 0.55f else 1.0f
         updateStateVisuals()
+        if (!wasVisible) {
+            val widthHint = (parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            SmoothSheetAnimator.animatePanelVisibility(
+                view = this,
+                show = true,
+                widthHintPx = widthHint,
+                slidePx = -dp(6).toFloat()
+            )
+        }
     }
 
     fun updateAudioLevel(rms: Float) {
@@ -253,16 +262,26 @@ class VttStatusTabView(
         }
     }
 
-    fun isVisibleNow(): Boolean = visibility == View.VISIBLE
+    fun isVisibleNow(): Boolean = SmoothSheetAnimator.isPanelVisible(this)
 
     fun hide() {
         isListening = false
         isSpeaking = false
         isTranscribing = false
         waveformView.setMode(listening = false, speaking = false, transcribing = false)
-        waveformView.visibility = View.VISIBLE
-        centerOverlayLabel.visibility = View.GONE
-        visibility = View.GONE
+        val widthHint = (parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        SmoothSheetAnimator.animatePanelVisibility(
+            view = this,
+            show = false,
+            widthHintPx = widthHint,
+            slidePx = -dp(6).toFloat(),
+            onHidden = {
+                if (!isVisibleNow()) {
+                    waveformView.visibility = View.VISIBLE
+                    centerOverlayLabel.visibility = View.GONE
+                }
+            }
+        )
     }
 
     private fun updateStateVisuals() {
