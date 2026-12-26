@@ -55,10 +55,12 @@ import com.localkey.ime.ui.FloatingImeContainer
 import com.localkey.ime.ui.KeyboardCallbacks
 import com.localkey.ime.ui.KeyboardThemePalette
 import com.localkey.ime.ui.LocalKeyKeyboardView
+import com.localkey.ime.ui.WhiteBackgroundDetector
 import com.localkey.storage.crypto.AndroidKeystoreCipherProvider
 import com.localkey.storage.history.HistoryEntryType
 import com.localkey.storage.history.LocalHistoryRepository
 import com.localkey.storage.ime.ImePreferences
+import com.localkey.storage.ime.KeyboardTheme
 import com.localkey.storage.ime.OneHandedMode
 import com.localkey.storage.ngram.EncryptedNgramPersistence
 import com.localkey.storage.ngram.NgramSnapshot
@@ -1631,6 +1633,16 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         refreshStatusBanner(if (manualIncognito) "Incognito ON — history & learning paused" else "Incognito OFF")
     }
 
+    override fun onToggleWhiteBgForApp() {
+        val pkg = currentInputEditorInfo?.packageName
+        val backdropMode = imePreferences.getGlassBackdropMode()
+        val currentlyWhiteBg = WhiteBackgroundDetector.resolve(this, currentInputEditorInfo, backdropMode, imePreferences)
+        val next = !currentlyWhiteBg
+        imePreferences.setAppWhiteBgOverride(pkg, next)
+        applyVisualPreferences(currentInputEditorInfo)
+        refreshStatusBanner(if (next) "Smoked contrast ON for this app" else "Clear crystal glass for this app")
+    }
+
     override fun onSetOneHandedMode(mode: OneHandedMode) {
         imePreferences.setOneHandedMode(mode)
         applyVisualPreferences(currentInputEditorInfo)
@@ -1863,7 +1875,13 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val backdropOpacity = imePreferences.getGlassBackdropOpacity()
         val backdropRevision = imePreferences.getGlassBackdropRevision()
         val blurEnabled = imePreferences.isGlassBlurEnabled()
-        val palette = KeyboardThemePalette.forTheme(theme, this)
+        val isGlass = theme == KeyboardTheme.LIQUID_GLASS
+        val whiteBgContrast = if (isGlass) {
+            WhiteBackgroundDetector.resolve(this, editorInfo, backdropMode, imePreferences)
+        } else {
+            false
+        }
+        val palette = KeyboardThemePalette.forTheme(theme, this, whiteBgContrast = whiteBgContrast)
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         imeRootContainer?.setLandscapeMode(isLandscape)
         imeRootContainer?.setGlassThemeActive(
@@ -1871,7 +1889,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             backdropMode = backdropMode,
             backdropOpacity = backdropOpacity,
             backdropRevision = backdropRevision,
-            blurEnabled = blurEnabled
+            blurEnabled = blurEnabled,
+            whiteBgContrast = whiteBgContrast
         )
         runCatching {
             val imeWindow = window?.window
@@ -1927,7 +1946,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             heightPreset = imePreferences.getHeightPreset(),
             oneHandedMode = imePreferences.getOneHandedMode(),
             action = EnterAction.fromEditorInfo(editorInfo),
-            recents = imePreferences.getRecentEmojis()
+            recents = imePreferences.getRecentEmojis(),
+            whiteBgContrast = whiteBgContrast
         )
         imeRootContainer?.invalidate()
     }

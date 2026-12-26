@@ -36,7 +36,8 @@ class LiquidGlassKeyDrawable(
     private val pillCorners: Boolean = false,
     private val strokeOnly: Boolean = false,
     private val accentColor: Int = 0xFF90C2FF.toInt(),
-    private val strokeWidthPx: Float = 2.4f
+    private val strokeWidthPx: Float = 2.4f,
+    private val whiteBgContrast: Boolean = false
 ) : Drawable() {
 
     private var isPressedState = false
@@ -131,16 +132,32 @@ class LiquidGlassKeyDrawable(
                     Color.argb(74, 14, 14, 18),
                     Color.argb(88, 18, 18, 22)
                 )
-                isModifier -> intArrayOf(
-                    Color.argb(122, 18, 20, 26),
-                    Color.argb(96, 14, 16, 22),
-                    Color.argb(112, 18, 20, 26)
-                )
-                else -> intArrayOf(
-                    Color.argb(96, 20, 22, 28),
-                    Color.argb(72, 14, 16, 22),
-                    Color.argb(86, 18, 20, 26)
-                )
+                isModifier -> if (whiteBgContrast) {
+                    intArrayOf(
+                        Color.argb(122, 18, 20, 26),
+                        Color.argb(96, 14, 16, 22),
+                        Color.argb(112, 18, 20, 26)
+                    )
+                } else {
+                    intArrayOf(
+                        Color.argb(56, 22, 22, 28),
+                        Color.argb(34, 14, 14, 18),
+                        Color.argb(46, 20, 20, 26)
+                    )
+                }
+                else -> if (whiteBgContrast) {
+                    intArrayOf(
+                        Color.argb(96, 20, 22, 28),
+                        Color.argb(72, 14, 16, 22),
+                        Color.argb(86, 18, 20, 26)
+                    )
+                } else {
+                    intArrayOf(
+                        Color.argb(42, 255, 255, 255),
+                        Color.argb(20, 245, 246, 250),
+                        Color.argb(30, 232, 234, 240)
+                    )
+                }
             },
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP
@@ -217,7 +234,13 @@ class LiquidGlassKeyDrawable(
         val shader = backdrop.getBackdropShader()
         val opacity = backdrop.getBackdropOpacity()
         if (shader == null) {
-            return drawVitroLiveOverlayLens(canvas, host, radiusPx, opacity)
+            return drawVitroLiveOverlayLens(
+                canvas = canvas,
+                host = host,
+                radiusPx = radiusPx,
+                backdropOpacity = opacity,
+                useWhiteBgContrast = whiteBgContrast || backdrop.isWhiteBgContrast()
+            )
         }
         if (!backdrop.computeOffsetFromBackdrop(host, viewOffset)) {
             return false
@@ -238,7 +261,8 @@ class LiquidGlassKeyDrawable(
         canvas: Canvas,
         host: View,
         radiusPx: Float,
-        backdropOpacity: Float
+        backdropOpacity: Float,
+        useWhiteBgContrast: Boolean
     ): Boolean {
         val runtime = (liveAgslShader as? RuntimeShader) ?: runCatching {
             RuntimeShader(VitroShaders.LiveOverlayMaterial).also { liveAgslShader = it }
@@ -256,11 +280,19 @@ class LiquidGlassKeyDrawable(
         val bevel = min(minHalf * 0.72f, (if (isCardSurface) 14f else 11f) * density)
         val light = VitroOptics.lightDirection(-45f)
         val op = backdropOpacity.coerceIn(0f, 1f)
-        val keyTintAlpha = when {
-            isCardSurface -> 0.56f + op * 0.28f
-            isModifier -> 0.50f + op * 0.30f
-            else -> 0.38f + op * 0.36f
-        }.coerceIn(0.36f, 0.86f)
+        val keyTintAlpha = if (useWhiteBgContrast) {
+            when {
+                isCardSurface -> 0.56f + op * 0.28f
+                isModifier -> 0.50f + op * 0.30f
+                else -> 0.38f + op * 0.36f
+            }.coerceIn(0.36f, 0.86f)
+        } else {
+            when {
+                isCardSurface -> 0.08f + op * 0.52f
+                isModifier -> 0.06f + op * 0.48f
+                else -> 0.025f + op * 0.34f
+            }.coerceIn(0.025f, 0.72f)
+        }
 
         runtime.setFloatUniform("uCenter", boundsF.centerX(), boundsF.centerY())
         runtime.setFloatUniform("uHalfSize", halfW, halfH)
@@ -273,6 +305,7 @@ class LiquidGlassKeyDrawable(
         runtime.setFloatUniform("uTint", 0.06f, 0.07f, 0.10f, keyTintAlpha)
         runtime.setFloatUniform("uGlow", if (isPressedState) 0.28f else 0f)
         runtime.setFloatUniform("uTouchOffset", 0f, 0f)
+        runtime.setFloatUniform("uBottomShade", 0f)
 
         opticalPaint.shader = runtime
         canvas.drawRoundRect(boundsF, radiusPx, radiusPx, dropGlowPaint)

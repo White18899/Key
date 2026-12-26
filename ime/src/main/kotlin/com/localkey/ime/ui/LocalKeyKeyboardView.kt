@@ -81,6 +81,7 @@ interface KeyboardCallbacks {
     fun onCycleTtsSpeed(replayCurrent: Boolean = true)
     fun onActionStopSpeak()
     fun onToggleIncognito()
+    fun onToggleWhiteBgForApp() {}
     fun onSetOneHandedMode(mode: OneHandedMode)
     fun onOpenSettings()
     fun onOpenHistory(type: HistoryEntryType)
@@ -372,9 +373,10 @@ class LocalKeyKeyboardView(
         heightPreset: KeyboardHeightPreset,
         oneHandedMode: OneHandedMode = OneHandedMode.OFF,
         action: EnterAction,
-        recents: List<String>
+        recents: List<String>,
+        whiteBgContrast: Boolean = false
     ) {
-        palette = KeyboardThemePalette.forTheme(theme, context)
+        palette = KeyboardThemePalette.forTheme(theme, context, whiteBgContrast = whiteBgContrast)
         showNumberRow = numberRowEnabled
         this.heightPreset = heightPreset
         this.oneHandedMode = oneHandedMode
@@ -768,19 +770,25 @@ class LocalKeyKeyboardView(
                 },
                 LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), 0, dp(3), 0) }
             )
-            val quickTools = listOf(
-                Triple("$activeLlmLabel ▾", false) { callbacks.onToggleLlmProfile() },
-                Triple("Speak", false) { callbacks.onActionSpeak() },
-                Triple("1H", oneHandedMode != OneHandedMode.OFF) {
+            val isLiveBlurGlass = palette.isGlassTheme &&
+                (glassSourceGroup as? LiquidGlassBackdropCanvas)?.getBackdropMode() ==
+                    com.localkey.storage.ime.GlassBackdropMode.LIVE_APP_BLUR
+            val quickTools = buildList {
+                add(Triple("$activeLlmLabel ▾", false) { callbacks.onToggleLlmProfile() })
+                add(Triple("Speak", false) { callbacks.onActionSpeak() })
+                add(Triple("1H", oneHandedMode != OneHandedMode.OFF) {
                     val next = when (oneHandedMode) {
                         OneHandedMode.OFF -> OneHandedMode.RIGHT
                         OneHandedMode.RIGHT -> OneHandedMode.LEFT
                         OneHandedMode.LEFT -> OneHandedMode.OFF
                     }
                     callbacks.onSetOneHandedMode(next)
-                },
-                Triple("Priv", isIncognito) { callbacks.onToggleIncognito() }
-            )
+                })
+                if (isLiveBlurGlass) {
+                    add(Triple("Shade", palette.whiteBgContrast) { callbacks.onToggleWhiteBgForApp() })
+                }
+                add(Triple("Priv", isIncognito) { callbacks.onToggleIncognito() })
+            }
             quickTools.forEach { (label, active, action) ->
                 val pill = pillButton(label, accent = active, onClick = action)
                 topStripContainer.addView(
@@ -879,7 +887,8 @@ class LocalKeyKeyboardView(
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     typeface = if (isPrimary) Typeface.DEFAULT_BOLD else keyTypeface
                     if (palette.isGlassTheme) {
-                        setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), 0xA8000000.toInt())
+                        val shadowColor = if (palette.whiteBgContrast) 0xA8000000.toInt() else 0x55000000
+                        setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), shadowColor)
                     }
                     gravity = Gravity.CENTER
                     maxLines = 1
@@ -1053,7 +1062,7 @@ class LocalKeyKeyboardView(
     }
 
     private fun getOrCreateQwertyContent(): View {
-        val signature = "${palette.hashCode()}:$showNumberRow:${heightPreset.name}:${oneHandedMode.name}:${enterAction.name}:$isFloatingMode:${System.identityHashCode(glassSourceGroup)}"
+        val signature = "${palette.hashCode()}:${palette.whiteBgContrast}:$showNumberRow:${heightPreset.name}:${oneHandedMode.name}:${enterAction.name}:$isFloatingMode:${System.identityHashCode(glassSourceGroup)}"
         val existingView = cachedQwertyView
         val existingGrid = cachedQwertyGrid
         if (existingView != null && existingGrid != null && cachedQwertySignature == signature) {

@@ -128,6 +128,44 @@ class ImePreferences(context: Context) {
         prefs.edit().putBoolean(KEY_GLASS_BLUR_ENABLED, enabled).apply()
     }
 
+    fun getAppWhiteBgOverride(packageName: String?): Boolean? {
+        val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val raw = prefs.getString(KEY_WHITE_BG_OVERRIDES, "") ?: ""
+        if (raw.isBlank()) return null
+        raw.split(';').forEach { entry ->
+            val parts = entry.split('=')
+            if (parts.size == 2 && parts[0] == pkg) {
+                return when (parts[1]) {
+                    "1" -> true
+                    "0" -> false
+                    else -> null
+                }
+            }
+        }
+        return null
+    }
+
+    fun setAppWhiteBgOverride(packageName: String?, whiteBg: Boolean?) {
+        val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val map = LinkedHashMap<String, String>()
+        val raw = prefs.getString(KEY_WHITE_BG_OVERRIDES, "") ?: ""
+        if (raw.isNotBlank()) {
+            raw.split(';').forEach { entry ->
+                val parts = entry.split('=')
+                if (parts.size == 2 && parts[0].isNotBlank()) {
+                    map[parts[0]] = parts[1]
+                }
+            }
+        }
+        if (whiteBg == null) {
+            map.remove(pkg)
+        } else {
+            map[pkg] = if (whiteBg) "1" else "0"
+        }
+        val encoded = map.entries.toList().takeLast(40).joinToString(";") { "${it.key}=${it.value}" }
+        prefs.edit().putString(KEY_WHITE_BG_OVERRIDES, encoded).apply()
+    }
+
     fun registerChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -192,6 +230,7 @@ class ImePreferences(context: Context) {
         private const val KEY_GLASS_BACKDROP_OPACITY = "glass_backdrop_opacity"
         private const val KEY_GLASS_BACKDROP_REV = "glass_backdrop_rev"
         private const val KEY_GLASS_BLUR_ENABLED = "glass_blur_enabled"
+        private const val KEY_WHITE_BG_OVERRIDES = "white_bg_app_overrides"
         private const val KEY_NGRAM_REVISION = "ngram_revision"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val KEY_TOUCH_CALIBRATION = "touch_calibration_dp"

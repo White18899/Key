@@ -120,6 +120,8 @@ class VitroGlassView(
         } ?: false
         val backdropOpacity = (source as? com.localkey.ime.ui.LiquidGlassBackdropCanvas)
             ?.getBackdropOpacity() ?: 1f
+        val whiteBgContrast = (source as? com.localkey.ime.ui.LiquidGlassBackdropCanvas)
+            ?.isWhiteBgContrast() ?: false
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             canvas.isHardwareAccelerated
@@ -132,6 +134,7 @@ class VitroGlassView(
                         glass = glass,
                         cornerRadiusPx = cornerRadiusPx,
                         backdropOpacity = backdropOpacity,
+                        whiteBgContrast = whiteBgContrast,
                         touchPressed = interactiveTouchEnabled && touchPressed,
                         touchX = touchX,
                         touchY = touchY
@@ -231,6 +234,7 @@ class VitroGlassView(
             glass: VitroGlass,
             cornerRadiusPx: Float,
             backdropOpacity: Float,
+            whiteBgContrast: Boolean,
             touchPressed: Boolean,
             touchX: Float,
             touchY: Float
@@ -256,7 +260,11 @@ class VitroGlassView(
             val r = minOf(cornerRadiusPx, minOf(halfW, halfH))
             val light = VitroOptics.lightDirection(glass.lightAngle)
             val op = backdropOpacity.coerceIn(0f, 1f)
-            val tintAlpha = (0.30f + op * 0.50f + glass.tintAlpha * 0.22f).coerceIn(0.28f, 0.88f)
+            val tintAlpha = if (whiteBgContrast) {
+                (0.30f + op * 0.50f + glass.tintAlpha * 0.22f).coerceIn(0.28f, 0.88f)
+            } else {
+                (0.015f + op * 0.58f + glass.tintAlpha * 0.18f).coerceIn(0.015f, 0.78f)
+            }
             val tx = if (touchPressed) touchX - halfW else 0f
             val ty = if (touchPressed) touchY - halfH else 0f
 
@@ -277,6 +285,7 @@ class VitroGlassView(
             )
             live.setFloatUniform("uGlow", if (touchPressed) VitroOptics.PressGlow + 0.16f else 0f)
             live.setFloatUniform("uTouchOffset", tx, ty)
+            live.setFloatUniform("uBottomShade", if (whiteBgContrast) 0.14f else 0f)
 
             liveOverlayPaint.shader = live
             canvas.drawRect(0f, 0f, w, h, liveOverlayPaint)

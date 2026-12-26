@@ -368,6 +368,7 @@ uniform float uHighlight;
 uniform float4 uTint;
 uniform float uGlow;
 uniform float2 uTouchOffset;
+uniform float uBottomShade;
 
 half4 main(float2 fragCoord) {
     float2 p = fragCoord - uCenter;
@@ -408,7 +409,7 @@ half4 main(float2 fragCoord) {
     float spot = exp(-dot(reach, reach) / max(uHalfSize.y * uHalfSize.y * 6.0, 1.0));
     float touchLift = uGlow * (0.65 + 0.35 * spot);
 
-    float bottomShade = smoothstep(uHalfSize.y * 1.45, uHalfSize.y * 2.0, fragCoord.y) * 0.14;
+    float bottomShade = smoothstep(uHalfSize.y * 1.45, uHalfSize.y * 2.0, fragCoord.y) * uBottomShade;
     float3 rgb = uTint.rgb * 0.85 + rimColor * (edge * 0.86 + innerLens * 0.30) + float3(touchLift);
     rgb = clamp(rgb, 0.0, 1.0);
 

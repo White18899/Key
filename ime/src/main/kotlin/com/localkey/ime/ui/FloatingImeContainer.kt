@@ -66,10 +66,17 @@ class FloatingImeContainer(
         backdropMode: GlassBackdropMode = GlassBackdropMode.CRYSTAL_BOTANICAL,
         backdropOpacity: Float = 0.55f,
         backdropRevision: Long = 0L,
-        blurEnabled: Boolean = true
+        blurEnabled: Boolean = true,
+        whiteBgContrast: Boolean = false
     ) {
         isGlassThemeActive = enabled
-        glassBackdrop.setBackdropConfig(backdropMode, backdropOpacity, backdropRevision, blurEnabled)
+        glassBackdrop.setBackdropConfig(
+            mode = backdropMode,
+            opacity = backdropOpacity,
+            revision = backdropRevision,
+            blur = blurEnabled,
+            whiteBg = whiteBgContrast
+        )
         applyFloatingLayout()
         keyboardView.setGlassSourceGroup(if (enabled) glassBackdrop else null)
     }

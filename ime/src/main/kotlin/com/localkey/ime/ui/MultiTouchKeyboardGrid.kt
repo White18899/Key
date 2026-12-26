@@ -749,7 +749,8 @@ class MultiTouchKeyboardGrid(
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
                 if (palette.isGlassTheme) {
-                    setShadowLayer(dpF(2.2f).toFloat(), 0f, dpF(0.8f).toFloat(), 0x99000000.toInt())
+                    val shadowColor = if (palette.whiteBgContrast) 0xA8000000.toInt() else 0x55000000
+                    setShadowLayer(dpF(2.2f).toFloat(), 0f, dpF(0.8f).toFloat(), shadowColor)
                 }
             }
             labelView = tv
@@ -765,11 +766,12 @@ class MultiTouchKeyboardGrid(
                 typeface = keyTypeface
                 includeFontPadding = false
                 setTextColor(palette.mutedTextColor)
-                alpha = if (palette.isGlassTheme) 0.86f else 0.68f
+                alpha = if (palette.isGlassTheme && palette.whiteBgContrast) 0.88f else 0.68f
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setPadding(0, dp(2), dp(4), 0)
                 if (palette.isGlassTheme) {
-                    setShadowLayer(dpF(1.5f).toFloat(), 0f, dpF(0.5f).toFloat(), 0x88000000.toInt())
+                    val shadowColor = if (palette.whiteBgContrast) 0x96000000.toInt() else 0x48000000
+                    setShadowLayer(dpF(1.5f).toFloat(), 0f, dpF(0.5f).toFloat(), shadowColor)
                 }
             }
             container.addView(
