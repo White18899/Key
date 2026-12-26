@@ -878,6 +878,9 @@ class LocalKeyKeyboardView(
                     setTextColor(if (isPrimary) palette.accentHighlight else palette.textColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     typeface = if (isPrimary) Typeface.DEFAULT_BOLD else keyTypeface
+                    if (palette.isGlassTheme) {
+                        setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), 0xA8000000.toInt())
+                    }
                     gravity = Gravity.CENTER
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -1313,7 +1316,16 @@ class LocalKeyKeyboardView(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(10), 0, dp(11), 0)
-            if (!palette.isGlassTheme || glassSourceGroup == null) {
+            if (palette.isGlassTheme) {
+                background = palette.keyDrawable(
+                    isModifier = true,
+                    isAccent = false,
+                    radiusPx = dp(16).toFloat(),
+                    lipPx = dp(1),
+                    pillCorners = true
+                )
+                bindGlassOptics(glassSourceGroup as? LiquidGlassBackdropCanvas)
+            } else {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     setColor(palette.accentContainerBg)
@@ -1344,6 +1356,9 @@ class LocalKeyKeyboardView(
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     typeface = keyTypeface
                     includeFontPadding = false
+                    if (palette.isGlassTheme) {
+                        setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
+                    }
                 }
             )
             setOnClickListener {
@@ -1351,20 +1366,7 @@ class LocalKeyKeyboardView(
                 onClick()
             }
         }
-        return LiquidGlassSurface.wrapHeroSurface(
-            context = context,
-            foreground = pill,
-            sourceGroup = glassSourceGroup,
-            palette = palette,
-            cornerRadiusDp = 16f,
-            refractionHeightDp = 11f,
-            refractionOffsetDp = 20f,
-            blurRadius = 2.2f,
-            dispersion = 0.035f,
-            tintAlpha = 0.06f,
-            touchGlow = true,
-            wrapWidth = true
-        )
+        return pill
     }
 
     @SuppressLint("ClickableViewAccessibility")

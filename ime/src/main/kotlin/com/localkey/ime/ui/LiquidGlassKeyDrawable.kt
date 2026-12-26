@@ -132,14 +132,14 @@ class LiquidGlassKeyDrawable(
                     Color.argb(88, 18, 18, 22)
                 )
                 isModifier -> intArrayOf(
-                    Color.argb(56, 22, 22, 28),
-                    Color.argb(34, 14, 14, 18),
-                    Color.argb(46, 20, 20, 26)
+                    Color.argb(122, 18, 20, 26),
+                    Color.argb(96, 14, 16, 22),
+                    Color.argb(112, 18, 20, 26)
                 )
                 else -> intArrayOf(
-                    Color.argb(42, 255, 255, 255),
-                    Color.argb(20, 245, 246, 250),
-                    Color.argb(30, 232, 234, 240)
+                    Color.argb(96, 20, 22, 28),
+                    Color.argb(72, 14, 16, 22),
+                    Color.argb(86, 18, 20, 26)
                 )
             },
             floatArrayOf(0f, 0.5f, 1f),
@@ -257,10 +257,10 @@ class LiquidGlassKeyDrawable(
         val light = VitroOptics.lightDirection(-45f)
         val op = backdropOpacity.coerceIn(0f, 1f)
         val keyTintAlpha = when {
-            isCardSurface -> 0.08f + op * 0.52f
-            isModifier -> 0.06f + op * 0.48f
-            else -> 0.02f + op * 0.34f
-        }.coerceIn(0.02f, 0.72f)
+            isCardSurface -> 0.56f + op * 0.28f
+            isModifier -> 0.50f + op * 0.30f
+            else -> 0.38f + op * 0.36f
+        }.coerceIn(0.36f, 0.86f)
 
         runtime.setFloatUniform("uCenter", boundsF.centerX(), boundsF.centerY())
         runtime.setFloatUniform("uHalfSize", halfW, halfH)

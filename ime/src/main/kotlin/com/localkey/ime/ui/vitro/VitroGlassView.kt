@@ -256,7 +256,7 @@ class VitroGlassView(
             val r = minOf(cornerRadiusPx, minOf(halfW, halfH))
             val light = VitroOptics.lightDirection(glass.lightAngle)
             val op = backdropOpacity.coerceIn(0f, 1f)
-            val tintAlpha = (0.01f + op * 0.62f + glass.tintAlpha * 0.25f).coerceIn(0.01f, 0.78f)
+            val tintAlpha = (0.30f + op * 0.50f + glass.tintAlpha * 0.22f).coerceIn(0.28f, 0.88f)
             val tx = if (touchPressed) touchX - halfW else 0f
             val ty = if (touchPressed) touchY - halfH else 0f
 

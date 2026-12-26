@@ -748,6 +748,9 @@ class MultiTouchKeyboardGrid(
                     else -> charTextSizeSp(upper = controller.shiftState.isUpper(), isNumberRow = isNumberRow)
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+                if (palette.isGlassTheme) {
+                    setShadowLayer(dpF(2.2f).toFloat(), 0f, dpF(0.8f).toFloat(), 0x99000000.toInt())
+                }
             }
             labelView = tv
             container.addView(
@@ -762,9 +765,12 @@ class MultiTouchKeyboardGrid(
                 typeface = keyTypeface
                 includeFontPadding = false
                 setTextColor(palette.mutedTextColor)
-                alpha = 0.68f
+                alpha = if (palette.isGlassTheme) 0.86f else 0.68f
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setPadding(0, dp(2), dp(4), 0)
+                if (palette.isGlassTheme) {
+                    setShadowLayer(dpF(1.5f).toFloat(), 0f, dpF(0.5f).toFloat(), 0x88000000.toInt())
+                }
             }
             container.addView(
                 hintView,

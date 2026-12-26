@@ -395,7 +395,7 @@ half4 main(float2 fragCoord) {
     float edge = rim * (${VitroOptics.RimFloor} + (1.0 - ${VitroOptics.RimFloor}) * abs(facing)) * uHighlight;
 
     // Soft glass meniscus inner glow + prismatic edge dispersion along curved borders
-    float innerLens = cubicSlope * (0.28 + 0.52 * abs(facing)) * uHighlight;
+    float innerLens = cubicSlope * (0.18 + 0.36 * abs(facing)) * uHighlight;
     float prismSplit = clamp((dir.x - dir.y) * 0.707, -1.0, 1.0);
     float3 prismTint = mix(
         float3(0.58, 0.80, 1.0),
@@ -408,11 +408,13 @@ half4 main(float2 fragCoord) {
     float spot = exp(-dot(reach, reach) / max(uHalfSize.y * uHalfSize.y * 6.0, 1.0));
     float touchLift = uGlow * (0.65 + 0.35 * spot);
 
-    float3 rgb = uTint.rgb * 0.85 + rimColor * (edge * 0.92 + innerLens * 0.38) + float3(touchLift);
+    float bottomShade = smoothstep(uHalfSize.y * 1.45, uHalfSize.y * 2.0, fragCoord.y) * 0.14;
+    float3 rgb = uTint.rgb * 0.85 + rimColor * (edge * 0.86 + innerLens * 0.30) + float3(touchLift);
     rgb = clamp(rgb, 0.0, 1.0);
 
-    float bevelAlpha = edge * 0.58 + innerLens * 0.22;
-    float alpha = clamp(max(uTint.a + cubicSlope * 0.08, bevelAlpha) + touchLift * 0.75, 0.0, 0.95) * cover;
+    float bevelAlpha = edge * 0.54 + innerLens * 0.18;
+    float baseAlpha = uTint.a + bottomShade + cubicSlope * 0.06;
+    float alpha = clamp(max(baseAlpha, bevelAlpha) + touchLift * 0.75, 0.0, 0.95) * cover;
     return half4(rgb * alpha, alpha);
 }
 """
