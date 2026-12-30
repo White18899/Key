@@ -191,7 +191,7 @@ class FloatingImeContainer(
         } else null
         cardShell.outlineProvider = if (isGlassThemeActive) ViewOutlineProvider.BACKGROUND else null
         cardShell.clipToOutline = isGlassThemeActive
-        cardShell.elevation = if (isGlassThemeActive) dp(10).toFloat() else 0f
+        cardShell.elevation = 0f
         glassBackdrop.setGlassEnabled(isGlassThemeActive, floatCornerPx)
         LiquidGlassSurface.applyGlassCardHost(
             host = cardShell,
