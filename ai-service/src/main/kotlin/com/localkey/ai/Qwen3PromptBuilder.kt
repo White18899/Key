@@ -1,10 +1,18 @@
 package com.localkey.ai
 
 /**
- * Builds Qwen 3 ChatML prompts with `/no_think` enforced so reasoning blocks
- * do not consume keyboard latency or leak into user text.
+ * Builds ChatML prompts tailored either for LiquidAI LFM2.5-Instruct (`LFM2_CHATML`)
+ * or Qwen 3 (`QWEN3_CHATML` with `/no_think` + empty `<think>` prefill).
  */
 object Qwen3PromptBuilder {
+
+    enum class PromptStyle {
+        LFM2_CHATML,
+        QWEN3_CHATML
+    }
+
+    fun styleForProfile(profile: LlmProfile): PromptStyle =
+        if (profile == LlmProfile.QUALITY_1_7B) PromptStyle.QWEN3_CHATML else PromptStyle.LFM2_CHATML
 
     enum class RewriteTone(val label: String) {
         CONCISE("concise"),
@@ -21,13 +29,17 @@ object Qwen3PromptBuilder {
 
     val STOP_SEQUENCES = arrayOf("<|im_end|>", "<|endoftext|>")
 
-    fun buildGrammarPrompt(inputText: String): String = chatMl(
-        system = "Fix ONLY spelling, grammar, capitalization, and punctuation. Expand shorthand like im->I'm, dont->don't. NEVER delete words or change who is speaking. Output ONLY the corrected text. /no_think",
+    fun buildGrammarPrompt(
+        inputText: String,
+        style: PromptStyle = PromptStyle.QWEN3_CHATML
+    ): String = chatMl(
+        system = "Fix ONLY spelling, grammar, capitalization, and punctuation. Expand shorthand like im->I'm, dont->don't. NEVER delete words or change who is speaking. Output ONLY the corrected text.",
         examples = listOf(
             "hi im sam" to "Hi, I'm Sam.",
             "she dont know yet" to "She doesn't know yet."
         ),
-        user = inputText.trim()
+        user = inputText.trim(),
+        style = style
     )
 
     enum class ReplyStance(val id: String) {
@@ -55,7 +67,8 @@ object Qwen3PromptBuilder {
     fun buildReplyPrompt(
         incomingMessage: String,
         currentDraft: String = "",
-        stance: ReplyStance? = null
+        stance: ReplyStance? = null,
+        style: PromptStyle = PromptStyle.QWEN3_CHATML
     ): String {
         val (parsedStance, cleanDraft) = parseReplyStanceAndDraft(currentDraft)
         val effectiveStance = stance ?: parsedStance
@@ -80,17 +93,23 @@ object Qwen3PromptBuilder {
             }
         }
         return chatMl(
-            system = "$stanceInstruction No numbering, no quotes, no explanation. /no_think",
-            user = userPrompt
+            system = "$stanceInstruction No numbering, no quotes, no explanation.",
+            user = userPrompt,
+            style = style
         )
     }
 
-    fun buildRewritePrompt(inputText: String, tone: RewriteTone): String {
+    fun buildRewritePrompt(
+        inputText: String,
+        tone: RewriteTone,
+        style: PromptStyle = PromptStyle.QWEN3_CHATML
+    ): String {
         if (tone == RewriteTone.HINGLISH) {
             return chatMl(
-                system = "Translate Romanized Hindi / Hinglish (or mixed Hinglish-English) into clear, natural English while preserving names, numbers, and speaker intent. Output ONLY the natural English sentence. /no_think",
+                system = "Translate Romanized Hindi / Hinglish (or mixed Hinglish-English) into clear, natural English while preserving names, numbers, and speaker intent. Output ONLY the natural English sentence.",
                 examples = listOf("bhai kal subah 10 baje call karna pakka" to "Bro, definitely call me tomorrow morning at 10."),
-                user = inputText.trim()
+                user = inputText.trim(),
+                style = style
             )
         }
         val (guidance, sampleOutput) = when (tone) {
@@ -101,19 +120,24 @@ object Qwen3PromptBuilder {
             RewriteTone.HINGLISH -> "" to ""
         }
         return chatMl(
-            system = "Rewrite the text in a ${tone.label} tone ($guidance). Keep the original meaning and speaker pronouns exact (e.g. 'im' means 'I'm' — never drop words like 'I am'). Output ONLY the rewritten text. /no_think",
+            system = "Rewrite the text in a ${tone.label} tone ($guidance). Keep the original meaning and speaker pronouns exact (e.g. 'im' means 'I'm' — never drop words like 'I am'). Output ONLY the rewritten text.",
             examples = listOf("hi im sam" to sampleOutput),
-            user = inputText.trim()
+            user = inputText.trim(),
+            style = style
         )
     }
 
-    fun buildSimplifyPrompt(inputText: String): String = chatMl(
-        system = "Explain or rewrite the text in plain, simple everyday English using short, easy-to-hear sentences. Keep all key facts, numbers, and names accurate. Output ONLY the simplified text. /no_think",
+    fun buildSimplifyPrompt(
+        inputText: String,
+        style: PromptStyle = PromptStyle.QWEN3_CHATML
+    ): String = chatMl(
+        system = "Explain or rewrite the text in plain, simple everyday English using short, easy-to-hear sentences. Keep all key facts, numbers, and names accurate. Output ONLY the simplified text.",
         examples = listOf(
             "Notwithstanding the aforementioned stipulation, remittance is deferred." to
                 "Even with that rule, the payment is delayed."
         ),
-        user = inputText.trim()
+        user = inputText.trim(),
+        style = style
     )
 
     enum class AssistantMode(val id: String) {
@@ -127,18 +151,23 @@ object Qwen3PromptBuilder {
         }
     }
 
-    fun buildAssistantPrompt(query: String, mode: AssistantMode): String {
+    fun buildAssistantPrompt(
+        query: String,
+        mode: AssistantMode,
+        style: PromptStyle = PromptStyle.QWEN3_CHATML
+    ): String {
         val systemPrompt = when (mode) {
             AssistantMode.ASK ->
-                "You are a concise on-keyboard assistant. Answer directly in 2-4 crisp sentences or short bullets. Be accurate, practical, and omit filler or disclaimers. /no_think"
+                "You are a concise on-keyboard assistant. Answer directly in 2-4 crisp sentences or short bullets. Be accurate, practical, and omit filler or disclaimers."
             AssistantMode.CODE ->
-                "You are an expert software engineer assistant inside a mobile keyboard. Provide a clean, copy-ready code snippet, command, or exact bug fix first, followed by at most 1 short sentence explaining why. /no_think"
+                "You are an expert software engineer assistant inside a mobile keyboard. Provide a clean, copy-ready code snippet, command, or exact bug fix first, followed by at most 1 short sentence explaining why."
             AssistantMode.MATH ->
-                "You are a math and logic solver. Show brief step-by-step calculation and clearly give the final answer on the last line prefixed with 'Answer: '. Be exact. /no_think"
+                "You are a math and logic solver. Show brief step-by-step calculation and clearly give the final answer on the last line prefixed with 'Answer: '. Be exact."
         }
         return chatMl(
             system = systemPrompt,
-            user = query.trim()
+            user = query.trim(),
+            style = style
         )
     }
 
@@ -153,6 +182,7 @@ object Qwen3PromptBuilder {
         }
         return cleaned
             .replace("</think>", "")
+            .replace("<|startoftext|>", "")
             .replace("<|im_end|>", "")
             .replace("<|endoftext|>", "")
             .trim()
@@ -178,15 +208,18 @@ object Qwen3PromptBuilder {
     private fun chatMl(
         system: String,
         user: String,
-        examples: List<Pair<String, String>> = emptyList()
+        examples: List<Pair<String, String>> = emptyList(),
+        style: PromptStyle = PromptStyle.QWEN3_CHATML
     ): String = buildString {
-        append("<|im_start|>system\n").append(system).append("<|im_end|>\n")
+        val effectiveSystem = if (style == PromptStyle.QWEN3_CHATML) "$system /no_think" else system
+        val assistantPrefix = if (style == PromptStyle.QWEN3_CHATML) "<think>\n\n</think>\n\n" else ""
+        append("<|im_start|>system\n").append(effectiveSystem).append("<|im_end|>\n")
         examples.forEach { (exIn, exOut) ->
             append("<|im_start|>user\n").append(exIn).append("<|im_end|>\n")
-            append("<|im_start|>assistant\n<think>\n\n</think>\n\n").append(exOut).append("<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(assistantPrefix).append(exOut).append("<|im_end|>\n")
         }
         append("<|im_start|>user\n").append(user).append("<|im_end|>\n")
-        append("<|im_start|>assistant\n<think>\n\n</think>\n\n")
+        append("<|im_start|>assistant\n").append(assistantPrefix)
     }
 
     private val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)

@@ -9,6 +9,8 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -17,6 +19,9 @@ import android.widget.TextView
 import com.localkey.ai.TtsVoiceCatalog
 import com.localkey.ime.R
 import com.localkey.ime.clipboard.ClipboardAnalyzer
+import com.localkey.ime.clipboard.RecentScreenshot
+import com.localkey.ime.clipboard.RecentScreenshotRepository
+import com.localkey.ime.clipboard.ScreenshotAccessState
 import com.localkey.storage.history.DecodedHistoryItem
 import com.localkey.storage.history.HistoryEntryType
 
@@ -52,6 +57,11 @@ class ClipboardSheetView(
     private val onReplyClip: (String) -> Unit = {},
     private val onTogglePin: (String, HistoryEntryType) -> Unit,
     private val onDeleteItem: (String, HistoryEntryType) -> Unit,
+    private val screenshotAccessState: ScreenshotAccessState = ScreenshotAccessState.GRANTED,
+    private val recentScreenshots: List<RecentScreenshot> = emptyList(),
+    private val onRequestScreenshotPermission: () -> Unit = {},
+    private val onPasteScreenshot: (RecentScreenshot) -> Unit = {},
+    private val onBindScreenshotThumbnail: (RecentScreenshot, ImageView) -> Unit = { _, _ -> },
     private val glassBackdrop: LiquidGlassBackdropCanvas? = null
 ) : LinearLayout(context) {
 
@@ -208,19 +218,32 @@ class ClipboardSheetView(
             orientation = VERTICAL
             setPadding(dp(2), dp(2), dp(2), dp(8))
         }
+        val showScreenshotsSection = activeHistoryType == HistoryEntryType.CLIPBOARD &&
+            searchQuery.isBlank() &&
+            screenshotAccessState != ScreenshotAccessState.HIDDEN_SENSITIVE &&
+            (screenshotAccessState == ScreenshotAccessState.NEEDS_PERMISSION || recentScreenshots.isNotEmpty())
+        if (showScreenshotsSection) {
+            listContainer.addView(
+                buildRecentScreenshotsSection(nowMs),
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, dp(2), 0, dp(6))
+                }
+            )
+        }
         if (filtered.isEmpty()) {
             val emptyMessage = if (searchQuery.isNotBlank()) {
                 "No ${activeHistoryType.name.lowercase()} matches \"$searchQuery\"."
             } else {
                 "No ${activeHistoryType.name.lowercase()} items stored locally."
             }
+            val emptyPadV = if (showScreenshotsSection) dp(18) else dp(42)
             listContainer.addView(
                 TextView(context).apply {
                     text = emptyMessage
                     setTextColor(palette.mutedTextColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     gravity = Gravity.CENTER
-                    setPadding(dp(12), dp(42), dp(12), dp(42))
+                    setPadding(dp(12), emptyPadV, dp(12), emptyPadV)
                 }
             )
         } else {
@@ -270,6 +293,170 @@ class ClipboardSheetView(
             else -> dp(162)
         }
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, scrollHeight))
+    }
+
+    private fun buildRecentScreenshotsSection(nowMs: Long): LinearLayout {
+        val wrapper = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), dp(4))
+        }
+        header.addView(
+            TextView(context).apply {
+                text = "Recent screenshots"
+                setTextColor(palette.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = keyTypeface
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        if (screenshotAccessState == ScreenshotAccessState.NEEDS_PERMISSION) {
+            val promptRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = if (palette.isGlassTheme) {
+                    palette.keyDrawable(
+                        isModifier = false,
+                        isAccent = false,
+                        radiusPx = dp(12).toFloat(),
+                        lipPx = dp(1),
+                        isCardSurface = true
+                    )
+                } else {
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        setColor(palette.keyBg)
+                        setStroke(dp(1), palette.dividerColor)
+                        cornerRadius = dp(12).toFloat()
+                    }
+                }
+                if (palette.isGlassTheme) {
+                    bindGlassOptics(glassBackdrop)
+                }
+                setPadding(dp(10), dp(8), dp(8), dp(8))
+            }
+            promptRow.addView(
+                TextView(context).apply {
+                    text = "Allow photo access to show taken screenshots"
+                    setTextColor(palette.textColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = keyTypeface
+                    maxLines = 2
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(0, 0, dp(8), 0)
+                }
+            )
+            promptRow.addView(
+                pillButton("Allow", accent = true) { onRequestScreenshotPermission() }.apply {
+                    setPadding(dp(12), 0, dp(12), 0)
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(28))
+            )
+            wrapper.addView(header)
+            wrapper.addView(promptRow)
+            return wrapper
+        }
+
+        header.addView(
+            TextView(context).apply {
+                text = "Tap to paste"
+                setTextColor(palette.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            }
+        )
+        wrapper.addView(header)
+
+        val thumbStrip = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), 0)
+        }
+        recentScreenshots.forEach { shot ->
+            thumbStrip.addView(
+                buildScreenshotThumbCard(shot, nowMs),
+                LayoutParams(dp(58), dp(74)).apply {
+                    setMargins(0, 0, dp(6), 0)
+                }
+            )
+        }
+        wrapper.addView(
+            HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                addView(thumbStrip)
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        return wrapper
+    }
+
+    private fun buildScreenshotThumbCard(shot: RecentScreenshot, nowMs: Long): FrameLayout {
+        val cornerPx = dp(10).toFloat()
+        val card = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(palette.surfaceCardBg)
+                setStroke(dp(1), palette.dividerColor)
+                cornerRadius = cornerPx
+            }
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cornerPx)
+                }
+            }
+            clipToOutline = true
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onPasteScreenshot(shot)
+            }
+        }
+
+        val imageView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            tag = shot.id
+            val cached = RecentScreenshotRepository.getCachedThumbnail(shot.id)
+            if (cached != null && !cached.isRecycled) {
+                setImageBitmap(cached)
+            } else {
+                onBindScreenshotThumbnail(shot, this)
+            }
+        }
+        card.addView(
+            imageView,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+
+        val ageText = ClipboardAnalyzer.formatRelativeTime(shot.dateAddedMs, nowMs)
+            .replace(" ago", "")
+            .replace("Just now", "Now")
+        val badge = TextView(context).apply {
+            text = ageText
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            typeface = keyTypeface
+            maxLines = 1
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0x9E0B0D14.toInt())
+                cornerRadius = dp(5).toFloat()
+            }
+            setPadding(dp(4), dp(1), dp(4), dp(1))
+        }
+        card.addView(
+            badge,
+            FrameLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.START
+            ).apply {
+                setMargins(dp(4), 0, dp(4), dp(4))
+            }
+        )
+        return card
     }
 
     private fun buildClipCard(item: DecodedHistoryItem, nowMs: Long): LinearLayout {

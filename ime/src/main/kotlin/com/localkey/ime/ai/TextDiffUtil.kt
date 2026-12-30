@@ -44,7 +44,7 @@ data class AiPreviewState(
     val tone: String = "concise",
     val replyStance: String = "auto",
     val status: AiPreviewStatus = AiPreviewStatus.IDLE,
-    val llmLabel: String = "0.6B",
+    val llmLabel: String = "1.2B",
     val sourceLabel: String = "",
     val promptText: String = "",
     val isPromptFocused: Boolean = false,

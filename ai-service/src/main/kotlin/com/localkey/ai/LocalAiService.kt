@@ -83,7 +83,8 @@ class LocalAiService : Service() {
 
         override fun fixGrammar(text: String, callback: ITextAiCallback) {
             val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
-            val prompt = Qwen3PromptBuilder.buildGrammarPrompt(text)
+            val style = Qwen3PromptBuilder.styleForProfile(profile)
+            val prompt = Qwen3PromptBuilder.buildGrammarPrompt(text, style)
             val maxTokens = (text.trim().length + 24).coerceIn(48, 112)
             textAiEngine.runTaskAsync(
                 profile = profile,
@@ -109,12 +110,14 @@ class LocalAiService : Service() {
             callback: ITextAiCallback
         ) {
             val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
-            val prompt = Qwen3PromptBuilder.buildReplyPrompt(incomingMessage, currentDraft)
+            val style = Qwen3PromptBuilder.styleForProfile(profile)
+            val prompt = Qwen3PromptBuilder.buildReplyPrompt(incomingMessage, currentDraft, style = style)
+            val temp = if (profile == LlmProfile.FAST_1_2B) 0.35f else 0.5f
             textAiEngine.runTaskAsync(
                 profile = profile,
                 prompt = prompt,
                 maxTokens = 48,
-                temperature = 0.5f,
+                temperature = temp,
                 onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
                 onComplete = { result ->
                     scheduleNextIdleCheck()
@@ -131,14 +134,16 @@ class LocalAiService : Service() {
 
         override fun rewriteTone(text: String, tone: String, callback: ITextAiCallback) {
             val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
+            val style = Qwen3PromptBuilder.styleForProfile(profile)
             val parsedTone = Qwen3PromptBuilder.RewriteTone.fromLabel(tone)
-            val prompt = Qwen3PromptBuilder.buildRewritePrompt(text, parsedTone)
+            val prompt = Qwen3PromptBuilder.buildRewritePrompt(text, parsedTone, style)
             val maxTokens = (text.trim().length + 32).coerceIn(48, 112)
+            val temp = if (profile == LlmProfile.FAST_1_2B) 0.2f else 0.3f
             textAiEngine.runTaskAsync(
                 profile = profile,
                 prompt = prompt,
                 maxTokens = maxTokens,
-                temperature = 0.3f,
+                temperature = temp,
                 onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
                 onComplete = { result ->
                     scheduleNextIdleCheck()
@@ -154,13 +159,14 @@ class LocalAiService : Service() {
 
         override fun simplifyText(text: String, callback: ITextAiCallback) {
             val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
-            val prompt = Qwen3PromptBuilder.buildSimplifyPrompt(text)
+            val style = Qwen3PromptBuilder.styleForProfile(profile)
+            val prompt = Qwen3PromptBuilder.buildSimplifyPrompt(text, style)
             val maxTokens = (text.trim().length + 48).coerceIn(64, 160)
             textAiEngine.runTaskAsync(
                 profile = profile,
                 prompt = prompt,
                 maxTokens = maxTokens,
-                temperature = 0.2f,
+                temperature = if (profile == LlmProfile.FAST_1_2B) 0.15f else 0.2f,
                 onToken = { piece -> runCatching { callback.onTokenChunk(piece) } },
                 onComplete = { result ->
                     scheduleNextIdleCheck()
@@ -194,7 +200,8 @@ class LocalAiService : Service() {
                 }
             }
             val profile = lifecycleManager.effectiveLlmProfile(isThermallyThrottled())
-            val prompt = Qwen3PromptBuilder.buildAssistantPrompt(trimmed, assistantMode)
+            val style = Qwen3PromptBuilder.styleForProfile(profile)
+            val prompt = Qwen3PromptBuilder.buildAssistantPrompt(trimmed, assistantMode, style)
             val maxTokens = when (assistantMode) {
                 Qwen3PromptBuilder.AssistantMode.CODE -> 176
                 Qwen3PromptBuilder.AssistantMode.MATH -> 160
@@ -304,7 +311,7 @@ class LocalAiService : Service() {
         modelStore = LocalModelStore.forContext(this)
         lifecycleManager = ModelLifecycleManager { slot ->
             when (slot) {
-                ManagedModelSlot.QWEN3_0_6B, ManagedModelSlot.QWEN3_1_7B -> textAiEngine.unloadNative()
+                ManagedModelSlot.LFM2_5_1_2B, ManagedModelSlot.QWEN3_1_7B -> textAiEngine.unloadNative()
                 ManagedModelSlot.ZIPFORMER_STREAMING, ManagedModelSlot.WHISPER_SMALL, ManagedModelSlot.PARAKEET_TDT ->
                     sttEngine.unloadNative()
                 ManagedModelSlot.KOKORO_82M_EN, ManagedModelSlot.PIPER_HI_IN -> ttsEngine.unloadNative()

@@ -131,7 +131,7 @@ private fun LocalKeyHomeScreen() {
     val savedSnippets = remember(snippetRefreshTick) { snippetStore.list() }
     val ngramSnapshot = remember(dictRefreshTick) { ngramStore.load() }
     val touchOffsets = remember(dictRefreshTick) { imePrefs.getTouchCalibration() }
-    var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_0_6B) }
+    var selectedProfile by remember { mutableStateOf(LlmProfile.FAST_1_2B) }
     var selectedVoice by remember { mutableStateOf(ttsPrefs.getSelectedVoiceId()) }
     var replayCacheEnabled by remember { mutableStateOf(ttsPrefs.isReplayCacheEnabled()) }
     var cacheBytes by remember { mutableStateOf(ttsCleaner.currentSizeBytes()) }
@@ -298,7 +298,7 @@ private fun LocalKeyHomeScreen() {
         ) {
             Text("LocalKey — Offline AI Keyboard", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Zero INTERNET permission • On-device Qwen 3, Zipformer, Whisper, Kokoro-82M & Piper",
+                "Zero INTERNET permission • On-device LFM2.5, Qwen 3, Zipformer, Whisper, Kokoro-82M & Piper",
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -783,8 +783,8 @@ private fun LocalKeyHomeScreen() {
                     Text("2. Text AI Model Profile & Local GGUF Import", style = MaterialTheme.typography.titleMedium)
                     Text("Active: ${selectedProfile.displayName}")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { selectedProfile = LlmProfile.FAST_0_6B }) {
-                            Text("Fast 0.6B")
+                        OutlinedButton(onClick = { selectedProfile = LlmProfile.FAST_1_2B }) {
+                            Text("Fast 1.2B")
                         }
                         OutlinedButton(onClick = { selectedProfile = LlmProfile.QUALITY_1_7B }) {
                             Text("Quality 1.7B")

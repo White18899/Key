@@ -27,6 +27,8 @@ import com.localkey.ime.R
 import com.localkey.ime.ai.AiPreviewMode
 import com.localkey.ime.ai.AiPreviewState
 import com.localkey.ime.clipboard.ClipboardAnalyzer
+import com.localkey.ime.clipboard.RecentScreenshot
+import com.localkey.ime.clipboard.ScreenshotAccessState
 import com.localkey.ime.layout.AdaptiveHitboxTracker
 import com.localkey.ime.layout.EmojiCatalog
 import com.localkey.ime.layout.EnterAction
@@ -90,6 +92,9 @@ interface KeyboardCallbacks {
     fun onToggleHistoryPin(id: String, type: HistoryEntryType)
     fun onDeleteHistoryItem(id: String, type: HistoryEntryType)
     fun onClearHistoryType(type: HistoryEntryType)
+    fun onRequestScreenshotPermission() {}
+    fun onPasteScreenshot(shot: RecentScreenshot) {}
+    fun onBindScreenshotThumbnail(shot: RecentScreenshot, imageView: ImageView) {}
 }
 
 /**
@@ -159,6 +164,8 @@ class LocalKeyKeyboardView(
     private var activeEmojiCategoryId = EmojiCatalog.ALL_ID
     private var activeHistoryType: HistoryEntryType = HistoryEntryType.CLIPBOARD
     private var historyItems: List<DecodedHistoryItem> = emptyList()
+    private var screenshotAccessState: ScreenshotAccessState = ScreenshotAccessState.GRANTED
+    private var recentScreenshots: List<RecentScreenshot> = emptyList()
     private var sttModeLabel: String = "Zipformer Live"
     private var sttListening: Boolean = false
     private var sttSpeaking: Boolean = false
@@ -168,7 +175,7 @@ class LocalKeyKeyboardView(
     private var sttTranscriptText: TextView? = null
     private var sttActionButton: TextView? = null
     private var currentSuggestions: List<SuggestionCandidate> = emptyList()
-    private var activeLlmLabel: String = "0.6B"
+    private var activeLlmLabel: String = "1.2B"
     private var isIncognito: Boolean = false
     private var activeVoiceId: String = "af_heart"
     private var activeSpeedLabel: String = "1.0x"
@@ -579,6 +586,23 @@ class LocalKeyKeyboardView(
         activeHistoryType = type
         historyItems = items
         if (renderNow && controller.currentPage == KeyboardPage.CLIPBOARD) {
+            renderKeyboardBody()
+        }
+    }
+
+    fun updateRecentScreenshots(
+        accessState: ScreenshotAccessState,
+        screenshots: List<RecentScreenshot>,
+        renderNow: Boolean = true
+    ) {
+        val changed = screenshotAccessState != accessState ||
+            recentScreenshots.map { it.id } != screenshots.map { it.id }
+        screenshotAccessState = accessState
+        recentScreenshots = screenshots
+        if (changed && renderNow &&
+            controller.currentPage == KeyboardPage.CLIPBOARD &&
+            activeHistoryType == HistoryEntryType.CLIPBOARD
+        ) {
             renderKeyboardBody()
         }
     }
@@ -1042,6 +1066,13 @@ class LocalKeyKeyboardView(
                     },
                     onTogglePin = { id, type -> callbacks.onToggleHistoryPin(id, type) },
                     onDeleteItem = { id, type -> callbacks.onDeleteHistoryItem(id, type) },
+                    screenshotAccessState = screenshotAccessState,
+                    recentScreenshots = recentScreenshots,
+                    onRequestScreenshotPermission = { callbacks.onRequestScreenshotPermission() },
+                    onPasteScreenshot = { shot -> callbacks.onPasteScreenshot(shot) },
+                    onBindScreenshotThumbnail = { shot, imageView ->
+                        callbacks.onBindScreenshotThumbnail(shot, imageView)
+                    },
                     glassBackdrop = glassSourceGroup as? LiquidGlassBackdropCanvas
                 )
             }

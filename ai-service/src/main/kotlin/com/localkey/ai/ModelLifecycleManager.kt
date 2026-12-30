@@ -1,16 +1,16 @@
 package com.localkey.ai
 
 enum class LlmProfile(val id: String, val displayName: String, val isHeavy: Boolean) {
-    FAST_0_6B("qwen3-0.6b", "Qwen 3 0.6B (Fast)", isHeavy = false),
+    FAST_1_2B("lfm2.5-1.2b", "LFM2.5 1.2B (Fast)", isHeavy = false),
     QUALITY_1_7B("qwen3-1.7b", "Qwen 3 1.7B (Quality)", isHeavy = true);
 
     companion object {
-        fun fromId(id: String): LlmProfile = entries.firstOrNull { it.id == id } ?: FAST_0_6B
+        fun fromId(id: String): LlmProfile = entries.firstOrNull { it.id == id } ?: FAST_1_2B
     }
 }
 
 enum class ManagedModelSlot(val isHeavy: Boolean, val idleTimeoutMs: Long) {
-    QWEN3_0_6B(isHeavy = false, idleTimeoutMs = 60_000L),
+    LFM2_5_1_2B(isHeavy = false, idleTimeoutMs = 60_000L),
     QWEN3_1_7B(isHeavy = true, idleTimeoutMs = 60_000L),
     WHISPER_SMALL(isHeavy = true, idleTimeoutMs = 30_000L),
     PARAKEET_TDT(isHeavy = true, idleTimeoutMs = 60_000L),
@@ -29,7 +29,7 @@ class ModelLifecycleManager(
     private val onUnloadCallback: (ManagedModelSlot) -> Unit = {}
 ) {
     private val loadedSlots = linkedMapOf<ManagedModelSlot, Long>()
-    var activeLlmProfile: LlmProfile = LlmProfile.FAST_0_6B
+    var activeLlmProfile: LlmProfile = LlmProfile.FAST_1_2B
         private set
 
     var autoAdaptiveEnabled: Boolean = true
@@ -46,7 +46,7 @@ class ModelLifecycleManager(
     @Synchronized
     fun effectiveLlmProfile(isThermallyThrottled: Boolean): LlmProfile {
         if (autoAdaptiveEnabled && isThermallyThrottled && activeLlmProfile == LlmProfile.QUALITY_1_7B) {
-            return LlmProfile.FAST_0_6B
+            return LlmProfile.FAST_1_2B
         }
         return activeLlmProfile
     }
@@ -61,12 +61,12 @@ class ModelLifecycleManager(
                 unloaded.add(target)
             }
         }
-        if (slot == ManagedModelSlot.QWEN3_0_6B && loadedSlots.containsKey(ManagedModelSlot.QWEN3_1_7B)) {
+        if (slot == ManagedModelSlot.LFM2_5_1_2B && loadedSlots.containsKey(ManagedModelSlot.QWEN3_1_7B)) {
             unloadSlot(ManagedModelSlot.QWEN3_1_7B)
             unloaded.add(ManagedModelSlot.QWEN3_1_7B)
-        } else if (slot == ManagedModelSlot.QWEN3_1_7B && loadedSlots.containsKey(ManagedModelSlot.QWEN3_0_6B)) {
-            unloadSlot(ManagedModelSlot.QWEN3_0_6B)
-            unloaded.add(ManagedModelSlot.QWEN3_0_6B)
+        } else if (slot == ManagedModelSlot.QWEN3_1_7B && loadedSlots.containsKey(ManagedModelSlot.LFM2_5_1_2B)) {
+            unloadSlot(ManagedModelSlot.LFM2_5_1_2B)
+            unloaded.add(ManagedModelSlot.LFM2_5_1_2B)
         }
         loadedSlots[slot] = nowProvider()
         return unloaded
@@ -117,6 +117,6 @@ class ModelLifecycleManager(
 
     companion object {
         fun slotForProfile(profile: LlmProfile): ManagedModelSlot =
-            if (profile == LlmProfile.QUALITY_1_7B) ManagedModelSlot.QWEN3_1_7B else ManagedModelSlot.QWEN3_0_6B
+            if (profile == LlmProfile.QUALITY_1_7B) ManagedModelSlot.QWEN3_1_7B else ManagedModelSlot.LFM2_5_1_2B
     }
 }

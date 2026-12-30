@@ -2,6 +2,7 @@ package com.localkey.ime
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
@@ -25,7 +26,10 @@ import android.view.View
 import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.widget.ImageView
 import androidx.core.content.ContextCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.localkey.ai.ILocalAiService
 import com.localkey.ai.ISttCallback
 import com.localkey.ai.ITextAiCallback
@@ -40,6 +44,9 @@ import com.localkey.ime.ai.PendingAiEdit
 import com.localkey.ime.ai.TextDiffUtil
 import com.localkey.ime.clipboard.ClipboardAnalyzer
 import com.localkey.ime.clipboard.ClipboardWatcher
+import com.localkey.ime.clipboard.RecentScreenshot
+import com.localkey.ime.clipboard.RecentScreenshotRepository
+import com.localkey.ime.clipboard.ScreenshotAccessState
 import com.localkey.ime.layout.EnterAction
 import com.localkey.ime.layout.GesturePathDecoder
 import com.localkey.ime.layout.KeyboardInputController
@@ -332,6 +339,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
         }
         applyVisualPreferences(currentInputEditorInfo, forceBlurReapply = true)
+        if (controller.currentPage == KeyboardPage.CLIPBOARD) {
+            loadRecentScreenshotsAsync()
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -682,7 +692,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     override fun onToggleLlmProfile() {
         val current = runCatching { aiService?.activeLlmProfile }.getOrNull()
         val next = if (current == LlmProfile.QUALITY_1_7B.id) {
-            LlmProfile.FAST_0_6B.id
+            LlmProfile.FAST_1_2B.id
         } else {
             LlmProfile.QUALITY_1_7B.id
         }
@@ -1381,8 +1391,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     private fun currentLlmLabel(): String {
-        val profile = runCatching { aiService?.activeLlmProfile }.getOrNull() ?: LlmProfile.FAST_0_6B.id
-        return if (profile == LlmProfile.QUALITY_1_7B.id) "1.7B" else "0.6B"
+        val profile = runCatching { aiService?.activeLlmProfile }.getOrNull() ?: LlmProfile.FAST_1_2B.id
+        return if (profile == LlmProfile.QUALITY_1_7B.id) "1.7B" else "1.2B"
     }
 
     override fun onActionMic() {
@@ -1683,11 +1693,109 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onOpenHistory(type: HistoryEntryType) {
         controller.setPage(KeyboardPage.CLIPBOARD)
+        if (type == HistoryEntryType.CLIPBOARD) {
+            loadRecentScreenshotsAsync()
+        }
         storageExecutor.execute {
             val items = historyRepository.list(type, limit = 16)
             mainHandler.post {
                 keyboardView?.updateHistoryItems(type, items, renderNow = false)
                 keyboardView?.refreshLayout()
+            }
+        }
+    }
+
+    override fun onRequestScreenshotPermission() {
+        runCatching {
+            val intent = Intent().apply {
+                component = ComponentName(packageName, "com.localkey.app.MediaPermissionActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }
+    }
+
+    override fun onBindScreenshotThumbnail(shot: RecentScreenshot, imageView: ImageView) {
+        storageExecutor.execute {
+            val bmp = RecentScreenshotRepository.loadThumbnail(this, shot)
+            mainHandler.post {
+                if (bmp != null && !bmp.isRecycled && imageView.isAttachedToWindow && imageView.tag == shot.id) {
+                    imageView.setImageBitmap(bmp)
+                }
+            }
+        }
+    }
+
+    override fun onPasteScreenshot(shot: RecentScreenshot) {
+        storageExecutor.execute {
+            val shareUri = RecentScreenshotRepository.prepareShareUri(this, shot)
+            mainHandler.post {
+                if (shareUri == null) {
+                    refreshStatusBanner("Couldn't read screenshot")
+                    return@post
+                }
+                val editorInfo = currentInputEditorInfo
+                val ic = currentInputConnection
+                if (ic != null && editorInfo != null && RecentScreenshotRepository.supportsImageMime(editorInfo, shot.mimeType)) {
+                    val desc = ClipDescription(
+                        shot.displayName.ifBlank { "Screenshot" },
+                        arrayOf(shot.mimeType)
+                    )
+                    val contentInfo = InputContentInfoCompat(shareUri, desc, null)
+                    val committed = runCatching {
+                        InputConnectionCompat.commitContent(
+                            ic,
+                            editorInfo,
+                            contentInfo,
+                            InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                            null
+                        )
+                    }.getOrDefault(false)
+                    if (committed) {
+                        refreshStatusBanner("Inserted screenshot")
+                        return@post
+                    }
+                }
+                runCatching {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newUri(contentResolver, "Screenshot", shareUri))
+                }
+                refreshStatusBanner("Copied screenshot — field doesn't accept direct image paste")
+            }
+        }
+    }
+
+    private fun loadRecentScreenshotsAsync() {
+        val sensitive = isSensitiveContext()
+        if (sensitive) {
+            keyboardView?.updateRecentScreenshots(
+                ScreenshotAccessState.HIDDEN_SENSITIVE,
+                emptyList(),
+                renderNow = true
+            )
+            return
+        }
+        if (!RecentScreenshotRepository.hasMediaPermission(this)) {
+            keyboardView?.updateRecentScreenshots(
+                ScreenshotAccessState.NEEDS_PERMISSION,
+                emptyList(),
+                renderNow = true
+            )
+            return
+        }
+        storageExecutor.execute {
+            val shots = RecentScreenshotRepository.queryRecentScreenshots(this, limit = 10)
+            mainHandler.post {
+                val state = if (isSensitiveContext()) {
+                    ScreenshotAccessState.HIDDEN_SENSITIVE
+                } else {
+                    ScreenshotAccessState.GRANTED
+                }
+                keyboardView?.updateRecentScreenshots(
+                    state,
+                    if (state == ScreenshotAccessState.GRANTED) shots else emptyList(),
+                    renderNow = true
+                )
             }
         }
     }
@@ -1990,8 +2098,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     }
 
     private fun refreshStatusBanner(overrideMessage: String? = null) {
-        val profile = runCatching { aiService?.activeLlmProfile }.getOrNull() ?: LlmProfile.FAST_0_6B.id
-        val llmLabel = if (profile == LlmProfile.QUALITY_1_7B.id) "1.7B" else "0.6B"
+        val profile = runCatching { aiService?.activeLlmProfile }.getOrNull() ?: LlmProfile.FAST_1_2B.id
+        val llmLabel = if (profile == LlmProfile.QUALITY_1_7B.id) "1.7B" else "1.2B"
         val sensitive = isSensitiveContext()
         val transient = overrideMessage ?: if (sensitive) {
             "Incognito / Sensitive field — learning & AI paused"

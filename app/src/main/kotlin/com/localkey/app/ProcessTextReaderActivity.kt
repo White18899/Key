@@ -277,7 +277,7 @@ class ProcessTextReaderActivity : ComponentActivity() {
                             }
 
                             val displayBody = when {
-                                showSimplifiedTab && isSimplifying -> streamingSimplified.ifBlank { "Simplifying locally with Qwen 3..." }
+                                showSimplifiedTab && isSimplifying -> streamingSimplified.ifBlank { "Simplifying locally..." }
                                 showSimplifiedTab -> simplifiedText ?: "Tap Simplified to rewrite into plain English."
                                 else -> originalText
                             }
@@ -498,7 +498,7 @@ class ProcessTextReaderActivity : ComponentActivity() {
                     if (reqToken != activeSimplifyToken) return@post
                     isSimplifying = false
                     ttsPhase = "error"
-                    statusMessage = message ?: "Qwen simplify unavailable"
+                    statusMessage = message ?: "Local simplify unavailable"
                 }
             }
         })
@@ -540,7 +540,7 @@ class ProcessTextReaderActivity : ComponentActivity() {
 
     private fun formatStatusLine(): String {
         if (!statusMessage.isNullOrBlank()) return statusMessage!!
-        if (isSimplifying) return "Simplifying locally with Qwen 3..."
+        if (isSimplifying) return "Simplifying locally..."
         return when (ttsPhase) {
             "connecting" -> "Connecting to offline TTS..."
             "preparing" -> "Preparing speech..."

@@ -26,8 +26,8 @@ class ModelLifecycleManagerTest {
     @Test
     fun switchingLlmProfile_evictsPreviousLlmVariant() {
         val manager = ModelLifecycleManager()
-        manager.acquireSlot(ManagedModelSlot.QWEN3_0_6B)
-        assertEquals(setOf(ManagedModelSlot.QWEN3_0_6B), manager.loadedModels())
+        manager.acquireSlot(ManagedModelSlot.LFM2_5_1_2B)
+        assertEquals(setOf(ManagedModelSlot.LFM2_5_1_2B), manager.loadedModels())
 
         manager.setLlmProfile(LlmProfile.QUALITY_1_7B)
         assertTrue(manager.loadedModels().isEmpty())
@@ -39,7 +39,7 @@ class ModelLifecycleManagerTest {
         val manager = ModelLifecycleManager(nowProvider = { now })
 
         manager.setLlmProfile(LlmProfile.QUALITY_1_7B)
-        assertEquals(LlmProfile.FAST_0_6B, manager.effectiveLlmProfile(isThermallyThrottled = true))
+        assertEquals(LlmProfile.FAST_1_2B, manager.effectiveLlmProfile(isThermallyThrottled = true))
         assertEquals(LlmProfile.QUALITY_1_7B, manager.effectiveLlmProfile(isThermallyThrottled = false))
 
         manager.acquireSlot(ManagedModelSlot.WHISPER_SMALL)

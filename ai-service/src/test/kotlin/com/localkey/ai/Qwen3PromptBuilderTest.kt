@@ -48,4 +48,18 @@ class Qwen3PromptBuilderTest {
         assertFalse(chips.isEmpty())
         assertEquals(listOf("Sounds good!", "On my way", "Let's do it"), chips)
     }
+
+    @Test
+    fun lfm2ChatMlOmitsQwenThinkDirectivesAndPrefill() {
+        val grammar = Qwen3PromptBuilder.buildGrammarPrompt("i goes home", Qwen3PromptBuilder.PromptStyle.LFM2_CHATML)
+        val replies = Qwen3PromptBuilder.buildReplyPrompt("Are you free?", "", style = Qwen3PromptBuilder.PromptStyle.LFM2_CHATML)
+
+        assertFalse(grammar.contains("/no_think"))
+        assertFalse(grammar.contains("<think>"))
+        assertTrue(grammar.endsWith("<|im_start|>assistant\n"))
+        assertFalse(replies.contains("/no_think"))
+        assertFalse(replies.contains("<think>"))
+        assertEquals(Qwen3PromptBuilder.PromptStyle.LFM2_CHATML, Qwen3PromptBuilder.styleForProfile(LlmProfile.FAST_1_2B))
+        assertEquals(Qwen3PromptBuilder.PromptStyle.QWEN3_CHATML, Qwen3PromptBuilder.styleForProfile(LlmProfile.QUALITY_1_7B))
+    }
 }

@@ -26,7 +26,7 @@ data class BenchmarkReport(
         appendLine("RAM: ${availableRamMb} MB free / ${totalRamMb} MB total | Native heap: ${nativeHeapMb} MB")
         appendLine("Thermal: $thermalStatusLabel | Models disk: ${installedModelsMb} MB")
         appendLine("TTS Normalizer: ${"%.1f".format(normalizerMicrosPerOp)} us/op")
-        appendLine("LLM (Qwen 3): $llmBenchmarkNote")
+        appendLine("LLM (LFM2.5 / Qwen): $llmBenchmarkNote")
         appendLine("TTS (Kokoro/Piper): $ttsBenchmarkNote")
     }.trim()
 }
@@ -109,7 +109,8 @@ class BenchmarkRunner(
         var tokenCount = 0
         var firstTokenMs = -1L
         val startNs = System.nanoTime()
-        val prompt = Qwen3PromptBuilder.buildGrammarPrompt("I goes to school yesterday.")
+        val style = Qwen3PromptBuilder.styleForProfile(profile)
+        val prompt = Qwen3PromptBuilder.buildGrammarPrompt("I goes to school yesterday.", style)
         NativeEngineBridge.generateLlm(
             prompt = prompt,
             maxTokens = 32,
