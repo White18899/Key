@@ -67,7 +67,8 @@ class FloatingImeContainer(
         backdropOpacity: Float = 0.55f,
         backdropRevision: Long = 0L,
         blurEnabled: Boolean = true,
-        whiteBgContrast: Boolean = false
+        whiteBgContrast: Boolean = false,
+        systemBlurActive: Boolean = true
     ) {
         isGlassThemeActive = enabled
         glassBackdrop.setBackdropConfig(
@@ -75,7 +76,8 @@ class FloatingImeContainer(
             opacity = backdropOpacity,
             revision = backdropRevision,
             blur = blurEnabled,
-            whiteBg = whiteBgContrast
+            whiteBg = whiteBgContrast,
+            systemBlur = systemBlurActive
         )
         applyFloatingLayout()
         keyboardView.setGlassSourceGroup(if (enabled) glassBackdrop else null)
@@ -149,7 +151,7 @@ class FloatingImeContainer(
         keyboardView.setFloatingMode(true)
         if (!hasCustomOffset) {
             floatingWindowX = ((dm.widthPixels - targetWidth) / 2).coerceAtLeast(dp(8))
-            floatingWindowY = dp(40)
+            floatingWindowY = dp(24)
         } else {
             val maxX = (dm.widthPixels - targetWidth - dp(8)).coerceAtLeast(dp(8))
             val maxY = (dm.heightPixels * 0.52f).roundToInt().coerceAtLeast(dp(44))

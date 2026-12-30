@@ -47,15 +47,14 @@ data class KeyboardThemePalette(
         isCardSurface: Boolean = false
     ): Drawable {
         if (isGlassTheme) {
-            val softRadius = maxOf(radiusPx, lipPx * 15f)
             return LiquidGlassKeyDrawable(
-                cornerRadiusPx = softRadius,
+                cornerRadiusPx = radiusPx.coerceAtLeast(lipPx * 6f),
                 isModifier = isModifier,
                 isAccent = isAccent,
                 isCardSurface = isCardSurface,
                 pillCorners = pillCorners,
                 accentColor = accentBg,
-                strokeWidthPx = maxOf(lipPx * 1.35f, 2.2f),
+                strokeWidthPx = maxOf(lipPx * 1.0f, 1.8f),
                 whiteBgContrast = whiteBgContrast
             )
         }

@@ -122,6 +122,9 @@ class VitroGlassView(
             ?.getBackdropOpacity() ?: 1f
         val whiteBgContrast = (source as? com.localkey.ime.ui.LiquidGlassBackdropCanvas)
             ?.isWhiteBgContrast() ?: false
+        val frostedFallback = (source as? com.localkey.ime.ui.LiquidGlassBackdropCanvas)?.let {
+            it.isBlurEnabled() && !it.isSystemBlurActive()
+        } ?: false
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             canvas.isHardwareAccelerated
@@ -135,6 +138,7 @@ class VitroGlassView(
                         cornerRadiusPx = cornerRadiusPx,
                         backdropOpacity = backdropOpacity,
                         whiteBgContrast = whiteBgContrast,
+                        frostedFallback = frostedFallback,
                         touchPressed = interactiveTouchEnabled && touchPressed,
                         touchX = touchX,
                         touchY = touchY
@@ -235,6 +239,7 @@ class VitroGlassView(
             cornerRadiusPx: Float,
             backdropOpacity: Float,
             whiteBgContrast: Boolean,
+            frostedFallback: Boolean,
             touchPressed: Boolean,
             touchX: Float,
             touchY: Float
@@ -260,10 +265,10 @@ class VitroGlassView(
             val r = minOf(cornerRadiusPx, minOf(halfW, halfH))
             val light = VitroOptics.lightDirection(glass.lightAngle)
             val op = backdropOpacity.coerceIn(0f, 1f)
-            val tintAlpha = if (whiteBgContrast) {
-                (0.30f + op * 0.50f + glass.tintAlpha * 0.22f).coerceIn(0.28f, 0.88f)
-            } else {
-                (0.015f + op * 0.58f + glass.tintAlpha * 0.18f).coerceIn(0.015f, 0.78f)
+            val tintAlpha = when {
+                whiteBgContrast -> (0.30f + op * 0.50f + glass.tintAlpha * 0.22f).coerceIn(0.28f, 0.88f)
+                frostedFallback -> (0.24f + op * 0.48f + glass.tintAlpha * 0.18f).coerceIn(0.24f, 0.82f)
+                else -> (0.015f + op * 0.58f + glass.tintAlpha * 0.18f).coerceIn(0.015f, 0.78f)
             }
             val tx = if (touchPressed) touchX - halfW else 0f
             val ty = if (touchPressed) touchY - halfH else 0f

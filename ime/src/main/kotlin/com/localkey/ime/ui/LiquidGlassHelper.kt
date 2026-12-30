@@ -90,6 +90,7 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
     private var backdropRevision: Long = 0L
     private var blurEnabled: Boolean = true
     private var whiteBgContrast: Boolean = false
+    private var systemBlurActive: Boolean = true
 
     private val clipPath = Path()
     private val clipRect = RectF()
@@ -119,6 +120,7 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
         revision: Long,
         blur: Boolean = blurEnabled,
         whiteBg: Boolean = whiteBgContrast,
+        systemBlur: Boolean = systemBlurActive,
         photoFile: File = File(context.filesDir, CUSTOM_PHOTO_FILENAME)
     ) {
         val clampedOpacity = opacity.coerceIn(0.0f, 1.0f)
@@ -127,12 +129,14 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             revision != backdropRevision ||
             blur != blurEnabled ||
             whiteBg != whiteBgContrast ||
+            systemBlur != systemBlurActive ||
             photoFile.absolutePath != customPhotoFile?.absolutePath
         backdropMode = mode
         backdropOpacity = clampedOpacity
         backdropRevision = revision
         blurEnabled = blur
         whiteBgContrast = whiteBg
+        systemBlurActive = systemBlur
         customPhotoFile = photoFile
         if (changed) {
             backdropLayer.updateConfig(mode, clampedOpacity, photoFile, revision)
@@ -150,6 +154,8 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
     fun isBlurEnabled(): Boolean = blurEnabled
 
     fun isWhiteBgContrast(): Boolean = whiteBgContrast
+
+    fun isSystemBlurActive(): Boolean = systemBlurActive
 
     /**
      * Computes `(targetViewWinXY - backdropWinXY)` into [outOffset] with zero allocations.

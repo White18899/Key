@@ -69,6 +69,7 @@ import com.localkey.storage.snippets.TextSnippet
 import com.localkey.storage.tts.TtsPreferences
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.function.Consumer
 
 /**
  * Main InputMethodService running in the lean IME process.
@@ -106,6 +107,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var imeRootContainer: FloatingImeContainer? = null
     private var lastWindowBgSignature: String? = null
     private var lastBlurWindowIdentity: Int = 0
+    @Volatile
+    private var crossWindowBlurEnabled: Boolean = true
+    private var crossWindowBlurListener: Consumer<Boolean>? = null
     private var floatingWindowActive = false
     private var floatingWindowWidth = WindowManager.LayoutParams.MATCH_PARENT
     private var floatingWindowX = 0
@@ -184,6 +188,22 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         ttsPreferences = TtsPreferences(this)
         imePreferences = ImePreferences(this)
         imePreferences.registerChangeListener(imePrefsListener)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val wm = getSystemService(WINDOW_SERVICE) as? WindowManager
+                if (wm != null) {
+                    crossWindowBlurEnabled = wm.isCrossWindowBlurEnabled
+                    val listener = Consumer<Boolean> { enabled ->
+                        crossWindowBlurEnabled = enabled
+                        mainHandler.post {
+                            applyVisualPreferences(currentInputEditorInfo, forceBlurReapply = true)
+                        }
+                    }
+                    crossWindowBlurListener = listener
+                    wm.addCrossWindowBlurEnabledListener(mainExecutor, listener)
+                }
+            }
+        }
         val cipherProvider = AndroidKeystoreCipherProvider()
         ngramPersistence = EncryptedNgramPersistence(
             File(filesDir, "ngram_stats.bin"),
@@ -303,7 +323,15 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onWindowShown() {
         super.onWindowShown()
-        applyVisualPreferences(currentInputEditorInfo)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val wm = getSystemService(WINDOW_SERVICE) as? WindowManager
+                if (wm != null) {
+                    crossWindowBlurEnabled = wm.isCrossWindowBlurEnabled
+                }
+            }
+        }
+        applyVisualPreferences(currentInputEditorInfo, forceBlurReapply = true)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -329,6 +357,16 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onDestroy() {
         imePreferences.unregisterChangeListener(imePrefsListener)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val wm = getSystemService(WINDOW_SERVICE) as? WindowManager
+                val listener = crossWindowBlurListener
+                if (wm != null && listener != null) {
+                    wm.removeCrossWindowBlurEnabledListener(listener)
+                }
+            }
+        }
+        crossWindowBlurListener = null
         clipboardWatcher?.stop()
         savePersonalNgramsAndPruneAsync()
         spellExecutor.shutdownNow()
@@ -932,6 +970,19 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         runSuggestReplies(bypassCache = false)
     }
 
+    override fun onQuickPasteClip(clipText: String) {
+        if (clipText.isEmpty()) return
+        freshReplyClipText = null
+        keyboardView?.setFreshReplyClip(null)
+        val ic = currentInputConnection ?: return
+        ic.commitText(clipText, 1)
+        controller.onCharacterCommitted()
+        if (controller.currentPage == KeyboardPage.QWERTY) {
+            keyboardView?.syncShiftVisuals()
+        }
+        refreshSuggestionsAsync()
+    }
+
     override fun onDismissFreshReplyClip() {
         freshReplyClipText = null
         keyboardView?.setFreshReplyClip(null)
@@ -1091,45 +1142,17 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             clearSpeculativeReplyState()
             return
         }
-        if (!ClipboardAnalyzer.isReplyEligibleMessage(rawClip)) {
+        val pasteClip = rawClip.trim()
+        if (pasteClip.isEmpty()) {
             freshReplyClipText = null
             mainHandler.post { keyboardView?.setFreshReplyClip(null) }
             return
         }
-        val recent = historyRepository.list(HistoryEntryType.CLIPBOARD, limit = 4)
-        val contextMessage = ClipboardAnalyzer.mergeRecentChatBurst(recent)
-            ?: ClipboardAnalyzer.sanitizeCopiedChatMessage(rawClip)
-        if (contextMessage.isBlank()) return
-
-        freshReplyClipText = contextMessage
+        freshReplyClipText = pasteClip
         freshReplyClipTimestampMs = System.currentTimeMillis()
         mainHandler.post {
-            keyboardView?.setFreshReplyClip(contextMessage)
+            keyboardView?.setFreshReplyClip(pasteClip)
         }
-
-        if (aiPreviewState.isVisible || isMicListening) return
-        val service = aiService ?: return
-        val llmLabel = currentLlmLabel()
-        val cacheKey = replyCacheKey(contextMessage, "auto", llmLabel)
-        if (synchronized(speculativeReplyCache) { speculativeReplyCache.containsKey(cacheKey) }) return
-
-        val seq = ++speculativeReplySeq
-        val aidlDraft = buildReplyDraftPayload("auto", "")
-        service.suggestReplies(contextMessage, aidlDraft, object : ITextAiCallback.Stub() {
-            override fun onTokenChunk(token: String?) = Unit
-
-            override fun onCompleted(fullText: String?) {
-                if (seq != speculativeReplySeq || isSensitiveContext()) return
-                val options = TextDiffUtil.parseReplyOptions(fullText, maxCount = 3)
-                if (options.isNotEmpty()) {
-                    synchronized(speculativeReplyCache) {
-                        speculativeReplyCache[cacheKey] = options
-                    }
-                }
-            }
-
-            override fun onError(code: Int, message: String?) = Unit
-        })
     }
 
     private fun clearSpeculativeReplyState() {
@@ -1869,7 +1892,10 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         }
     }
 
-    private fun applyVisualPreferences(editorInfo: EditorInfo?) {
+    private fun applyVisualPreferences(
+        editorInfo: EditorInfo?,
+        forceBlurReapply: Boolean = false
+    ) {
         val theme = imePreferences.getTheme()
         val backdropMode = imePreferences.getGlassBackdropMode()
         val backdropOpacity = imePreferences.getGlassBackdropOpacity()
@@ -1890,7 +1916,8 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             backdropOpacity = backdropOpacity,
             backdropRevision = backdropRevision,
             blurEnabled = blurEnabled,
-            whiteBgContrast = whiteBgContrast
+            whiteBgContrast = whiteBgContrast,
+            systemBlurActive = crossWindowBlurEnabled
         )
         runCatching {
             val imeWindow = window?.window
@@ -1928,11 +1955,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
             if (imeWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 imeWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                val needsLiveWindowBlur = palette.isGlassTheme && blurEnabled &&
+                val needsLiveWindowBlur = palette.isGlassTheme && blurEnabled && crossWindowBlurEnabled &&
                     (backdropMode == GlassBackdropMode.LIVE_APP_BLUR || backdropOpacity < 0.92f)
                 if (needsLiveWindowBlur) {
                     val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) 26f else 16f
                     val radiusPx = dpPx(blurDp).toInt().coerceAtLeast(1)
+                    if (forceBlurReapply || bgChanged) {
+                        imeWindow.setBackgroundBlurRadius(0)
+                    }
                     imeWindow.setBackgroundBlurRadius(radiusPx)
                 } else {
                     imeWindow.setBackgroundBlurRadius(0)

@@ -395,25 +395,25 @@ half4 main(float2 fragCoord) {
     float rim = 1.0 - smoothstep(0.75 * uDensity, 1.25 * uDensity, inset);
     float edge = rim * (${VitroOptics.RimFloor} + (1.0 - ${VitroOptics.RimFloor}) * abs(facing)) * uHighlight;
 
-    // Soft glass meniscus inner glow + prismatic edge dispersion along curved borders
-    float innerLens = cubicSlope * (0.18 + 0.36 * abs(facing)) * uHighlight;
+    // Soft glass meniscus inner glow + subtle edge sheen along dock borders
+    float innerLens = cubicSlope * (0.10 + 0.18 * abs(facing)) * uHighlight;
     float prismSplit = clamp((dir.x - dir.y) * 0.707, -1.0, 1.0);
     float3 prismTint = mix(
         float3(0.58, 0.80, 1.0),
         float3(1.0, 0.86, 0.94),
         0.5 + 0.5 * prismSplit
     );
-    float3 rimColor = mix(float3(1.0), prismTint, clamp(uDispersion * 8.0 * cubicSlope, 0.0, 0.65));
+    float3 rimColor = mix(float3(1.0), prismTint, clamp(uDispersion * 5.0 * cubicSlope, 0.0, 0.45));
 
     float2 reach = p - uTouchOffset;
     float spot = exp(-dot(reach, reach) / max(uHalfSize.y * uHalfSize.y * 6.0, 1.0));
     float touchLift = uGlow * (0.65 + 0.35 * spot);
 
     float bottomShade = smoothstep(uHalfSize.y * 1.45, uHalfSize.y * 2.0, fragCoord.y) * uBottomShade;
-    float3 rgb = uTint.rgb * 0.85 + rimColor * (edge * 0.86 + innerLens * 0.30) + float3(touchLift);
+    float3 rgb = uTint.rgb * 0.85 + rimColor * (edge * 0.68 + innerLens * 0.22) + float3(touchLift);
     rgb = clamp(rgb, 0.0, 1.0);
 
-    float bevelAlpha = edge * 0.54 + innerLens * 0.18;
+    float bevelAlpha = edge * 0.44 + innerLens * 0.14;
     float baseAlpha = uTint.a + bottomShade + cubicSlope * 0.06;
     float alpha = clamp(max(baseAlpha, bevelAlpha) + touchLift * 0.75, 0.0, 0.95) * cover;
     return half4(rgb * alpha, alpha);

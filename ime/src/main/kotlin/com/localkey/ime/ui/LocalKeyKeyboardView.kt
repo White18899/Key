@@ -66,6 +66,7 @@ interface KeyboardCallbacks {
     fun onActionSuggestReplies()
     fun onSelectReplyStance(stanceId: String)
     fun onReplyToClip(clipText: String)
+    fun onQuickPasteClip(clipText: String)
     fun onDismissFreshReplyClip()
     fun onActionRewriteTone(tone: String)
     fun onActionApplyAiEdit()
@@ -264,7 +265,7 @@ class LocalKeyKeyboardView(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             visibility = View.GONE
-            setPadding(dp(12), dp(5), dp(12), dp(7))
+            setPadding(dp(12), dp(10), dp(12), dp(14))
             addView(dragHandlePill, LayoutParams(dp(44), dp(4)))
             setOnTouchListener { v, event ->
                 when (event.actionMasked) {
@@ -286,7 +287,7 @@ class LocalKeyKeyboardView(
                 }
             }
         }
-        addView(dragHandleBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(20)))
+        addView(dragHandleBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
 
         applyModeAppearance()
         renderTopStrip()
@@ -322,7 +323,8 @@ class LocalKeyKeyboardView(
             clipToOutline = false
             elevation = 0f
             if (isFloatingMode) {
-                setPadding(dp(5), dp(4), dp(5), dp(2))
+                val extraBottom = (lastNavBottomInsetPx - dp(18)).coerceAtLeast(dp(2))
+                setPadding(dp(5), dp(4), dp(5), extraBottom)
                 dragHandleBar.visibility = View.VISIBLE
                 dragHandleBar.setBackgroundColor(Color.TRANSPARENT)
                 dragHandlePill.background = roundedDrawable(palette.mutedTextColor, dp(3).toFloat())
@@ -346,7 +348,8 @@ class LocalKeyKeyboardView(
             outlineProvider = ViewOutlineProvider.BACKGROUND
             clipToOutline = true
             elevation = dp(12).toFloat()
-            setPadding(dp(4), dp(2), dp(4), dp(2))
+            val extraBottom = (lastNavBottomInsetPx - dp(18)).coerceAtLeast(dp(2))
+            setPadding(dp(4), dp(2), dp(4), extraBottom)
             dragHandleBar.visibility = View.VISIBLE
             dragHandleBar.setBackgroundColor(palette.background)
             dragHandlePill.background = roundedDrawable(palette.mutedTextColor, dp(3).toFloat())
@@ -908,7 +911,7 @@ class LocalKeyKeyboardView(
                 LayoutParams(dp(34), dp(34)).apply { setMargins(0, 0, dp(4), 0) }
             )
             topStripContainer.addView(
-                buildFreshReplyCapsule(replyClipPrompt),
+                buildQuickPasteCapsule(replyClipPrompt),
                 LayoutParams(0, dp(32), 1f).apply { setMargins(0, 0, dp(4), 0) }
             )
         } else {
@@ -1436,11 +1439,24 @@ class LocalKeyKeyboardView(
             }
         }
 
-    private fun buildFreshReplyCapsule(clipText: String): View {
+    private fun buildQuickPasteCapsule(clipText: String): View {
+        val otpCode = ClipboardAnalyzer.extractOtpCode(clipText)
+        val pasteValue = otpCode ?: clipText
+        val displaySnippet = (otpCode ?: clipText.replace('\n', ' ').trim())
+        val labelText = if (otpCode != null) "Paste OTP: $otpCode" else "Paste: \"$displaySnippet\""
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            if (!palette.isGlassTheme || glassSourceGroup == null) {
+            if (palette.isGlassTheme) {
+                background = palette.keyDrawable(
+                    isModifier = true,
+                    isAccent = false,
+                    radiusPx = dp(16).toFloat(),
+                    lipPx = dp(1),
+                    pillCorners = true
+                )
+                bindGlassOptics(glassSourceGroup as? LiquidGlassBackdropCanvas)
+            } else {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 999f
@@ -1457,31 +1473,39 @@ class LocalKeyKeyboardView(
                 }
             }
             setPadding(dp(10), 0, dp(4), 0)
-            val snippet = clipText.replace('\n', ' ').trim()
-            addView(
-                ImageView(context).apply {
-                    setImageResource(R.drawable.ic_insert_arrow)
-                    setColorFilter(palette.accentHighlight)
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                },
-                LayoutParams(dp(13), dp(13)).apply { setMargins(0, 0, dp(5), 0) }
-            )
-            addView(
-                TextView(context).apply {
-                    text = "Reply: \"$snippet\""
-                    setTextColor(palette.accentHighlight)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    typeface = keyTypeface
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    gravity = Gravity.CENTER_VERTICAL
-                    setOnClickListener {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        callbacks.onReplyToClip(clipText)
-                    }
-                },
-                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
-            )
+            val tapArea = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    ImageView(context).apply {
+                        setImageResource(R.drawable.ic_paste)
+                        setColorFilter(palette.accentHighlight)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LayoutParams(dp(14), dp(14)).apply { setMargins(0, 0, dp(6), 0) }
+                )
+                addView(
+                    TextView(context).apply {
+                        text = labelText
+                        setTextColor(palette.accentHighlight)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        typeface = keyTypeface
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        gravity = Gravity.CENTER_VERTICAL
+                        if (palette.isGlassTheme) {
+                            val shadowColor = if (palette.whiteBgContrast) 0xA8000000.toInt() else 0x55000000
+                            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), shadowColor)
+                        }
+                    },
+                    LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+                )
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    callbacks.onQuickPasteClip(pasteValue)
+                }
+            }
+            addView(tapArea, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
             addView(
                 ImageView(context).apply {
                     setImageResource(R.drawable.ic_close)
@@ -1496,20 +1520,7 @@ class LocalKeyKeyboardView(
                 LayoutParams(dp(26), dp(26))
             )
         }
-        return LiquidGlassSurface.wrapHeroSurface(
-            context = context,
-            foreground = row,
-            sourceGroup = glassSourceGroup,
-            palette = palette,
-            cornerRadiusDp = 16f,
-            refractionHeightDp = 11f,
-            refractionOffsetDp = 22f,
-            blurRadius = 2.2f,
-            dispersion = 0.035f,
-            tintAlpha = 0.06f,
-            touchGlow = true,
-            wrapWidth = false
-        )
+        return row
     }
 
     private fun styleMicCircleView(view: ImageView, active: Boolean) {
