@@ -129,7 +129,7 @@ class FloatingImeContainer(
                     }
                 }
                 cardShell.clipToOutline = true
-                cardShell.elevation = dp(10).toFloat()
+                cardShell.elevation = 0f
             } else {
                 cardShell.background = null
                 cardShell.clipToOutline = false
