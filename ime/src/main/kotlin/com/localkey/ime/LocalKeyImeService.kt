@@ -1935,9 +1935,16 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                     imeWindow.setBackgroundBlurRadius(0)
                 }
                 if (palette.isGlassTheme) {
+                    val topR = dpPx(cornerDp)
+                    val bottomR = if (isLandscape) topR else 0f
                     val blurShape = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dpPx(cornerDp)
+                        cornerRadii = floatArrayOf(
+                            topR, topR,
+                            topR, topR,
+                            bottomR, bottomR,
+                            bottomR, bottomR
+                        )
                         setColor(0x02000000)
                     }
                     imeWindow.setBackgroundDrawable(blurShape)

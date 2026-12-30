@@ -359,7 +359,7 @@ half4 main(float2 fragCoord) {
     const val LiveOverlayMaterial = """
 uniform float2 uCenter;
 uniform float2 uHalfSize;
-uniform float uCornerRadius;
+uniform float4 uCornerRadii;
 uniform float uBevel;
 uniform float uDispersion;
 uniform float uDensity;
@@ -370,12 +370,18 @@ uniform float uGlow;
 uniform float2 uTouchOffset;
 uniform float uBottomShade;
 
+float liveRadiusAt(float2 p, float4 radii) {
+    float2 side = p.x < 0.0 ? radii.xw : radii.yz;
+    return p.y < 0.0 ? side.x : side.y;
+}
+
 half4 main(float2 fragCoord) {
     float2 p = fragCoord - uCenter;
-    float2 q = abs(p) - (uHalfSize - uCornerRadius);
+    float cornerR = liveRadiusAt(p, uCornerRadii);
+    float2 q = abs(p) - (uHalfSize - cornerR);
     float2 maxQ = max(q, float2(0.0));
     float qLen = length(maxQ);
-    float sd = qLen + min(max(q.x, q.y), 0.0) - uCornerRadius;
+    float sd = qLen + min(max(q.x, q.y), 0.0) - cornerR;
 
     float cover = clamp(0.5 - sd, 0.0, 1.0);
     if (cover <= 0.0) {
@@ -393,7 +399,8 @@ half4 main(float2 fragCoord) {
 
     float facing = dot(dir, uLight);
     float rim = 1.0 - smoothstep(0.75 * uDensity, 1.25 * uDensity, inset);
-    float edge = rim * (${VitroOptics.RimFloor} + (1.0 - ${VitroOptics.RimFloor}) * abs(facing)) * uHighlight;
+    float edgeMask = (p.y > 0.0 && cornerR < 1.0 && abs(dir.y) > 0.5) ? 0.0 : 1.0;
+    float edge = rim * (${VitroOptics.RimFloor} + (1.0 - ${VitroOptics.RimFloor}) * abs(facing)) * uHighlight * edgeMask;
 
     // Soft glass meniscus inner glow + subtle edge sheen along dock borders
     float innerLens = cubicSlope * (0.10 + 0.18 * abs(facing)) * uHighlight;

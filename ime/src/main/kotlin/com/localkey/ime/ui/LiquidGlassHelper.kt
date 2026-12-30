@@ -84,6 +84,7 @@ class ForegroundSizedFrameLayout(
 class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
 
     private var cornerRadiusPx: Float = 0f
+    private var bottomCornerRadiusPx: Float = 0f
     private var backdropMode: GlassBackdropMode = GlassBackdropMode.CRYSTAL_BOTANICAL
     private var backdropOpacity: Float = 0.85f
     private var customPhotoFile: File? = File(context.filesDir, CUSTOM_PHOTO_FILENAME)
@@ -105,8 +106,13 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
         addView(backdropLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    fun setGlassEnabled(enabled: Boolean, floatingCornerPx: Float = 0f) {
+    fun setGlassEnabled(
+        enabled: Boolean,
+        floatingCornerPx: Float = 0f,
+        bottomCornerPx: Float = floatingCornerPx
+    ) {
         cornerRadiusPx = floatingCornerPx
+        bottomCornerRadiusPx = bottomCornerPx
         visibility = if (enabled) View.VISIBLE else View.GONE
         if (!enabled) {
             backdropLayer.releaseCaches()
@@ -192,10 +198,19 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (cornerRadiusPx > 0f && width > 0 && height > 0) {
+        if ((cornerRadiusPx > 0f || bottomCornerRadiusPx > 0f) && width > 0 && height > 0) {
             clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
             clipPath.reset()
-            clipPath.addRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
+            clipPath.addRoundRect(
+                clipRect,
+                floatArrayOf(
+                    cornerRadiusPx, cornerRadiusPx,
+                    cornerRadiusPx, cornerRadiusPx,
+                    bottomCornerRadiusPx, bottomCornerRadiusPx,
+                    bottomCornerRadiusPx, bottomCornerRadiusPx
+                ),
+                Path.Direction.CW
+            )
             val save = canvas.save()
             canvas.clipPath(clipPath)
             super.dispatchDraw(canvas)
@@ -656,7 +671,8 @@ object LiquidGlassSurface {
         val glassView = buildGlassView(
             context = context,
             sourceGroup = sourceGroup,
-            cornerPx = cornerPx,
+            topCornerPx = cornerPx,
+            bottomCornerPx = cornerPx,
             preset = preset,
             touchGlow = touchGlow
         )
@@ -687,6 +703,7 @@ object LiquidGlassSurface {
         sourceGroup: ViewGroup?,
         palette: KeyboardThemePalette,
         cornerRadiusDp: Float,
+        bottomCornerRadiusDp: Float = cornerRadiusDp,
         refractionHeightDp: Float = 16f,
         refractionOffsetDp: Float = 28f,
         blurRadius: Float = 2.5f,
@@ -710,6 +727,7 @@ object LiquidGlassSurface {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, dm)
 
         val cornerPx = dpPx(cornerRadiusDp)
+        val bottomCornerPx = dpPx(bottomCornerRadiusDp)
         val glassBlurOn = (sourceGroup as? LiquidGlassBackdropCanvas)?.isBlurEnabled() ?: true
         val effectiveBlurDp = if (glassBlurOn) blurRadius.coerceIn(0f, 8f) else 0f
         val preset = VitroGlass.Dock.copy(
@@ -724,7 +742,7 @@ object LiquidGlassSurface {
 
         if (oldGlass is VitroGlassView) {
             oldGlass.apply {
-                setCornerRadius(cornerPx)
+                setCornerRadii(cornerPx, bottomCornerPx)
                 setGlass(preset)
                 bind(sourceGroup)
             }
@@ -736,7 +754,8 @@ object LiquidGlassSurface {
         val glassView = buildGlassView(
             context = host.context,
             sourceGroup = sourceGroup,
-            cornerPx = cornerPx,
+            topCornerPx = cornerPx,
+            bottomCornerPx = bottomCornerPx,
             preset = preset,
             touchGlow = false
         ).apply { tag = TAG_GLASS }
@@ -754,12 +773,13 @@ object LiquidGlassSurface {
     private fun buildGlassView(
         context: Context,
         sourceGroup: ViewGroup,
-        cornerPx: Float,
+        topCornerPx: Float,
+        bottomCornerPx: Float = topCornerPx,
         preset: VitroGlass,
         touchGlow: Boolean
     ): VitroGlassView =
         VitroGlassView(context, preset).apply {
-            setCornerRadius(cornerPx)
+            setCornerRadii(topCornerPx, bottomCornerPx)
             setTouchEffectEnabled(touchGlow)
             bind(sourceGroup)
         }

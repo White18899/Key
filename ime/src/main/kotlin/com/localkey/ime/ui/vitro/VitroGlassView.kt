@@ -32,7 +32,8 @@ class VitroGlassView(
 ) : View(context) {
 
     private var sourceGroup: ViewGroup? = null
-    private var cornerRadiusPx: Float = 0f
+    private var topCornerRadiusPx: Float = 0f
+    private var bottomCornerRadiusPx: Float = 0f
     private var interactiveTouchEnabled: Boolean = false
     private var touchPressed: Boolean = false
     private var touchX: Float = 0f
@@ -65,8 +66,15 @@ class VitroGlassView(
     }
 
     fun setCornerRadius(radiusPx: Float) {
-        if (cornerRadiusPx != radiusPx) {
-            cornerRadiusPx = radiusPx.coerceAtLeast(0f)
+        setCornerRadii(topPx = radiusPx, bottomPx = radiusPx)
+    }
+
+    fun setCornerRadii(topPx: Float, bottomPx: Float) {
+        val nextTop = topPx.coerceAtLeast(0f)
+        val nextBottom = bottomPx.coerceAtLeast(0f)
+        if (topCornerRadiusPx != nextTop || bottomCornerRadiusPx != nextBottom) {
+            topCornerRadiusPx = nextTop
+            bottomCornerRadiusPx = nextBottom
             invalidate()
         }
     }
@@ -135,7 +143,8 @@ class VitroGlassView(
                         view = this,
                         canvas = canvas,
                         glass = glass,
-                        cornerRadiusPx = cornerRadiusPx,
+                        topCornerRadiusPx = topCornerRadiusPx,
+                        bottomCornerRadiusPx = bottomCornerRadiusPx,
                         backdropOpacity = backdropOpacity,
                         whiteBgContrast = whiteBgContrast,
                         frostedFallback = frostedFallback,
@@ -153,7 +162,8 @@ class VitroGlassView(
                         canvas = canvas,
                         source = source,
                         glass = glass,
-                        cornerRadiusPx = cornerRadiusPx,
+                        topCornerRadiusPx = topCornerRadiusPx,
+                        bottomCornerRadiusPx = bottomCornerRadiusPx,
                         outputAlpha = backdropOpacity,
                         touchPressed = interactiveTouchEnabled && touchPressed,
                         touchX = touchX,
@@ -201,7 +211,29 @@ class VitroGlassView(
             (rgb[1] * 255f).toInt().coerceIn(0, 255),
             (rgb[2] * 255f).toInt().coerceIn(0, 255)
         )
-        canvas.drawRoundRect(fallbackBounds, cornerRadiusPx, cornerRadiusPx, fallbackPaint)
+        if (bottomCornerRadiusPx <= 0.5f && topCornerRadiusPx > 0.5f) {
+            val radii = floatArrayOf(
+                topCornerRadiusPx, topCornerRadiusPx,
+                topCornerRadiusPx, topCornerRadiusPx,
+                0f, 0f, 0f, 0f
+            )
+            val path = android.graphics.Path().apply {
+                addRoundRect(fallbackBounds, radii, android.graphics.Path.Direction.CW)
+            }
+            canvas.drawPath(path, fallbackPaint)
+            fallbackRimPaint.strokeWidth = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                1f,
+                resources.displayMetrics
+            )
+            fallbackRimPaint.color = Color.argb(
+                (72 * glass.highlightIntensity).toInt().coerceIn(0, 140),
+                255, 255, 255
+            )
+            canvas.drawPath(path, fallbackRimPaint)
+            return
+        }
+        canvas.drawRoundRect(fallbackBounds, topCornerRadiusPx, topCornerRadiusPx, fallbackPaint)
 
         fallbackRimPaint.strokeWidth = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
@@ -214,7 +246,7 @@ class VitroGlassView(
             255,
             255
         )
-        canvas.drawRoundRect(fallbackBounds, cornerRadiusPx, cornerRadiusPx, fallbackRimPaint)
+        canvas.drawRoundRect(fallbackBounds, topCornerRadiusPx, topCornerRadiusPx, fallbackRimPaint)
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -236,7 +268,8 @@ class VitroGlassView(
             view: View,
             canvas: Canvas,
             glass: VitroGlass,
-            cornerRadiusPx: Float,
+            topCornerRadiusPx: Float,
+            bottomCornerRadiusPx: Float,
             backdropOpacity: Float,
             whiteBgContrast: Boolean,
             frostedFallback: Boolean,
@@ -262,7 +295,9 @@ class VitroGlassView(
             val halfH = h * 0.5f
             if (halfW <= 1f || halfH <= 1f) return false
 
-            val r = minOf(cornerRadiusPx, minOf(halfW, halfH))
+            val maxR = minOf(halfW, halfH)
+            val rTop = minOf(topCornerRadiusPx, maxR)
+            val rBottom = minOf(bottomCornerRadiusPx, maxR)
             val light = VitroOptics.lightDirection(glass.lightAngle)
             val op = backdropOpacity.coerceIn(0f, 1f)
             val tintAlpha = when {
@@ -275,7 +310,7 @@ class VitroGlassView(
 
             live.setFloatUniform("uCenter", halfW, halfH)
             live.setFloatUniform("uHalfSize", halfW, halfH)
-            live.setFloatUniform("uCornerRadius", r)
+            live.setFloatUniform("uCornerRadii", rTop, rTop, rBottom, rBottom)
             live.setFloatUniform("uBevel", maxOf(dpPx(glass.refractionHeightDp), 8f))
             live.setFloatUniform("uDispersion", glass.dispersion)
             live.setFloatUniform("uDensity", density)
@@ -309,7 +344,8 @@ class VitroGlassView(
             canvas: Canvas,
             source: ViewGroup,
             glass: VitroGlass,
-            cornerRadiusPx: Float,
+            topCornerRadiusPx: Float,
+            bottomCornerRadiusPx: Float,
             outputAlpha: Float,
             touchPressed: Boolean,
             touchX: Float,
@@ -358,7 +394,9 @@ class VitroGlassView(
 
             val halfW = w * 0.5f
             val halfH = h * 0.5f
-            val r = minOf(cornerRadiusPx, minOf(halfW, halfH))
+            val maxR = minOf(halfW, halfH)
+            val rTop = minOf(topCornerRadiusPx, maxR)
+            val rBottom = minOf(bottomCornerRadiusPx, maxR)
             val grow = if (touchPressed) 1.035f else 1f
             val glow = if (touchPressed) VitroOptics.PressGlow + 0.03f else 0f
 
@@ -373,10 +411,10 @@ class VitroGlassView(
             frames[1] = halfH
             frames[2] = halfW
             frames[3] = halfH
-            corners[0] = r
-            corners[1] = r
-            corners[2] = r
-            corners[3] = r
+            corners[0] = rTop
+            corners[1] = rTop
+            corners[2] = rBottom
+            corners[3] = rBottom
             grows[0] = grow
             grows[1] = grow
             grows[2] = glass.shadowOpacity.coerceIn(0f, 1f)

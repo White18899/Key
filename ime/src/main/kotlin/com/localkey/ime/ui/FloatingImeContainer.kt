@@ -116,9 +116,18 @@ class FloatingImeContainer(
                 cardShell.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     setColor(Color.TRANSPARENT)
-                    cornerRadius = cornerPx
+                    cornerRadii = floatArrayOf(
+                        cornerPx, cornerPx,
+                        cornerPx, cornerPx,
+                        0f, 0f, 0f, 0f
+                    )
                 }
-                cardShell.outlineProvider = ViewOutlineProvider.BACKGROUND
+                cardShell.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                        val r = cornerPx.roundToInt()
+                        outline.setRoundRect(0, 0, view.width, view.height + r, cornerPx)
+                    }
+                }
                 cardShell.clipToOutline = true
                 cardShell.elevation = dp(10).toFloat()
             } else {
@@ -126,7 +135,7 @@ class FloatingImeContainer(
                 cardShell.clipToOutline = false
                 cardShell.elevation = 0f
             }
-            glassBackdrop.setGlassEnabled(isGlassThemeActive, cornerPx)
+            glassBackdrop.setGlassEnabled(isGlassThemeActive, cornerPx, bottomCornerPx = 0f)
             LiquidGlassSurface.applyGlassCardHost(
                 host = cardShell,
                 sourceGroup = if (isGlassThemeActive) glassBackdrop else null,
@@ -135,6 +144,7 @@ class FloatingImeContainer(
                     context
                 ),
                 cornerRadiusDp = cornerDp,
+                bottomCornerRadiusDp = 0f,
                 refractionHeightDp = 16f,
                 refractionOffsetDp = 28f,
                 blurRadius = 2.5f,
