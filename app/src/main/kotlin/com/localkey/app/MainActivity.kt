@@ -97,6 +97,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -170,6 +172,84 @@ private object LuxuryBento {
             Color(0x10FFFFFF),
             Color(0x06FFFFFF)
         )
+    )
+}
+
+private object LkType {
+    private val noPad = PlatformTextStyle(includeFontPadding = false)
+
+    val AppTitle = TextStyle(
+        fontSize = 21.sp,
+        lineHeight = 25.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.5).sp,
+        platformStyle = noPad
+    )
+    val AppSubtitle = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = (-0.1).sp,
+        fontFeatureSettings = "tnum",
+        platformStyle = noPad
+    )
+    val CardHeading = TextStyle(
+        fontSize = 17.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.35).sp,
+        platformStyle = noPad
+    )
+    val Subheading = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.1.sp,
+        platformStyle = noPad
+    )
+    val StatHero = TextStyle(
+        fontSize = 18.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp,
+        fontFeatureSettings = "tnum",
+        platformStyle = noPad
+    )
+    val RowTitle = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = (-0.15).sp,
+        platformStyle = noPad
+    )
+    val RowSubtitle = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = (-0.05).sp,
+        fontFeatureSettings = "tnum",
+        platformStyle = noPad
+    )
+    val ButtonLabel = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.15).sp,
+        platformStyle = noPad
+    )
+    val ChipLabel = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 16.sp,
+        letterSpacing = (-0.1).sp,
+        platformStyle = noPad
+    )
+    val PillBadge = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = "tnum",
+        platformStyle = noPad
     )
 }
 
@@ -902,22 +982,20 @@ private fun LuxuryHeaderBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LuxuryPrismLogo(size = 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            LuxuryPrismLogo(size = 42.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = "LocalKey",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.4).sp,
+                    style = LkType.AppTitle,
                     color = LuxuryBento.TextPrimary
                 )
                 Text(
-                    text = "${activeTab.label.lowercase().replaceFirstChar { it.uppercase() }} • ${modelsUi.installedCount} packs • ${modelsUi.totalMb} MB",
-                    fontSize = 11.sp,
+                    text = "${activeTab.label.lowercase().replaceFirstChar { it.uppercase() }} · ${modelsUi.installedCount} packs · ${modelsUi.totalMb} MB",
+                    style = LkType.AppSubtitle,
                     color = LuxuryBento.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -927,6 +1005,49 @@ private fun LuxuryHeaderBar(
 
         HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
     }
+}
+
+private val CURSIVE_L_CONTOUR = floatArrayOf(
+    0.3516f, 0.4250f, 0.3726f, 0.4118f, 0.4032f, 0.3929f, 0.4366f, 0.3702f, 0.4655f, 0.3457f,
+    0.4907f, 0.3183f, 0.5148f, 0.2876f, 0.5338f, 0.2561f, 0.5420f, 0.2238f, 0.5305f, 0.1926f,
+    0.5064f, 0.1675f, 0.4767f, 0.1489f, 0.4440f, 0.1400f, 0.4101f, 0.1456f, 0.3777f, 0.1613f,
+    0.3475f, 0.1850f, 0.3222f, 0.2167f, 0.3062f, 0.2558f, 0.2979f, 0.2971f, 0.2925f, 0.3364f,
+    0.2866f, 0.3722f, 0.2791f, 0.4074f, 0.2716f, 0.4438f, 0.2644f, 0.4792f, 0.2574f, 0.5133f,
+    0.2517f, 0.5463f, 0.2470f, 0.5774f, 0.2418f, 0.6064f, 0.2337f, 0.6344f, 0.2201f, 0.6667f,
+    0.2028f, 0.7012f, 0.1861f, 0.7289f, 0.1787f, 0.7400f, 0.1792f, 0.7402f, 0.1683f, 0.7289f,
+    0.1590f, 0.7107f, 0.1568f, 0.6973f, 0.1625f, 0.6826f, 0.1761f, 0.6626f, 0.1937f, 0.6475f,
+    0.2100f, 0.6430f, 0.2308f, 0.6511f, 0.2602f, 0.6708f, 0.2946f, 0.6965f, 0.3313f, 0.7206f,
+    0.3685f, 0.7435f, 0.4079f, 0.7685f, 0.4513f, 0.7912f, 0.4978f, 0.8054f, 0.5449f, 0.8078f,
+    0.5908f, 0.8016f, 0.6337f, 0.7887f, 0.6731f, 0.7697f, 0.7075f, 0.7410f, 0.7358f, 0.7056f,
+    0.7577f, 0.6730f, 0.7727f, 0.6510f, 0.7723f, 0.6296f, 0.7513f, 0.6330f, 0.7321f, 0.6519f,
+    0.7056f, 0.6789f, 0.6757f, 0.7044f, 0.6469f, 0.7203f, 0.6164f, 0.7272f, 0.5815f, 0.7300f,
+    0.5457f, 0.7287f, 0.5122f, 0.7246f, 0.4783f, 0.7165f, 0.4396f, 0.7027f, 0.3983f, 0.6857f,
+    0.3587f, 0.6694f, 0.3213f, 0.6520f, 0.2836f, 0.6317f, 0.2464f, 0.6142f, 0.2100f, 0.6070f,
+    0.1768f, 0.6181f, 0.1514f, 0.6405f, 0.1333f, 0.6666f, 0.1232f, 0.6927f, 0.1257f, 0.7207f,
+    0.1380f, 0.7486f, 0.1580f, 0.7721f, 0.1913f, 0.7800f, 0.2209f, 0.7614f, 0.2478f, 0.7325f,
+    0.2739f, 0.6986f, 0.2963f, 0.6656f, 0.3143f, 0.6342f, 0.3292f, 0.6020f, 0.3416f, 0.5697f,
+    0.3526f, 0.5367f, 0.3623f, 0.5011f, 0.3703f, 0.4637f, 0.3770f, 0.4261f, 0.3834f, 0.3878f,
+    0.3878f, 0.3476f, 0.3903f, 0.3086f, 0.3931f, 0.2762f, 0.3978f, 0.2533f, 0.4068f, 0.2334f,
+    0.4204f, 0.2131f, 0.4352f, 0.1976f, 0.4460f, 0.1900f, 0.4610f, 0.1905f, 0.4830f, 0.2000f,
+    0.5009f, 0.2143f, 0.5080f, 0.2262f, 0.5042f, 0.2433f, 0.4889f, 0.2699f, 0.4670f, 0.2986f,
+    0.4445f, 0.3243f, 0.4189f, 0.3478f, 0.3881f, 0.3708f, 0.3588f, 0.3908f, 0.3384f, 0.4050f
+)
+
+private fun buildCalligraphicLPath(w: Float, h: Float): Path = Path().apply {
+    val count = CURSIVE_L_CONTOUR.size / 2
+    val lastIdx = count - 1
+    val startX = (CURSIVE_L_CONTOUR[lastIdx * 2] + CURSIVE_L_CONTOUR[0]) * 0.5f * w
+    val startY = (CURSIVE_L_CONTOUR[lastIdx * 2 + 1] + CURSIVE_L_CONTOUR[1]) * 0.5f * h
+    moveTo(startX, startY)
+    for (i in 0 until count) {
+        val next = (i + 1) % count
+        val cx = CURSIVE_L_CONTOUR[i * 2] * w
+        val cy = CURSIVE_L_CONTOUR[i * 2 + 1] * h
+        val mx = (CURSIVE_L_CONTOUR[i * 2] + CURSIVE_L_CONTOUR[next * 2]) * 0.5f * w
+        val my = (CURSIVE_L_CONTOUR[i * 2 + 1] + CURSIVE_L_CONTOUR[next * 2 + 1]) * 0.5f * h
+        quadraticTo(cx, cy, mx, my)
+    }
+    close()
 }
 
 @Composable
@@ -964,21 +1085,29 @@ private fun LuxuryPrismLogo(size: Dp) {
             style = Stroke(width = 0.9.dp.toPx())
         )
 
-        val lPath = Path().apply {
-            moveTo(w * 0.34f, h * 0.30f)
-            lineTo(w * 0.34f, h * 0.66f)
-            lineTo(w * 0.60f, h * 0.66f)
-        }
+        // Sculpted Variable-Width Copperplate Calligraphic 'L'
         drawPath(
-            path = lPath,
-            color = LuxuryBento.Champagne,
-            style = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            path = buildCalligraphicLPath(w, h),
+            brush = Brush.linearGradient(
+                colors = listOf(Color.White, LuxuryBento.Champagne, Color(0xFFDCD8CE)),
+                start = Offset(w * 0.16f, h * 0.16f),
+                end = Offset(w * 0.78f, h * 0.80f)
+            )
         )
-        drawCircle(
-            color = LuxuryBento.Platinum,
-            radius = w * 0.08f,
-            center = Offset(w * 0.65f, h * 0.38f)
-        )
+
+        // Sharp 4-Point AI Sparkle Star at Top-Right
+        val sx = w * 0.72f
+        val sy = h * 0.28f
+        val sr = w * 0.132f
+        val aiStar = Path().apply {
+            moveTo(sx, sy - sr)
+            quadraticTo(sx, sy, sx + sr, sy)
+            quadraticTo(sx, sy, sx, sy + sr)
+            quadraticTo(sx, sy, sx - sr, sy)
+            quadraticTo(sx, sy, sx, sy - sr)
+            close()
+        }
+        drawPath(path = aiStar, color = Color.White)
     }
 }
 
@@ -1027,7 +1156,7 @@ private fun LuxuryNavigationDock(
                         modifier = Modifier
                             .offset(x = shifterOffset)
                             .width(tabWidth)
-                            .height(48.dp),
+                            .height(52.dp),
                         shape = RoundedCornerShape(14.dp),
                         color = LuxuryBento.Elevated,
                         border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
@@ -1048,7 +1177,7 @@ private fun LuxuryNavigationDock(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(52.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
@@ -1059,15 +1188,18 @@ private fun LuxuryNavigationDock(
                                         }
                                     ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                             ) {
-                                LuxuryTabIcon(tab = tab, tint = fg)
-                                Spacer(Modifier.height(3.dp))
+                                LuxuryTabIcon(tab = tab, tint = fg, selected = selected)
                                 Text(
                                     text = tab.label.lowercase().replaceFirstChar { it.uppercase() },
-                                    fontSize = 10.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) LuxuryBento.TextPrimary else LuxuryBento.TextMuted,
+                                    style = TextStyle(
+                                        fontSize = 10.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) LuxuryBento.TextPrimary else LuxuryBento.TextMuted,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                    ),
                                     maxLines = 1
                                 )
                             }
@@ -1080,56 +1212,99 @@ private fun LuxuryNavigationDock(
 }
 
 @Composable
-private fun LuxuryTabIcon(tab: MainTab, tint: Color) {
-    Canvas(modifier = Modifier.size(18.dp)) {
+private fun LuxuryTabIcon(tab: MainTab, tint: Color, selected: Boolean) {
+    Canvas(modifier = Modifier.size(19.dp)) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.088f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val sw = w * 0.09f
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
         when (tab) {
             MainTab.HOME -> {
-                val roof = Path().apply {
-                    moveTo(w * 0.14f, h * 0.48f)
-                    lineTo(w * 0.50f, h * 0.17f)
-                    lineTo(w * 0.86f, h * 0.48f)
+                // Sleek iOS-style rounded house with doorway accent
+                val house = Path().apply {
+                    moveTo(w * 0.16f, h * 0.46f)
+                    lineTo(w * 0.50f, h * 0.16f)
+                    lineTo(w * 0.84f, h * 0.46f)
+                    lineTo(w * 0.84f, h * 0.78f)
+                    quadraticTo(w * 0.84f, h * 0.86f, w * 0.76f, h * 0.86f)
+                    lineTo(w * 0.24f, h * 0.86f)
+                    quadraticTo(w * 0.16f, h * 0.86f, w * 0.16f, h * 0.78f)
+                    close()
                 }
-                val body = Path().apply {
-                    moveTo(w * 0.24f, h * 0.44f)
-                    lineTo(w * 0.24f, h * 0.83f)
-                    lineTo(w * 0.76f, h * 0.83f)
-                    lineTo(w * 0.76f, h * 0.44f)
+                if (selected) {
+                    drawPath(house, color = tint.copy(alpha = 0.20f))
                 }
-                drawPath(roof, color = tint, style = stroke)
-                drawPath(body, color = tint, style = stroke)
+                drawPath(house, color = tint, style = stroke)
+                drawLine(
+                    color = tint,
+                    start = Offset(w * 0.50f, h * 0.62f),
+                    end = Offset(w * 0.50f, h * 0.85f),
+                    strokeWidth = sw,
+                    cap = StrokeCap.Round
+                )
             }
             MainTab.MODELS -> {
-                val cell = w * 0.27f
-                val r = CornerRadius(w * 0.07f, w * 0.07f)
-                drawRoundRect(tint, Offset(w * 0.16f, h * 0.16f), Size(cell, cell), r, style = stroke)
-                drawRoundRect(tint, Offset(w * 0.57f, h * 0.16f), Size(cell, cell), r, style = stroke)
-                drawRoundRect(tint, Offset(w * 0.16f, h * 0.57f), Size(cell, cell), r, style = stroke)
-                drawRoundRect(tint, Offset(w * 0.57f, h * 0.57f), Size(cell, cell), r, style = stroke)
+                // Precision Neural Core / AI Processor icon
+                val rOuter = CornerRadius(w * 0.15f, w * 0.15f)
+                val bodyTop = Offset(w * 0.24f, h * 0.24f)
+                val bodySize = Size(w * 0.52f, h * 0.52f)
+                if (selected) {
+                    drawRoundRect(tint.copy(alpha = 0.20f), bodyTop, bodySize, rOuter)
+                }
+                drawRoundRect(tint, bodyTop, bodySize, rOuter, style = stroke)
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.39f, h * 0.39f),
+                    size = Size(w * 0.22f, h * 0.22f),
+                    cornerRadius = CornerRadius(w * 0.05f, w * 0.05f)
+                )
+                // Edge pins (top, bottom, left, right)
+                listOf(0.38f, 0.62f).forEach { p ->
+                    drawLine(tint, Offset(w * p, h * 0.11f), Offset(w * p, h * 0.23f), sw, StrokeCap.Round)
+                    drawLine(tint, Offset(w * p, h * 0.77f), Offset(w * p, h * 0.89f), sw, StrokeCap.Round)
+                    drawLine(tint, Offset(w * 0.11f, h * p), Offset(w * 0.23f, h * p), sw, StrokeCap.Round)
+                    drawLine(tint, Offset(w * 0.77f, h * p), Offset(w * 0.89f, h * p), sw, StrokeCap.Round)
+                }
             }
             MainTab.DICTIONARY -> {
-                val book = Path().apply {
-                    moveTo(w * 0.18f, h * 0.22f)
-                    lineTo(w * 0.50f, h * 0.27f)
-                    lineTo(w * 0.82f, h * 0.22f)
-                    lineTo(w * 0.82f, h * 0.78f)
-                    lineTo(w * 0.50f, h * 0.83f)
-                    lineTo(w * 0.18f, h * 0.78f)
+                // Clean Rounded Lexicon Note / Lines icon
+                val card = Path().apply {
+                    moveTo(w * 0.24f, h * 0.15f)
+                    lineTo(w * 0.76f, h * 0.15f)
+                    quadraticTo(w * 0.82f, h * 0.15f, w * 0.82f, h * 0.22f)
+                    lineTo(w * 0.82f, h * 0.84f)
+                    lineTo(w * 0.50f, h * 0.71f)
+                    lineTo(w * 0.18f, h * 0.84f)
+                    lineTo(w * 0.18f, h * 0.22f)
+                    quadraticTo(w * 0.18f, h * 0.15f, w * 0.24f, h * 0.15f)
                     close()
-                    moveTo(w * 0.50f, h * 0.27f)
-                    lineTo(w * 0.50f, h * 0.83f)
                 }
-                drawPath(book, color = tint, style = stroke)
+                if (selected) {
+                    drawPath(card, color = tint.copy(alpha = 0.20f))
+                }
+                drawPath(card, color = tint, style = stroke)
+                drawLine(tint, Offset(w * 0.34f, h * 0.36f), Offset(w * 0.66f, h * 0.36f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.34f, h * 0.52f), Offset(w * 0.56f, h * 0.52f), sw, StrokeCap.Round)
             }
             MainTab.SETTINGS -> {
-                drawLine(tint, Offset(w * 0.14f, h * 0.34f), Offset(w * 0.86f, h * 0.34f), strokeWidth = w * 0.088f, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.14f, h * 0.66f), Offset(w * 0.86f, h * 0.66f), strokeWidth = w * 0.088f, cap = StrokeCap.Round)
-                drawCircle(color = LuxuryBento.Recessed, radius = w * 0.115f, center = Offset(w * 0.36f, h * 0.34f))
-                drawCircle(color = tint, radius = w * 0.115f, center = Offset(w * 0.36f, h * 0.34f), style = stroke)
-                drawCircle(color = LuxuryBento.Recessed, radius = w * 0.115f, center = Offset(w * 0.65f, h * 0.66f))
-                drawCircle(color = tint, radius = w * 0.115f, center = Offset(w * 0.65f, h * 0.66f), style = stroke)
+                // Sleek Precision Octagonal Nut / Core Settings icon
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val hex = Path().apply {
+                    val rOuter = w * 0.37f
+                    for (i in 0 until 6) {
+                        val a = Math.toRadians((i * 60 - 90).toDouble())
+                        val px = cx + (rOuter * kotlin.math.cos(a)).toFloat()
+                        val py = cy + (rOuter * kotlin.math.sin(a)).toFloat()
+                        if (i == 0) moveTo(px, py) else lineTo(px, py)
+                    }
+                    close()
+                }
+                if (selected) {
+                    drawPath(hex, color = tint.copy(alpha = 0.20f))
+                }
+                drawPath(hex, color = tint, style = stroke)
+                drawCircle(color = tint, radius = w * 0.145f, center = Offset(cx, cy), style = stroke)
             }
         }
     }
@@ -1183,7 +1358,7 @@ private fun HomeTabContent(
                     Surface(
                         modifier = Modifier
                             .weight(1.18f)
-                            .height(48.dp)
+                            .height(50.dp)
                             .clip(RoundedCornerShape(15.dp))
                             .clickable {
                                 haptics.tap(view)
@@ -1195,20 +1370,18 @@ private fun HomeTabContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 15.dp),
+                                .padding(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Enable Keyboard",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = LkType.ButtonLabel,
                                 color = LuxuryBento.ObsidianInk
                             )
                             Text(
                                 text = "↗",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = LkType.ButtonLabel,
                                 color = LuxuryBento.ObsidianInk
                             )
                         }
@@ -1218,7 +1391,7 @@ private fun HomeTabContent(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(50.dp)
                             .clip(RoundedCornerShape(15.dp))
                             .background(LuxuryBento.CardBrush)
                             .drawBehind {
@@ -1236,19 +1409,18 @@ private fun HomeTabContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 14.dp),
+                                .padding(horizontal = 15.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Switch IME",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = LkType.ButtonLabel.copy(fontWeight = FontWeight.Medium),
                                 color = LuxuryBento.TextPrimary
                             )
                             Text(
                                 text = "⇄",
-                                fontSize = 15.sp,
+                                style = LkType.ButtonLabel,
                                 color = LuxuryBento.TextSecondary
                             )
                         }
@@ -1268,16 +1440,21 @@ private fun HomeTabContent(
                         accent = LuxuryBento.TextSecondary,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Canvas(modifier = Modifier.fillMaxWidth().height(5.dp)) {
-                            val heights = listOf(0.45f, 0.9f, 0.65f, 1.0f, 0.72f, 0.5f, 0.85f, 0.4f)
-                            val bw = 4.dp.toPx()
-                            val gap = (size.width - bw * heights.size) / (heights.size - 1)
-                            heights.forEachIndexed { idx, frac ->
-                                drawRoundRect(
-                                    color = if (idx == 3 || idx == 6) LuxuryBento.Champagne else Color(0xFF28292E),
-                                    topLeft = Offset(idx * (bw + gap), size.height * (1f - frac)),
-                                    size = Size(bw, size.height * frac),
-                                    cornerRadius = CornerRadius(2.dp.toPx())
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .height(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val activeMask = if (sttReady) listOf(true, true, false, true, true, false, true) else List(7) { false }
+                            activeMask.forEach { active ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (active) LuxuryBento.Champagne else Color(0xFF28292E))
                                 )
                             }
                         }
@@ -1290,20 +1467,51 @@ private fun HomeTabContent(
                         accent = LuxuryBento.TextSecondary,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Box(
+                        val total = max(1L, modelsUi.totalMb).toFloat()
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(5.dp)
+                                .padding(top = 4.dp)
+                                .height(6.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xFF232429))
+                                .background(LuxuryBento.Recessed),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.72f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Brush.horizontalGradient(listOf(LuxuryBento.GraphiteMuted, LuxuryBento.Champagne)))
-                            )
+                            if (modelsUi.llmMb > 0) {
+                                Box(
+                                    Modifier
+                                        .weight((modelsUi.llmMb / total).coerceAtLeast(0.05f))
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(LuxuryBento.Champagne)
+                                )
+                            }
+                            if (modelsUi.sttMb > 0) {
+                                Box(
+                                    Modifier
+                                        .weight((modelsUi.sttMb / total).coerceAtLeast(0.05f))
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(LuxuryBento.Platinum.copy(alpha = 0.65f))
+                                )
+                            }
+                            if (modelsUi.ttsMb > 0) {
+                                Box(
+                                    Modifier
+                                        .weight((modelsUi.ttsMb / total).coerceAtLeast(0.03f))
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(LuxuryBento.GraphiteMuted)
+                                )
+                            }
+                            if (modelsUi.totalMb == 0L) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFF28292E))
+                                )
+                            }
                         }
                     }
                 }
@@ -1316,30 +1524,31 @@ private fun HomeTabContent(
                 title = "Appearance & Optics",
                 badge = themeBadgeLabel(selectedTheme)
             ) {
-                LuxuryMicroLabel("SURFACE THEME")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KeyboardTheme.entries.chunked(3).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowItems.forEach { theme ->
-                                val label = when (theme) {
-                                    KeyboardTheme.DYNAMIC_MATERIAL_YOU -> "Dynamic"
-                                    KeyboardTheme.LIQUID_GLASS -> "Glass"
-                                    KeyboardTheme.MATERIAL_OBSIDIAN -> "Obsidian"
-                                    KeyboardTheme.AMOLED_BLACK -> "AMOLED"
-                                    KeyboardTheme.MINIMAL_BORDERLESS -> "Minimal"
+                LuxuryOptionGroup(label = "Surface Theme") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KeyboardTheme.entries.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowItems.forEach { theme ->
+                                    val label = when (theme) {
+                                        KeyboardTheme.DYNAMIC_MATERIAL_YOU -> "Dynamic"
+                                        KeyboardTheme.LIQUID_GLASS -> "Glass"
+                                        KeyboardTheme.MATERIAL_OBSIDIAN -> "Obsidian"
+                                        KeyboardTheme.AMOLED_BLACK -> "AMOLED"
+                                        KeyboardTheme.MINIMAL_BORDERLESS -> "Minimal"
+                                    }
+                                    LuxuryOptionChip(
+                                        label = label,
+                                        selected = selectedTheme == theme,
+                                        onClick = { onSelectTheme(theme) },
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
-                                LuxuryOptionChip(
-                                    label = label,
-                                    selected = selectedTheme == theme,
-                                    onClick = { onSelectTheme(theme) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (rowItems.size < 3) {
-                                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                                if (rowItems.size < 3) {
+                                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         }
                     }
@@ -1347,66 +1556,79 @@ private fun HomeTabContent(
 
                 if (selectedTheme == KeyboardTheme.LIQUID_GLASS) {
                     HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
-                    LuxuryMicroLabel("GLASS BACKDROP MODE")
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassBackdropMode.entries.chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                pair.forEach { mode ->
-                                    val label = when (mode) {
-                                        GlassBackdropMode.CRYSTAL_BOTANICAL -> "Botanical"
-                                        GlassBackdropMode.PRISM_AURORA -> "Aurora"
-                                        GlassBackdropMode.CUSTOM_PHOTO -> "Custom Photo"
-                                        GlassBackdropMode.LIVE_APP_BLUR -> "Live Blur"
+
+                    LuxuryOptionGroup(label = "Glass Backdrop") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassBackdropMode.entries.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { mode ->
+                                        val label = when (mode) {
+                                            GlassBackdropMode.CRYSTAL_BOTANICAL -> "Botanical"
+                                            GlassBackdropMode.PRISM_AURORA -> "Aurora"
+                                            GlassBackdropMode.CUSTOM_PHOTO -> "Custom Photo"
+                                            GlassBackdropMode.LIVE_APP_BLUR -> "Live Blur"
+                                        }
+                                        LuxuryOptionChip(
+                                            label = label,
+                                            selected = selectedGlassMode == mode,
+                                            onClick = { onSelectGlassMode(mode) },
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
-                                    LuxuryOptionChip(
-                                        label = label,
-                                        selected = selectedGlassMode == mode,
-                                        onClick = { onSelectGlassMode(mode) },
-                                        modifier = Modifier.weight(1f)
-                                    )
                                 }
                             }
                         }
                     }
+
+                    HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "Backdrop Photo",
+                                style = LkType.RowTitle,
+                                color = LuxuryBento.TextPrimary
+                            )
+                            Text(
+                                text = when {
+                                    glassPhotoStatus.isNotEmpty() -> glassPhotoStatus
+                                    customPhotoExists -> "Saved locally on device"
+                                    else -> "No custom photo selected"
+                                },
+                                style = LkType.RowSubtitle,
+                                color = if (customPhotoExists) LuxuryBento.Emerald else LuxuryBento.TextSecondary
+                            )
+                        }
                         Surface(
                             modifier = Modifier
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     haptics.tap(view)
                                     onChooseGlassPhoto()
                                 },
-                            shape = RoundedCornerShape(11.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = LuxuryBento.Elevated,
                             border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
                                 Text(
                                     text = if (customPhotoExists) "Change Photo" else "Choose Photo",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = LkType.ChipLabel.copy(fontWeight = FontWeight.Medium),
                                     color = LuxuryBento.TextPrimary
                                 )
                             }
                         }
-                        Text(
-                            text = when {
-                                glassPhotoStatus.isNotEmpty() -> glassPhotoStatus
-                                customPhotoExists -> "Saved locally"
-                                else -> "No custom photo"
-                            },
-                            fontSize = 11.sp,
-                            color = if (customPhotoExists) LuxuryBento.Emerald else LuxuryBento.TextMuted
-                        )
                     }
 
                     HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
@@ -1433,7 +1655,7 @@ private fun HomeTabContent(
         item(key = "ergonomics") {
             LuxuryBentoSection(
                 title = "Layout & Ergonomics",
-                badge = heightPreset.displayName.uppercase()
+                badge = heightPreset.displayName
             ) {
                 LuxuryToggleRow(
                     title = "5th Number Row (1–0)",
@@ -1444,21 +1666,23 @@ private fun HomeTabContent(
 
                 HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
 
-                LuxuryMicroLabel("KEY HEIGHT")
-                LuxurySegmentedPicker(
-                    items = KeyboardHeightPreset.entries,
-                    selected = heightPreset,
-                    labelOf = { if (it == KeyboardHeightPreset.EXTRA_TALL) "X-Tall" else it.displayName },
-                    onSelect = onHeightPresetSelect
-                )
+                LuxuryOptionGroup(label = "Key Height") {
+                    LuxurySegmentedPicker(
+                        items = KeyboardHeightPreset.entries,
+                        selected = heightPreset,
+                        labelOf = { if (it == KeyboardHeightPreset.EXTRA_TALL) "X-Tall" else it.displayName },
+                        onSelect = onHeightPresetSelect
+                    )
+                }
 
-                LuxuryMicroLabel("ONE-HANDED OFFSET")
-                LuxurySegmentedPicker(
-                    items = OneHandedMode.entries,
-                    selected = oneHandedMode,
-                    labelOf = { it.displayName },
-                    onSelect = onOneHandedSelect
-                )
+                LuxuryOptionGroup(label = "One-Handed Alignment") {
+                    LuxurySegmentedPicker(
+                        items = OneHandedMode.entries,
+                        selected = oneHandedMode,
+                        labelOf = { it.displayName },
+                        onSelect = onOneHandedSelect
+                    )
+                }
 
                 HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
 
@@ -1474,11 +1698,11 @@ private fun HomeTabContent(
 }
 
 private fun themeBadgeLabel(theme: KeyboardTheme): String = when (theme) {
-    KeyboardTheme.DYNAMIC_MATERIAL_YOU -> "DYNAMIC"
-    KeyboardTheme.LIQUID_GLASS -> "LIQUID"
-    KeyboardTheme.MATERIAL_OBSIDIAN -> "OBSIDIAN"
+    KeyboardTheme.DYNAMIC_MATERIAL_YOU -> "Dynamic"
+    KeyboardTheme.LIQUID_GLASS -> "Liquid Glass"
+    KeyboardTheme.MATERIAL_OBSIDIAN -> "Obsidian"
     KeyboardTheme.AMOLED_BLACK -> "AMOLED"
-    KeyboardTheme.MINIMAL_BORDERLESS -> "MINIMAL"
+    KeyboardTheme.MINIMAL_BORDERLESS -> "Minimal"
 }
 
 // ============================================================================
@@ -1508,7 +1732,7 @@ private fun ModelsTabContent(
         item(key = "storage_bar") {
             LuxuryBentoSection(
                 title = "On-Device Vault",
-                badge = "${modelsUi.totalMb} MB · ${modelsUi.installedCount} PACKS"
+                badge = "${modelsUi.totalMb} MB · ${modelsUi.installedCount} packs"
             ) {
                 val total = max(1L, modelsUi.totalMb).toFloat()
                 Row(
@@ -1552,64 +1776,69 @@ private fun ModelsTabContent(
         }
 
         item(key = "llm") {
-            LuxuryBentoSection(title = "Text AI Models (GGUF)", badge = "LLAMA.CPP") {
+            LuxuryBentoSection(title = "Text AI Models (GGUF)", badge = "Llama.cpp") {
                 LuxurySegmentedPicker(
                     items = LlmProfile.entries,
                     selected = selectedProfile,
                     labelOf = { if (it == LlmProfile.FAST_1_2B) "Fast 1.2B" else "Quality 1.7B" },
                     onSelect = onSelectProfile
                 )
-                LlmProfile.entries.forEach { profile ->
-                    val status = modelsUi.statuses[profile.id]
-                    val subtitle = if (status?.installed == true) "Installed • ${status.sizeMb} MB" else "Not imported"
-                    LuxuryPackRow(
-                        title = profile.displayName,
-                        spec = if (profile == LlmProfile.FAST_1_2B) "LFM2.5 · Q4_K_M" else "Qwen 3 · Q4_K_M",
-                        subtitle = subtitle,
-                        installed = status?.installed == true,
-                        onImport = { onImportLlm(profile) },
-                        onDelete = { onDeletePack(profile.id) }
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LlmProfile.entries.forEach { profile ->
+                        val status = modelsUi.statuses[profile.id]
+                        val subtitle = if (status?.installed == true) "Installed · ${status.sizeMb} MB" else "Not imported"
+                        LuxuryPackRow(
+                            title = profile.displayName,
+                            spec = if (profile == LlmProfile.FAST_1_2B) "LFM2.5 · Q4_K_M" else "Qwen 3 · Q4_K_M",
+                            subtitle = subtitle,
+                            installed = status?.installed == true,
+                            onImport = { onImportLlm(profile) },
+                            onDelete = { onDeletePack(profile.id) }
+                        )
+                    }
                 }
             }
         }
 
         item(key = "stt") {
-            LuxuryBentoSection(title = "Voice Input (STT)", badge = "TINYASR + VAD") {
-                STT_PACK_SPECS.forEach { spec ->
-                    val status = modelsUi.statuses[spec.id]
-                    val subtitle = if (status?.installed == true) {
-                        if (status.sizeMb > 0) "Installed • ${status.sizeMb} MB" else "Installed"
-                    } else {
-                        "Not imported"
+            LuxuryBentoSection(title = "Voice Input (STT)", badge = "TinyASR + VAD") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    STT_PACK_SPECS.forEach { spec ->
+                        val status = modelsUi.statuses[spec.id]
+                        val subtitle = if (status?.installed == true) {
+                            if (status.sizeMb > 0) "Installed · ${status.sizeMb} MB" else "Installed"
+                        } else {
+                            "Not imported"
+                        }
+                        LuxuryPackRow(
+                            title = spec.label,
+                            spec = spec.spec,
+                            subtitle = subtitle,
+                            installed = status?.installed == true,
+                            onImport = { onImportStt(spec) },
+                            onDelete = { onDeletePack(spec.id) }
+                        )
                     }
-                    LuxuryPackRow(
-                        title = spec.label,
-                        spec = spec.spec,
-                        subtitle = subtitle,
-                        installed = status?.installed == true,
-                        onImport = { onImportStt(spec) },
-                        onDelete = { onDeletePack(spec.id) }
-                    )
                 }
             }
         }
 
         item(key = "tts") {
-            LuxuryBentoSection(title = "Read Aloud (TTS)", badge = "NEURAL") {
-                LuxuryMicroLabel("ACTIVE VOICE")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TtsVoiceCatalog.voices.forEach { profile ->
-                        LuxuryOptionChip(
-                            label = profile.shortLabel,
-                            selected = profile.id.equals(selectedVoice, ignoreCase = true),
-                            onClick = { onSelectVoice(profile.id) }
-                        )
+            LuxuryBentoSection(title = "Read Aloud (TTS)", badge = "Neural") {
+                LuxuryOptionGroup(label = "Active Voice") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TtsVoiceCatalog.voices.forEach { profile ->
+                            LuxuryOptionChip(
+                                label = profile.shortLabel,
+                                selected = profile.id.equals(selectedVoice, ignoreCase = true),
+                                onClick = { onSelectVoice(profile.id) }
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
@@ -1619,16 +1848,18 @@ private fun ModelsTabContent(
                     checked = replayCacheEnabled,
                     onCheckedChange = onReplayCacheToggle
                 )
-                TTS_PACK_SPECS.forEach { spec ->
-                    val status = modelsUi.statuses[spec.id]
-                    LuxuryPackRow(
-                        title = spec.label,
-                        spec = spec.spec,
-                        subtitle = if (status?.installed == true) "Installed" else "Not imported",
-                        installed = status?.installed == true,
-                        onImport = { onImportTts(spec) },
-                        onDelete = { onDeletePack(spec.id) }
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TTS_PACK_SPECS.forEach { spec ->
+                        val status = modelsUi.statuses[spec.id]
+                        LuxuryPackRow(
+                            title = spec.label,
+                            spec = spec.spec,
+                            subtitle = if (status?.installed == true) "Installed" else "Not imported",
+                            installed = status?.installed == true,
+                            onImport = { onImportTts(spec) },
+                            onDelete = { onDeletePack(spec.id) }
+                        )
+                    }
                 }
             }
         }
@@ -1805,7 +2036,7 @@ private fun DictionaryTabContent(
         }
 
         item(key = "dict_header") {
-            LuxuryBentoSection(title = "Personal Dictionary", badge = "${ngramSnapshot.bigrams.size} PAIRS") {
+            LuxuryBentoSection(title = "Personal Dictionary", badge = "${ngramSnapshot.bigrams.size} pairs") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1926,7 +2157,7 @@ private fun DictionaryTabContent(
         }
 
         item(key = "touch_calibration") {
-            LuxuryBentoSection(title = "Adaptive Touch Calibration", badge = "ADAPTIVE") {
+            LuxuryBentoSection(title = "Adaptive Touch Calibration", badge = "Adaptive") {
                 Text(
                     if (touchOffsets.isEmpty()) "No per-key drift learned yet."
                     else "${touchOffsets.size} key offsets calibrated from corrections.",
@@ -1976,11 +2207,11 @@ private fun LuxuryStatTile(label: String, value: String, accent: Color, modifier
                     style = Stroke(0.85.dp.toPx())
                 )
             }
-            .padding(12.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, fontSize = 11.sp, color = accent, fontWeight = FontWeight.Medium)
-            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = LuxuryBento.TextPrimary)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = LkType.Subheading, color = accent)
+            Text(value, style = LkType.StatHero, color = LuxuryBento.TextPrimary)
         }
     }
 }
@@ -2197,22 +2428,20 @@ private fun LuxuryCompactBentoTile(
                     style = Stroke(0.85.dp.toPx())
                 )
             }
-            .padding(horizontal = 13.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 13.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, fontSize = 11.sp, color = accent, fontWeight = FontWeight.Medium)
-                Text(meta, fontSize = 10.sp, color = LuxuryBento.TextMuted, maxLines = 1)
+                Text(title, style = LkType.Subheading, color = accent)
+                Text(meta, style = LkType.PillBadge, color = LuxuryBento.TextMuted, maxLines = 1)
             }
             Text(
                 text = value,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
+                style = LkType.StatHero,
                 color = LuxuryBento.TextPrimary,
                 maxLines = 1
             )
@@ -2240,11 +2469,11 @@ private fun LuxuryBentoSection(
                     style = Stroke(0.85.dp.toPx())
                 )
             }
-            .padding(16.dp)
+            .padding(horizontal = 18.dp, vertical = 18.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2253,12 +2482,11 @@ private fun LuxuryBentoSection(
             ) {
                 Text(
                     text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = LkType.CardHeading,
                     color = LuxuryBento.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).padding(end = 10.dp)
                 )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -2267,10 +2495,9 @@ private fun LuxuryBentoSection(
                 ) {
                     Text(
                         text = badge,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
+                        style = LkType.PillBadge,
                         color = LuxuryBento.TextSecondary,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
@@ -2280,14 +2507,21 @@ private fun LuxuryBentoSection(
 }
 
 @Composable
-private fun LuxuryMicroLabel(text: String) {
-    Text(
-        text = text,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.7.sp,
-        color = LuxuryBento.TextMuted
-    )
+private fun LuxuryOptionGroup(
+    label: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            style = LkType.Subheading,
+            color = LuxuryBento.TextSecondary
+        )
+        content()
+    }
 }
 
 @Composable
@@ -2301,13 +2535,13 @@ private fun LuxuryOptionChip(
     val haptics = LocalTeFeedback.current
     Surface(
         modifier = modifier
-            .height(38.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable {
                 haptics.tap(view)
                 onClick()
             },
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(12.dp),
         color = if (selected) LuxuryBento.Champagne else LuxuryBento.Recessed,
         border = if (selected) null else BorderStroke(0.85.dp, LuxuryBento.SubtleBorder)
     ) {
@@ -2317,8 +2551,9 @@ private fun LuxuryOptionChip(
         ) {
             Text(
                 text = label,
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                style = LkType.ChipLabel.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
                 color = if (selected) LuxuryBento.ObsidianInk else LuxuryBento.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -2343,7 +2578,7 @@ private fun <T> LuxurySegmentedPicker(
         border = BorderStroke(0.85.dp, LuxuryBento.SubtleBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(42.dp)
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -2386,8 +2621,10 @@ private fun <T> LuxurySegmentedPicker(
                     ) {
                         Text(
                             text = labelOf(item),
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            style = LkType.ChipLabel.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
                             color = if (isSelected) LuxuryBento.Champagne else LuxuryBento.TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -2411,14 +2648,21 @@ private fun LuxurySpatialSlider(
     var lastDetentStep by remember(initialOpacity) { mutableIntStateOf((initialOpacity.coerceIn(0f, 1f) * 40f).roundToInt()) }
     var barWidthPx by remember { mutableIntStateOf(1) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
-            Text("${(localVal * 100f).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = LuxuryBento.Champagne)
+            Text(label, style = LkType.RowTitle, color = LuxuryBento.TextPrimary)
+            Text(
+                text = "${(localVal * 100f).roundToInt()}%",
+                style = LkType.RowTitle.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = LuxuryBento.Champagne
+            )
         }
 
         Box(
@@ -2502,9 +2746,12 @@ private fun LuxuryToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
-            Text(subtitle, fontSize = 12.sp, color = LuxuryBento.TextSecondary)
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(title, style = LkType.RowTitle, color = LuxuryBento.TextPrimary)
+            Text(subtitle, style = LkType.RowSubtitle, color = LuxuryBento.TextSecondary)
         }
         LuxurySwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
@@ -2572,23 +2819,23 @@ private fun LuxuryPackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
-                Text(spec, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = LuxuryBento.TextMuted)
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = LkType.RowTitle, color = LuxuryBento.TextPrimary)
+                Text(spec, style = LkType.RowSubtitle, color = LuxuryBento.TextMuted)
                 Text(
                     text = subtitle,
-                    fontSize = 11.sp,
+                    style = LkType.RowSubtitle.copy(fontWeight = FontWeight.Medium),
                     color = if (installed) LuxuryBento.Emerald else LuxuryBento.TextMuted
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
                     modifier = Modifier
-                        .height(33.dp)
+                        .height(34.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             haptics.tap(view)
@@ -2598,11 +2845,10 @@ private fun LuxuryPackRow(
                     color = if (installed) LuxuryBento.Elevated else LuxuryBento.Champagne,
                     border = if (installed) BorderStroke(0.75.dp, LuxuryBento.SpecularBorder) else null
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 11.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
                         Text(
                             text = if (installed) "Update" else "Import",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = LkType.ChipLabel.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = if (installed) LuxuryBento.TextPrimary else LuxuryBento.ObsidianInk
                         )
                     }
@@ -2610,7 +2856,7 @@ private fun LuxuryPackRow(
                 if (installed) {
                     Surface(
                         modifier = Modifier
-                            .height(33.dp)
+                            .height(34.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 haptics.tap(view)
@@ -2623,8 +2869,7 @@ private fun LuxuryPackRow(
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
                             Text(
                                 text = "Del",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = LkType.ChipLabel.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                                 color = LuxuryBento.RoseRed
                             )
                         }
