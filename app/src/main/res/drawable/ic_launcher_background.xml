@@ -6,33 +6,33 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Matte Anodized Carbon Titanium full-bleed surface -->
+    <!-- Pure Matte Charcoal Obsidian canvas (zero blue/purple tint) -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="18"
+                android:startX="16"
                 android:startY="6"
                 android:endX="92"
-                android:endY="104">
-                <item android:offset="0.0" android:color="#1D1F25" />
-                <item android:offset="0.55" android:color="#101115" />
-                <item android:offset="1.0" android:color="#08090B" />
+                android:endY="102">
+                <item android:offset="0.0" android:color="#1D1E22" />
+                <item android:offset="0.55" android:color="#0C0D0F" />
+                <item android:offset="1.0" android:color="#060608" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Subtle top brushed-aluminum sheen -->
-    <path android:pathData="M0,0h108v36h-108z">
+    <!-- Subtle neutral platinum ambient top highlight -->
+    <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:type="linear"
-                android:startX="54"
-                android:startY="0"
-                android:endX="54"
-                android:endY="36">
-                <item android:offset="0.0" android:color="#18FFFFFF" />
-                <item android:offset="1.0" android:color="#00FFFFFF" />
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="42"
+                android:gradientRadius="52">
+                <item android:offset="0.0" android:color="#28FFFFFF" />
+                <item android:offset="0.6" android:color="#0DFFFFFF" />
+                <item android:offset="1.0" android:color="#00000000" />
             </gradient>
         </aapt:attr>
     </path>

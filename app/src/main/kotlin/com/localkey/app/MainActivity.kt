@@ -69,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -132,25 +133,44 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private object TeHardware {
-    val Chassis = Color(0xFF090A0C)
-    val Panel = Color(0xFF111216)
-    val Elevated = Color(0xFF191B22)
-    val Recessed = Color(0xFF060709)
-    val Seam = Color(0xFF242730)
-    val SeamBright = Color(0xFF333744)
-    val GridDot = Color(0xFF191B21)
+private object LuxuryBento {
+    val VoidBg = Color(0xFF060607)
+    val VelvetTop = Color(0xFF151618)
+    val VelvetBottom = Color(0xFF0D0E10)
+    val VelvetCard = Color(0xFF101114)
+    val Elevated = Color(0xFF1D1E22)
+    val Recessed = Color(0xFF08090B)
+    val Divider = Color(0x18FFFFFF)
+    val DockBg = Color(0xFF090A0C)
 
-    // Teenage Engineering / Nothing signature accents
-    val SignalOrange = Color(0xFFFF4D1C)
-    val BoneWhite = Color(0xFFF3F3EE)
-    val InkBlack = Color(0xFF0A0B0D)
-    val PhosphorGreen = Color(0xFF2EE572)
-    val CoolSilver = Color(0xFFA2A8B6)
-    val TextPrimary = Color(0xFFF4F5F7)
-    val TextMuted = Color(0xFF7D8392)
-    val DangerBg = Color(0xFF231110)
-    val DangerRed = Color(0xFFFF5242)
+    // Monochrome Obsidian Titanium + Champagne Pearl accents
+    val Champagne = Color(0xFFF5F3EE)
+    val ObsidianInk = Color(0xFF090A0C)
+    val Platinum = Color(0xFFDADCE2)
+    val GraphiteMuted = Color(0xFF6B6E77)
+    val Emerald = Color(0xFF34D399)
+    val RoseRed = Color(0xFFFF5C6C)
+    val RoseBg = Color(0xFF261216)
+
+    val TextPrimary = Color(0xFFF5F5F7)
+    val TextSecondary = Color(0xFF989BA3)
+    val TextMuted = Color(0xFF646770)
+
+    val CardBrush = Brush.verticalGradient(listOf(VelvetTop, VelvetBottom))
+    val SpecularBorder = Brush.linearGradient(
+        colors = listOf(
+            Color(0x30FFFFFF),
+            Color(0x16FFFFFF),
+            Color(0x08FFFFFF)
+        )
+    )
+    val SubtleBorder = Brush.linearGradient(
+        colors = listOf(
+            Color(0x1EFFFFFF),
+            Color(0x10FFFFFF),
+            Color(0x06FFFFFF)
+        )
+    )
 }
 
 private enum class MainTab(val label: String) {
@@ -180,7 +200,7 @@ private data class ModelsUiSnapshot(
     val llmMb: Long = 0L,
     val sttMb: Long = 0L,
     val ttsMb: Long = 0L,
-    val nativeStatus: String = "PROBING RUNTIME...",
+    val nativeStatus: String = "Checking runtime...",
     val cacheBytes: Long = 0L
 )
 
@@ -196,46 +216,46 @@ private data class HistoryUiSnapshot(
 )
 
 private val STT_PACK_SPECS = listOf(
-    PackSpec("tinyasr-en", "TinyASR English", "TZF · STREAMING", ".tzf", false),
-    PackSpec("tinyasr-hi", "TinyASR Hindi / Marathi", "TZF · INDIC", ".tzf", false),
-    PackSpec("silero-vad", "Silero VAD", "ONNX · ENDPOINT", ".onnx", false),
-    PackSpec("parakeet-tdt", "Parakeet TDT 0.6B", "ONNX · EN HIGH", ".onnx", true),
-    PackSpec("whisper-small", "Whisper Small", "ONNX · MULTI", ".onnx", true)
+    PackSpec("tinyasr-en", "TinyASR English", "TZF · Streaming", ".tzf", false),
+    PackSpec("tinyasr-hi", "TinyASR Hindi / Marathi", "TZF · Indic", ".tzf", false),
+    PackSpec("silero-vad", "Silero VAD", "ONNX · Endpoint", ".onnx", false),
+    PackSpec("parakeet-tdt", "Parakeet TDT 0.6B", "ONNX · En High", ".onnx", true),
+    PackSpec("whisper-small", "Whisper Small", "ONNX · Multilingual", ".onnx", true)
 )
 
 private val TTS_PACK_SPECS = listOf(
-    PackSpec("kokoro-en", "Kokoro-82M English", "ONNX · 24KHZ", ".onnx", true),
-    PackSpec("piper-hi", "Piper Hindi", "ONNX · COMPACT", ".onnx", true),
-    PackSpec("vits-ja", "Japanese VITS", "ONNX · TIMBRE", ".onnx", true)
+    PackSpec("kokoro-en", "Kokoro-82M English", "ONNX · 24 kHz", ".onnx", true),
+    PackSpec("piper-hi", "Piper Hindi", "ONNX · Compact", ".onnx", true),
+    PackSpec("vits-ja", "Japanese VITS", "ONNX · Timbre", ".onnx", true)
 )
 
-private val TeDarkScheme = darkColorScheme(
-    primary = TeHardware.SignalOrange,
-    onPrimary = TeHardware.BoneWhite,
-    primaryContainer = TeHardware.Elevated,
-    onPrimaryContainer = TeHardware.TextPrimary,
-    background = TeHardware.Chassis,
-    onBackground = TeHardware.TextPrimary,
-    surface = TeHardware.Panel,
-    onSurface = TeHardware.TextPrimary,
-    surfaceVariant = TeHardware.Elevated,
-    onSurfaceVariant = TeHardware.CoolSilver,
-    outline = TeHardware.Seam,
-    error = TeHardware.DangerRed,
+private val LuxuryDarkScheme = darkColorScheme(
+    primary = LuxuryBento.Champagne,
+    onPrimary = LuxuryBento.ObsidianInk,
+    primaryContainer = LuxuryBento.Elevated,
+    onPrimaryContainer = LuxuryBento.TextPrimary,
+    background = LuxuryBento.VoidBg,
+    onBackground = LuxuryBento.TextPrimary,
+    surface = LuxuryBento.VelvetCard,
+    onSurface = LuxuryBento.TextPrimary,
+    surfaceVariant = LuxuryBento.Elevated,
+    onSurfaceVariant = LuxuryBento.TextSecondary,
+    outline = Color(0x24FFFFFF),
+    error = LuxuryBento.RoseRed,
     onError = Color.White
 )
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#090A0C")),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#090A0C"))
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#060607")),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#060607"))
         )
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = TeDarkScheme) {
-                Surface(modifier = Modifier.fillMaxSize(), color = TeHardware.Chassis) {
-                    TeStudioApp()
+            MaterialTheme(colorScheme = LuxuryDarkScheme) {
+                Surface(modifier = Modifier.fillMaxSize(), color = LuxuryBento.VoidBg) {
+                    DarkLuxuryBentoApp()
                 }
             }
         }
@@ -243,7 +263,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun TeStudioApp() {
+private fun DarkLuxuryBentoApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -362,7 +382,7 @@ private fun TeStudioApp() {
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        glassPhotoStatus = "SAVING..."
+        glassPhotoStatus = "Saving..."
         scope.launch {
             val saved = withContext(Dispatchers.IO) { saveScaledGlassPhoto(context, uri) }
             if (saved) {
@@ -370,9 +390,9 @@ private fun TeStudioApp() {
                 selectedGlassMode = GlassBackdropMode.CUSTOM_PHOTO
                 imePrefs.setGlassBackdropMode(GlassBackdropMode.CUSTOM_PHOTO)
                 imePrefs.bumpGlassBackdropRevision()
-                glassPhotoStatus = "LOCKED"
+                glassPhotoStatus = "Applied"
             } else {
-                glassPhotoStatus = "ERROR"
+                glassPhotoStatus = "Failed"
             }
         }
     }
@@ -469,346 +489,351 @@ private fun TeStudioApp() {
             delay(50L)
             target.requestFocus()
             val imm = context.getSystemService(InputMethodManager::class.java)
-            imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+            imm?.showSoftInput(target, 1)
         }
     }
 
-    // Matte Carbon Chassis + subtle Nothing dot-matrix background
+    // Monochrome Obsidian Titanium with subtle neutral platinum top sheen
     CompositionLocalProvider(LocalTeFeedback provides tactileController) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(TeHardware.Chassis)
-            .drawBehind {
-                val spacing = 22.dp.toPx()
-                val r = 0.8.dp.toPx()
-                var x = spacing * 0.5f
-                while (x < size.width) {
-                    var y = spacing * 0.5f
-                    while (y < size.height) {
-                        drawCircle(color = TeHardware.GridDot, radius = r, center = Offset(x, y))
-                        y += spacing
-                    }
-                    x += spacing
-                }
-            }
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TeHeaderBar(
-                activeTab = activeTab,
-                installedCount = modelsUi.installedCount,
-                totalMb = modelsUi.totalMb
-            )
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (activeTab) {
-                    MainTab.HOME -> HomeTabContent(
-                        modelsUi = modelsUi,
-                        selectedTheme = selectedTheme,
-                        selectedGlassMode = selectedGlassMode,
-                        glassOpacity = glassOpacity,
-                        glassBlurEnabled = glassBlurEnabled,
-                        customPhotoExists = customPhotoExists,
-                        glassPhotoStatus = glassPhotoStatus,
-                        numberRowEnabled = numberRowEnabled,
-                        heightPreset = heightPreset,
-                        oneHandedMode = oneHandedMode,
-                        smartFormattingEnabled = smartFormattingEnabled,
-                        onEnableSettings = {
-                            context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                        },
-                        onSwitchKeyboard = {
-                            val imm = context.getSystemService(InputMethodManager::class.java)
-                            imm?.showInputMethodPicker()
-                        },
-                        onSelectTheme = { theme ->
-                            selectedTheme = theme
-                            imePrefs.setTheme(theme)
-                            imeWasVisibleSincePop = false
-                            themeSandboxVisible = true
-                            themePopRequestTick++
-                        },
-                        onSelectGlassMode = { mode ->
-                            selectedGlassMode = mode
-                            imePrefs.setGlassBackdropMode(mode)
-                        },
-                        onChooseGlassPhoto = {
-                            glassPhotoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        onOpacityChange = { next ->
-                            glassOpacity = next
-                            imePrefs.setGlassBackdropOpacity(next)
-                        },
-                        onBlurToggle = { enabled ->
-                            glassBlurEnabled = enabled
-                            imePrefs.setGlassBlurEnabled(enabled)
-                        },
-                        onNumberRowToggle = { enabled ->
-                            numberRowEnabled = enabled
-                            imePrefs.setNumberRowEnabled(enabled)
-                        },
-                        onHeightPresetSelect = { preset ->
-                            heightPreset = preset
-                            imePrefs.setHeightPreset(preset)
-                        },
-                        onOneHandedSelect = { mode ->
-                            oneHandedMode = mode
-                            imePrefs.setOneHandedMode(mode)
-                        },
-                        onSmartFormattingToggle = { enabled ->
-                            smartFormattingEnabled = enabled
-                            imePrefs.setSmartFormattingEnabled(enabled)
-                        }
+                .background(LuxuryBento.VoidBg)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0x16FFFFFF),
+                                Color(0x06FFFFFF),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.5f, 0f),
+                            radius = size.width * 1.0f
+                        )
                     )
+                }
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                LuxuryHeaderBar(
+                    activeTab = activeTab,
+                    modelsUi = modelsUi
+                )
 
-                    MainTab.MODELS -> ModelsTabContent(
-                        modelsUi = modelsUi,
-                        selectedProfile = selectedProfile,
-                        selectedVoice = selectedVoice,
-                        replayCacheEnabled = replayCacheEnabled,
-                        importStatus = importStatus,
-                        onSelectProfile = { selectedProfile = it },
-                        onImportLlm = { profile ->
-                            pendingImportProfile = profile
-                            ggufPickerLauncher.launch(arrayOf("*/*"))
-                        },
-                        onImportStt = { spec ->
-                            pendingSttPack = spec
-                            sttPickerLauncher.launch(arrayOf("*/*"))
-                        },
-                        onImportTts = { spec ->
-                            pendingTtsPack = spec
-                            ttsPickerLauncher.launch(arrayOf("*/*"))
-                        },
-                        onDeletePack = { packId ->
-                            scope.launch {
-                                withContext(Dispatchers.IO) { modelStore.deletePack(packId) }
-                                modelTick++
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when (activeTab) {
+                        MainTab.HOME -> HomeTabContent(
+                            modelsUi = modelsUi,
+                            selectedTheme = selectedTheme,
+                            selectedGlassMode = selectedGlassMode,
+                            glassOpacity = glassOpacity,
+                            glassBlurEnabled = glassBlurEnabled,
+                            customPhotoExists = customPhotoExists,
+                            glassPhotoStatus = glassPhotoStatus,
+                            numberRowEnabled = numberRowEnabled,
+                            heightPreset = heightPreset,
+                            oneHandedMode = oneHandedMode,
+                            smartFormattingEnabled = smartFormattingEnabled,
+                            onEnableSettings = {
+                                context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                            },
+                            onSwitchKeyboard = {
+                                val imm = context.getSystemService(InputMethodManager::class.java)
+                                imm?.showInputMethodPicker()
+                            },
+                            onSelectTheme = { theme ->
+                                selectedTheme = theme
+                                imePrefs.setTheme(theme)
+                                imeWasVisibleSincePop = false
+                                themeSandboxVisible = true
+                                themePopRequestTick++
+                            },
+                            onSelectGlassMode = { mode ->
+                                selectedGlassMode = mode
+                                imePrefs.setGlassBackdropMode(mode)
+                            },
+                            onChooseGlassPhoto = {
+                                glassPhotoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onOpacityChange = { next ->
+                                glassOpacity = next
+                                imePrefs.setGlassBackdropOpacity(next)
+                            },
+                            onBlurToggle = { enabled ->
+                                glassBlurEnabled = enabled
+                                imePrefs.setGlassBlurEnabled(enabled)
+                            },
+                            onNumberRowToggle = { enabled ->
+                                numberRowEnabled = enabled
+                                imePrefs.setNumberRowEnabled(enabled)
+                            },
+                            onHeightPresetSelect = { preset ->
+                                heightPreset = preset
+                                imePrefs.setHeightPreset(preset)
+                            },
+                            onOneHandedSelect = { mode ->
+                                oneHandedMode = mode
+                                imePrefs.setOneHandedMode(mode)
+                            },
+                            onSmartFormattingToggle = { enabled ->
+                                smartFormattingEnabled = enabled
+                                imePrefs.setSmartFormattingEnabled(enabled)
                             }
-                        },
-                        onSelectVoice = { voiceId ->
-                            selectedVoice = voiceId
-                            ttsPrefs.setSelectedVoiceId(voiceId)
-                        },
-                        onReplayCacheToggle = { checked ->
-                            replayCacheEnabled = checked
-                            ttsPrefs.setReplayCacheEnabled(checked)
-                            if (!checked) {
+                        )
+
+                        MainTab.MODELS -> ModelsTabContent(
+                            modelsUi = modelsUi,
+                            selectedProfile = selectedProfile,
+                            selectedVoice = selectedVoice,
+                            replayCacheEnabled = replayCacheEnabled,
+                            importStatus = importStatus,
+                            onSelectProfile = { selectedProfile = it },
+                            onImportLlm = { profile ->
+                                pendingImportProfile = profile
+                                ggufPickerLauncher.launch(arrayOf("*/*"))
+                            },
+                            onImportStt = { spec ->
+                                pendingSttPack = spec
+                                sttPickerLauncher.launch(arrayOf("*/*"))
+                            },
+                            onImportTts = { spec ->
+                                pendingTtsPack = spec
+                                ttsPickerLauncher.launch(arrayOf("*/*"))
+                            },
+                            onDeletePack = { packId ->
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { modelStore.deletePack(packId) }
+                                    modelTick++
+                                }
+                            },
+                            onSelectVoice = { voiceId ->
+                                selectedVoice = voiceId
+                                ttsPrefs.setSelectedVoiceId(voiceId)
+                            },
+                            onReplayCacheToggle = { checked ->
+                                replayCacheEnabled = checked
+                                ttsPrefs.setReplayCacheEnabled(checked)
+                                if (!checked) {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { ttsCleaner.clearAll() }
+                                        modelTick++
+                                    }
+                                }
+                            }
+                        )
+
+                        MainTab.DICTIONARY -> DictionaryTabContent(
+                            snippets = savedSnippets,
+                            ngramSnapshot = ngramSnapshot,
+                            touchOffsets = touchOffsets,
+                            onSaveSnippet = { trig, exp, onDone ->
+                                scope.launch {
+                                    val saved = withContext(Dispatchers.IO) { snippetStore.upsert(trig, exp) }
+                                    if (saved) {
+                                        snippetTick++
+                                        onDone()
+                                    }
+                                }
+                            },
+                            onDeleteSnippet = { trigger ->
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { snippetStore.delete(trigger) }
+                                    snippetTick++
+                                }
+                            },
+                            onAddWord = { word, onDone ->
+                                scope.launch {
+                                    val added = withContext(Dispatchers.IO) {
+                                        val clean = word.trim().lowercase().filter { it.isLetter() || it == '\'' }
+                                        if (clean.length < 2) return@withContext false
+                                        val snap = ngramStore.load()
+                                        val updated = snap.unigrams.toMutableMap()
+                                        updated[clean] = maxOf(updated[clean] ?: 0, 10)
+                                        ngramStore.save(NgramSnapshot(updated, snap.bigrams))
+                                        imePrefs.bumpNgramRevision()
+                                        true
+                                    }
+                                    if (added) {
+                                        dictTick++
+                                        onDone()
+                                    }
+                                }
+                            },
+                            onRemoveWord = { word ->
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        val snap = ngramStore.load()
+                                        val updatedUni = snap.unigrams.toMutableMap().apply { remove(word) }
+                                        val updatedBi = snap.bigrams.filterKeys { k ->
+                                            !k.startsWith("$word\t") && !k.endsWith("\t$word")
+                                        }
+                                        ngramStore.save(NgramSnapshot(updatedUni, updatedBi))
+                                        imePrefs.bumpNgramRevision()
+                                    }
+                                    dictTick++
+                                }
+                            },
+                            onClearDictionary = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        ngramStore.delete()
+                                        imePrefs.bumpNgramRevision()
+                                    }
+                                    dictTick++
+                                }
+                            },
+                            onResetCalibration = {
+                                imePrefs.saveTouchCalibration(emptyMap())
+                                dictTick++
+                            }
+                        )
+
+                        MainTab.SETTINGS -> SettingsTabContent(
+                            historyUi = historyUi,
+                            modelsUi = modelsUi,
+                            shaStatus = shaStatus,
+                            benchmarkReport = benchmarkReport,
+                            isBenchmarking = isBenchmarking,
+                            onToggleHistoryType = { type, enabled ->
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { historyRepo.settings.setTypeEnabled(type, enabled) }
+                                    historyTick++
+                                }
+                            },
+                            onToggleNgramLearning = { enabled ->
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { historyRepo.settings.setNgramLearningEnabled(enabled) }
+                                    historyTick++
+                                }
+                            },
+                            onPruneHistory = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { historyRepo.pruneExpired() }
+                                    historyTick++
+                                }
+                            },
+                            onPanicWipe = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        historyRepo.panicWipeAll()
+                                        File(context.filesDir, "ngram_stats.bin").delete()
+                                        ttsCleaner.clearAll()
+                                    }
+                                    historyTick++
+                                    dictTick++
+                                    modelTick++
+                                }
+                            },
+                            onClearTtsCache = {
                                 scope.launch {
                                     withContext(Dispatchers.IO) { ttsCleaner.clearAll() }
                                     modelTick++
                                 }
-                            }
-                        }
-                    )
-
-                    MainTab.DICTIONARY -> DictionaryTabContent(
-                        snippets = savedSnippets,
-                        ngramSnapshot = ngramSnapshot,
-                        touchOffsets = touchOffsets,
-                        onSaveSnippet = { trig, exp, onDone ->
-                            scope.launch {
-                                val saved = withContext(Dispatchers.IO) { snippetStore.upsert(trig, exp) }
-                                if (saved) {
-                                    snippetTick++
-                                    onDone()
-                                }
-                            }
-                        },
-                        onDeleteSnippet = { trigger ->
-                            scope.launch {
-                                withContext(Dispatchers.IO) { snippetStore.delete(trigger) }
-                                snippetTick++
-                            }
-                        },
-                        onAddWord = { word, onDone ->
-                            scope.launch {
-                                val added = withContext(Dispatchers.IO) {
-                                    val clean = word.trim().lowercase().filter { it.isLetter() || it == '\'' }
-                                    if (clean.length < 2) return@withContext false
-                                    val snap = ngramStore.load()
-                                    val updated = snap.unigrams.toMutableMap()
-                                    updated[clean] = maxOf(updated[clean] ?: 0, 10)
-                                    ngramStore.save(NgramSnapshot(updated, snap.bigrams))
-                                    imePrefs.bumpNgramRevision()
-                                    true
-                                }
-                                if (added) {
-                                    dictTick++
-                                    onDone()
-                                }
-                            }
-                        },
-                        onRemoveWord = { word ->
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    val snap = ngramStore.load()
-                                    val updatedUni = snap.unigrams.toMutableMap().apply { remove(word) }
-                                    val updatedBi = snap.bigrams.filterKeys { k ->
-                                        !k.startsWith("$word\t") && !k.endsWith("\t$word")
-                                    }
-                                    ngramStore.save(NgramSnapshot(updatedUni, updatedBi))
-                                    imePrefs.bumpNgramRevision()
-                                }
-                                dictTick++
-                            }
-                        },
-                        onClearDictionary = {
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    ngramStore.delete()
-                                    imePrefs.bumpNgramRevision()
-                                }
-                                dictTick++
-                            }
-                        },
-                        onResetCalibration = {
-                            imePrefs.saveTouchCalibration(emptyMap())
-                            dictTick++
-                        }
-                    )
-
-                    MainTab.SETTINGS -> SettingsTabContent(
-                        historyUi = historyUi,
-                        modelsUi = modelsUi,
-                        shaStatus = shaStatus,
-                        benchmarkReport = benchmarkReport,
-                        isBenchmarking = isBenchmarking,
-                        onToggleHistoryType = { type, enabled ->
-                            scope.launch {
-                                withContext(Dispatchers.IO) { historyRepo.settings.setTypeEnabled(type, enabled) }
-                                historyTick++
-                            }
-                        },
-                        onToggleNgramLearning = { enabled ->
-                            scope.launch {
-                                withContext(Dispatchers.IO) { historyRepo.settings.setNgramLearningEnabled(enabled) }
-                                historyTick++
-                            }
-                        },
-                        onPruneHistory = {
-                            scope.launch {
-                                withContext(Dispatchers.IO) { historyRepo.pruneExpired() }
-                                historyTick++
-                            }
-                        },
-                        onPanicWipe = {
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    historyRepo.panicWipeAll()
-                                    File(context.filesDir, "ngram_stats.bin").delete()
-                                    ttsCleaner.clearAll()
-                                }
-                                historyTick++
-                                dictTick++
-                                modelTick++
-                            }
-                        },
-                        onClearTtsCache = {
-                            scope.launch {
-                                withContext(Dispatchers.IO) { ttsCleaner.clearAll() }
-                                modelTick++
-                            }
-                        },
-                        onVerifySha = {
-                            scope.launch {
-                                shaStatus = "CHECKING SHA-256 CHECKSUMS..."
-                                shaStatus = withContext(Dispatchers.IO) {
-                                    val packs = modelStore.listInstalledPacks()
-                                    if (packs.isEmpty()) {
-                                        "NO IMPORTED PACKS ON DISK."
-                                    } else {
-                                        packs.joinToString("\n") { pack ->
-                                            val ok = modelStore.verifyPackSha256(pack.id)
-                                            "${pack.id.uppercase()} // ${if (ok) "OK" else "FAIL"}"
+                            },
+                            onVerifySha = {
+                                scope.launch {
+                                    shaStatus = "Verifying SHA-256 checksums..."
+                                    shaStatus = withContext(Dispatchers.IO) {
+                                        val packs = modelStore.listInstalledPacks()
+                                        if (packs.isEmpty()) {
+                                            "No imported packs found."
+                                        } else {
+                                            packs.joinToString("\n") { pack ->
+                                                val ok = modelStore.verifyPackSha256(pack.id)
+                                                "${pack.id}: ${if (ok) "SHA-256 Verified" else "Failed"}"
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        },
-                        onRunBenchmarks = {
-                            if (!isBenchmarking) {
-                                isBenchmarking = true
-                                benchmarkReport = "EXECUTING BENCHMARKS..."
-                                scope.launch {
-                                    benchmarkReport = withContext(Dispatchers.IO) {
-                                        BenchmarkRunner(context, modelStore).runAll().toFormattedText()
+                            },
+                            onRunBenchmarks = {
+                                if (!isBenchmarking) {
+                                    isBenchmarking = true
+                                    benchmarkReport = "Running benchmarks..."
+                                    scope.launch {
+                                        benchmarkReport = withContext(Dispatchers.IO) {
+                                            BenchmarkRunner(context, modelStore).runAll().toFormattedText()
+                                        }
+                                        isBenchmarking = false
                                     }
-                                    isBenchmarking = false
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
+
+                LuxuryNavigationDock(
+                    activeTab = activeTab,
+                    onSelectTab = { activeTab = it }
+                )
             }
 
-            TeInstrumentDock(
-                activeTab = activeTab,
-                onSelectTab = { activeTab = it }
-            )
-        }
-
-        // Sleek pinned live input strip floating flush directly above the popped keyboard
-        AnimatedVisibility(
-            visible = themeSandboxVisible,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            TeThemePreviewInputBar(
-                activeThemeLabel = themeCodeName(selectedTheme),
-                onBindEditText = { previewEditText = it },
-                onDismiss = {
-                    tactileController.tap(previewEditText ?: return@TeThemePreviewInputBar)
-                    previewEditText?.let { et ->
-                        context.getSystemService(InputMethodManager::class.java)
-                            ?.hideSoftInputFromWindow(et.windowToken, 0)
-                        et.clearFocus()
+            // Sleek flush input strip popped on theme selection
+            AnimatedVisibility(
+                visible = themeSandboxVisible,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                LuxuryThemePreviewInputBar(
+                    activeThemeLabel = themeBadgeLabel(selectedTheme),
+                    onBindEditText = { previewEditText = it },
+                    onDismiss = {
+                        previewEditText?.let { et ->
+                            tactileController.tap(et)
+                            context.getSystemService(InputMethodManager::class.java)
+                                ?.hideSoftInputFromWindow(et.windowToken, 0)
+                            et.clearFocus()
+                        }
+                        previewEditText = null
+                        themeSandboxVisible = false
+                        imeWasVisibleSincePop = false
                     }
-                    previewEditText = null
-                    themeSandboxVisible = false
-                    imeWasVisibleSincePop = false
-                }
-            )
-        }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TeThemePreviewInputBar(
+private fun LuxuryThemePreviewInputBar(
     activeThemeLabel: String,
     onBindEditText: (EditText?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    androidx.compose.runtime.DisposableEffect(Unit) {
+    DisposableEffect(Unit) {
         onDispose { onBindEditText(null) }
     }
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = TeHardware.Panel,
-        border = BorderStroke(1.dp, TeHardware.SignalOrange),
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(LuxuryBento.CardBrush)
+            .drawBehind {
+                drawRoundRect(
+                    brush = LuxuryBento.SpecularBorder,
+                    cornerRadius = CornerRadius(16.dp.toPx()),
+                    style = Stroke(1.dp.toPx())
+                )
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = TeHardware.SignalOrange
+                shape = RoundedCornerShape(8.dp),
+                color = LuxuryBento.Champagne
             ) {
                 Text(
                     text = activeThemeLabel,
-                    fontSize = 9.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = TeHardware.InkBlack,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    color = LuxuryBento.ObsidianInk,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
 
@@ -817,8 +842,8 @@ private fun TeThemePreviewInputBar(
                 factory = { ctx ->
                     EditText(ctx).apply {
                         background = null
-                        setTextColor(android.graphics.Color.parseColor("#F4F5F7"))
-                        setHintTextColor(android.graphics.Color.parseColor("#7D8392"))
+                        setTextColor(android.graphics.Color.parseColor("#F5F5F7"))
+                        setHintTextColor(android.graphics.Color.parseColor("#646770"))
                         hint = "Type here to test theme..."
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                         isSingleLine = true
@@ -842,19 +867,18 @@ private fun TeThemePreviewInputBar(
 
             Surface(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onDismiss),
-                shape = RoundedCornerShape(6.dp),
-                color = TeHardware.Elevated,
-                border = BorderStroke(1.dp, TeHardware.SeamBright)
+                shape = RoundedCornerShape(8.dp),
+                color = LuxuryBento.Elevated,
+                border = BorderStroke(0.75.dp, Color(0x28FFFFFF))
             ) {
                 Text(
-                    text = "HIDE",
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = TeHardware.CoolSilver,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    text = "Hide",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = LuxuryBento.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
         }
@@ -862,93 +886,59 @@ private fun TeThemePreviewInputBar(
 }
 
 // ============================================================================
-// HEADER & MACHINED KEYCAP LOGO
+// HEADER — CLEAN TITANIUM LOGO & MONOCHROME BRAND
 // ============================================================================
 
 @Composable
-private fun TeHeaderBar(
+private fun LuxuryHeaderBar(
     activeTab: MainTab,
-    installedCount: Int,
-    totalMb: Long
+    modelsUi: ModelsUiSnapshot
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(TeHardware.Chassis.copy(alpha = 0.95f))
             .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TeKeycapLogo(size = 38.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "LOCALKEY",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                            color = TeHardware.TextPrimary
-                        )
-                        Text(
-                            text = "LK-02",
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = TeHardware.SignalOrange
-                        )
-                    }
-                    Text(
-                        text = "${activeTab.label} // ${if (installedCount > 0) "$installedCount PACKS · ${totalMb}MB" else "NO PACKS IMPORTED"}",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = TeHardware.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = TeHardware.Panel,
-                border = BorderStroke(1.dp, TeHardware.SeamBright)
-            ) {
+            LuxuryPrismLogo(size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    text = "0-NET",
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = TeHardware.PhosphorGreen,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    text = "LocalKey",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.4).sp,
+                    color = LuxuryBento.TextPrimary
+                )
+                Text(
+                    text = "${activeTab.label.lowercase().replaceFirstChar { it.uppercase() }} • ${modelsUi.installedCount} packs • ${modelsUi.totalMb} MB",
+                    fontSize = 11.sp,
+                    color = LuxuryBento.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
+
+        HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
     }
 }
 
 @Composable
-private fun TeKeycapLogo(size: Dp) {
+private fun LuxuryPrismLogo(size: Dp) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val corner = CornerRadius(w * 0.22f, w * 0.22f)
+        val corner = CornerRadius(w * 0.27f, w * 0.27f)
 
-        // Machined dark aluminum body
         drawRoundRect(
             brush = Brush.linearGradient(
-                listOf(Color(0xFF282B33), Color(0xFF14151A)),
+                listOf(Color(0xFF232428), Color(0xFF0E0F11)),
                 start = Offset.Zero,
                 end = Offset(w, h)
             ),
@@ -957,66 +947,66 @@ private fun TeKeycapLogo(size: Dp) {
             cornerRadius = corner
         )
         drawRoundRect(
-            color = TeHardware.SeamBright,
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x28FFFFFF), Color.Transparent),
+                center = Offset(w * 0.54f, h * 0.44f),
+                radius = w * 0.62f
+            ),
+            topLeft = Offset.Zero,
+            size = this.size,
+            cornerRadius = corner
+        )
+        drawRoundRect(
+            brush = LuxuryBento.SpecularBorder,
             topLeft = Offset(0.5f, 0.5f),
             size = Size(w - 1f, h - 1f),
             cornerRadius = corner,
-            style = Stroke(width = 1.dp.toPx())
+            style = Stroke(width = 0.9.dp.toPx())
         )
-        // Recessed concave key dish
-        val inset = w * 0.14f
-        drawRoundRect(
-            color = Color(0xFF121318),
-            topLeft = Offset(inset, inset),
-            size = Size(w - inset * 2, h - inset * 2),
-            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-            style = Stroke(width = 0.8.dp.toPx())
-        )
-        // Engraved white 'L' glyph
-        val path = Path().apply {
+
+        val lPath = Path().apply {
             moveTo(w * 0.34f, h * 0.30f)
-            lineTo(w * 0.34f, h * 0.67f)
-            lineTo(w * 0.61f, h * 0.67f)
+            lineTo(w * 0.34f, h * 0.66f)
+            lineTo(w * 0.60f, h * 0.66f)
         }
         drawPath(
-            path = path,
-            color = TeHardware.BoneWhite,
-            style = Stroke(width = w * 0.09f, cap = StrokeCap.Square, join = StrokeJoin.Miter)
+            path = lPath,
+            color = LuxuryBento.Champagne,
+            style = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
-        // Signal Orange circular hardware LED
         drawCircle(
-            color = TeHardware.SignalOrange,
-            radius = w * 0.068f,
-            center = Offset(w * 0.67f, h * 0.34f)
+            color = LuxuryBento.Platinum,
+            radius = w * 0.08f,
+            center = Offset(w * 0.65f, h * 0.38f)
         )
     }
 }
 
 // ============================================================================
-// MACHINED ALUMINUM BOTTOM HARDWARE DOCK
+// VELVET SLIDING NAVIGATION DOCK
 // ============================================================================
 
 @Composable
-private fun TeInstrumentDock(
+private fun LuxuryNavigationDock(
     activeTab: MainTab,
     onSelectTab: (MainTab) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(TeHardware.Chassis)
+            .background(LuxuryBento.DockBg)
             .navigationBarsPadding()
     ) {
-        HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
+        HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 9.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = TeHardware.Recessed,
-                border = BorderStroke(1.dp, TeHardware.Seam),
+                shape = RoundedCornerShape(18.dp),
+                color = LuxuryBento.Recessed,
+                border = BorderStroke(0.85.dp, LuxuryBento.SubtleBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 BoxWithConstraints(
@@ -1028,22 +1018,19 @@ private fun TeInstrumentDock(
                     val selectedIndex = MainTab.entries.indexOf(activeTab).coerceAtLeast(0)
                     val shifterOffset by animateDpAsState(
                         targetValue = tabWidth * selectedIndex,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "dockShifter"
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
+                        label = "luxDockSlide"
                     )
 
-                    // Smooth sliding hardware switcher pill
+                    // Sliding frosted velvet selection capsule
                     Surface(
                         modifier = Modifier
                             .offset(x = shifterOffset)
                             .width(tabWidth)
                             .height(48.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        color = TeHardware.Elevated,
-                        border = BorderStroke(1.dp, TeHardware.SeamBright)
+                        shape = RoundedCornerShape(14.dp),
+                        color = LuxuryBento.Elevated,
+                        border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
                     ) {}
 
                     Row(
@@ -1055,14 +1042,14 @@ private fun TeInstrumentDock(
                             val view = LocalView.current
                             val haptics = LocalTeFeedback.current
                             val fg by animateColorAsState(
-                                targetValue = if (selected) TeHardware.BoneWhite else TeHardware.TextMuted,
-                                label = "teDockFg"
+                                targetValue = if (selected) LuxuryBento.Champagne else LuxuryBento.TextMuted,
+                                label = "luxDockFg"
                             )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -1074,15 +1061,13 @@ private fun TeInstrumentDock(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                TeTabIcon(tab = tab, tint = fg)
+                                LuxuryTabIcon(tab = tab, tint = fg)
                                 Spacer(Modifier.height(3.dp))
                                 Text(
-                                    text = tab.label,
-                                    fontSize = 9.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    letterSpacing = 0.6.sp,
-                                    color = fg,
+                                    text = tab.label.lowercase().replaceFirstChar { it.uppercase() },
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) LuxuryBento.TextPrimary else LuxuryBento.TextMuted,
                                     maxLines = 1
                                 )
                             }
@@ -1095,7 +1080,7 @@ private fun TeInstrumentDock(
 }
 
 @Composable
-private fun TeTabIcon(tab: MainTab, tint: Color) {
+private fun LuxuryTabIcon(tab: MainTab, tint: Color) {
     Canvas(modifier = Modifier.size(18.dp)) {
         val w = size.width
         val h = size.height
@@ -1141,9 +1126,9 @@ private fun TeTabIcon(tab: MainTab, tint: Color) {
             MainTab.SETTINGS -> {
                 drawLine(tint, Offset(w * 0.14f, h * 0.34f), Offset(w * 0.86f, h * 0.34f), strokeWidth = w * 0.088f, cap = StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.14f, h * 0.66f), Offset(w * 0.86f, h * 0.66f), strokeWidth = w * 0.088f, cap = StrokeCap.Round)
-                drawCircle(color = TeHardware.Recessed, radius = w * 0.115f, center = Offset(w * 0.36f, h * 0.34f))
+                drawCircle(color = LuxuryBento.Recessed, radius = w * 0.115f, center = Offset(w * 0.36f, h * 0.34f))
                 drawCircle(color = tint, radius = w * 0.115f, center = Offset(w * 0.36f, h * 0.34f), style = stroke)
-                drawCircle(color = TeHardware.Recessed, radius = w * 0.115f, center = Offset(w * 0.65f, h * 0.66f))
+                drawCircle(color = LuxuryBento.Recessed, radius = w * 0.115f, center = Offset(w * 0.65f, h * 0.66f))
                 drawCircle(color = tint, radius = w * 0.115f, center = Offset(w * 0.65f, h * 0.66f), style = stroke)
             }
         }
@@ -1151,7 +1136,7 @@ private fun TeTabIcon(tab: MainTab, tint: Color) {
 }
 
 // ============================================================================
-// HOME TAB — HARDWARE DECK + TELEMETRY + OLED MONITOR + FADERS
+// HOME TAB — DARK LUXURY BENTO STUDIO
 // ============================================================================
 
 @Composable
@@ -1181,65 +1166,72 @@ private fun HomeTabContent(
 ) {
     val view = LocalView.current
     val haptics = LocalTeFeedback.current
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 00 // QUICK INPUT KEYS + COMPACT TELEMETRY STRIP
-        item(key = "control_deck") {
+        // QUICK SETUP + COMPACT TELEMETRY BENTO MATRIX
+        item(key = "hero_bento") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // Champagne Pearl primary action
                     Surface(
                         modifier = Modifier
-                            .weight(1.2f)
+                            .weight(1.18f)
                             .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(15.dp))
                             .clickable {
                                 haptics.tap(view)
                                 onEnableSettings()
                             },
-                        shape = RoundedCornerShape(12.dp),
-                        color = TeHardware.BoneWhite
+                        shape = RoundedCornerShape(15.dp),
+                        color = LuxuryBento.Champagne
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 14.dp),
+                                .padding(horizontal = 15.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Enable Keyboard",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TeHardware.InkBlack
+                                fontWeight = FontWeight.SemiBold,
+                                color = LuxuryBento.ObsidianInk
                             )
                             Text(
                                 text = "↗",
                                 fontSize = 14.sp,
-                                fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                color = TeHardware.InkBlack
+                                color = LuxuryBento.ObsidianInk
                             )
                         }
                     }
 
-                    Surface(
+                    // Spatial Velvet switch action
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(LuxuryBento.CardBrush)
+                            .drawBehind {
+                                drawRoundRect(
+                                    brush = LuxuryBento.SpecularBorder,
+                                    cornerRadius = CornerRadius(15.dp.toPx()),
+                                    style = Stroke(0.85.dp.toPx())
+                                )
+                            }
                             .clickable {
                                 haptics.tap(view)
                                 onSwitchKeyboard()
-                            },
-                        shape = RoundedCornerShape(12.dp),
-                        color = TeHardware.Elevated,
-                        border = BorderStroke(1.dp, TeHardware.SeamBright)
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -1251,79 +1243,80 @@ private fun HomeTabContent(
                             Text(
                                 text = "Switch IME",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TeHardware.TextPrimary
+                                fontWeight = FontWeight.Medium,
+                                color = LuxuryBento.TextPrimary
                             )
                             Text(
                                 text = "⇄",
                                 fontSize = 15.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = TeHardware.CoolSilver
+                                color = LuxuryBento.TextSecondary
                             )
                         }
                     }
                 }
 
-                // Compact 2-Column Instrument Gauges
+                // Compact 2-Column Spatial Bento Tiles
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val sttReady = modelsUi.statuses["tinyasr-en"]?.installed == true
-                    TeInstrumentPanel(
-                        code = "01 / ENGINE",
-                        headline = if (sttReady) "tinyasr" else "standby",
-                        caption = "LFM2.5 · VAD",
+                    LuxuryCompactBentoTile(
+                        title = "Voice Engine",
+                        value = if (sttReady) "tinyasr" else "standby",
+                        meta = "LFM2.5 · VAD",
+                        accent = LuxuryBento.TextSecondary,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Canvas(modifier = Modifier.fillMaxWidth().height(7.dp)) {
-                            val heights = listOf(0.4f, 0.9f, 0.6f, 1.0f, 0.7f, 0.45f, 0.85f, 0.5f, 0.75f, 0.35f)
-                            val barW = 3.dp.toPx()
-                            val gap = (size.width - barW * heights.size) / (heights.size - 1)
+                        Canvas(modifier = Modifier.fillMaxWidth().height(5.dp)) {
+                            val heights = listOf(0.45f, 0.9f, 0.65f, 1.0f, 0.72f, 0.5f, 0.85f, 0.4f)
+                            val bw = 4.dp.toPx()
+                            val gap = (size.width - bw * heights.size) / (heights.size - 1)
                             heights.forEachIndexed { idx, frac ->
-                                val bh = size.height * frac
-                                drawRect(
-                                    color = if (idx == 3 || idx == 6) TeHardware.SignalOrange else TeHardware.SeamBright,
-                                    topLeft = Offset(idx * (barW + gap), size.height - bh),
-                                    size = Size(barW, bh)
+                                drawRoundRect(
+                                    color = if (idx == 3 || idx == 6) LuxuryBento.Champagne else Color(0xFF28292E),
+                                    topLeft = Offset(idx * (bw + gap), size.height * (1f - frac)),
+                                    size = Size(bw, size.height * frac),
+                                    cornerRadius = CornerRadius(2.dp.toPx())
                                 )
                             }
                         }
                     }
 
-                    TeInstrumentPanel(
-                        code = "02 / VAULT",
-                        headline = "${modelsUi.totalMb} MB",
-                        caption = "${modelsUi.installedCount} PACKS",
+                    LuxuryCompactBentoTile(
+                        title = "Local Vault",
+                        value = "${modelsUi.totalMb} MB",
+                        meta = "${modelsUi.installedCount} packs",
+                        accent = LuxuryBento.TextSecondary,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Canvas(modifier = Modifier.fillMaxWidth().height(7.dp)) {
-                            val ticks = 14
-                            val step = size.width / ticks
-                            for (i in 0..ticks) {
-                                val x = i * step
-                                val th = if (i % 4 == 0) size.height else size.height * 0.55f
-                                drawLine(
-                                    color = if (i <= 9) TeHardware.BoneWhite else TeHardware.SeamBright,
-                                    start = Offset(x, size.height),
-                                    end = Offset(x, size.height - th),
-                                    strokeWidth = 1.dp.toPx()
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF232429))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.72f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Brush.horizontalGradient(listOf(LuxuryBento.GraphiteMuted, LuxuryBento.Champagne)))
+                            )
                         }
                     }
                 }
             }
         }
 
-        // 03 // SURFACE OPTICS & PRECISION FADER
+        // 01 // APPEARANCE & OPTICS
         item(key = "optics") {
-            TeHardwareModule(
-                index = "03",
-                title = "SURFACE OPTICS",
-                rightTag = themeCodeName(selectedTheme)
+            LuxuryBentoSection(
+                title = "Appearance & Optics",
+                badge = themeBadgeLabel(selectedTheme)
             ) {
-                TeMicroLabel("THEME PRESET")
+                LuxuryMicroLabel("SURFACE THEME")
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     KeyboardTheme.entries.chunked(3).forEach { rowItems ->
                         Row(
@@ -1338,7 +1331,7 @@ private fun HomeTabContent(
                                     KeyboardTheme.AMOLED_BLACK -> "AMOLED"
                                     KeyboardTheme.MINIMAL_BORDERLESS -> "Minimal"
                                 }
-                                TeLedKeyButton(
+                                LuxuryOptionChip(
                                     label = label,
                                     selected = selectedTheme == theme,
                                     onClick = { onSelectTheme(theme) },
@@ -1353,8 +1346,8 @@ private fun HomeTabContent(
                 }
 
                 if (selectedTheme == KeyboardTheme.LIQUID_GLASS) {
-                    HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
-                    TeMicroLabel("GLASS BACKDROP MODE")
+                    HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
+                    LuxuryMicroLabel("GLASS BACKDROP MODE")
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassBackdropMode.entries.chunked(2).forEach { pair ->
                             Row(
@@ -1368,7 +1361,7 @@ private fun HomeTabContent(
                                         GlassBackdropMode.CUSTOM_PHOTO -> "Custom Photo"
                                         GlassBackdropMode.LIVE_APP_BLUR -> "Live Blur"
                                     }
-                                    TeLedKeyButton(
+                                    LuxuryOptionChip(
                                         label = label,
                                         selected = selectedGlassMode == mode,
                                         onClick = { onSelectGlassMode(mode) },
@@ -1387,49 +1380,48 @@ private fun HomeTabContent(
                         Surface(
                             modifier = Modifier
                                 .height(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(11.dp))
                                 .clickable {
                                     haptics.tap(view)
                                     onChooseGlassPhoto()
                                 },
-                            shape = RoundedCornerShape(10.dp),
-                            color = TeHardware.Elevated,
-                            border = BorderStroke(1.dp, TeHardware.SeamBright)
+                            shape = RoundedCornerShape(11.dp),
+                            color = LuxuryBento.Elevated,
+                            border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
                                 Text(
                                     text = if (customPhotoExists) "Change Photo" else "Choose Photo",
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TeHardware.TextPrimary
+                                    fontWeight = FontWeight.Medium,
+                                    color = LuxuryBento.TextPrimary
                                 )
                             }
                         }
                         Text(
                             text = when {
                                 glassPhotoStatus.isNotEmpty() -> glassPhotoStatus
-                                customPhotoExists -> "PHOTO LOADED"
-                                else -> "NO CUSTOM PHOTO"
+                                customPhotoExists -> "Saved locally"
+                                else -> "No custom photo"
                             },
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (customPhotoExists) TeHardware.PhosphorGreen else TeHardware.TextMuted
+                            fontSize = 11.sp,
+                            color = if (customPhotoExists) LuxuryBento.Emerald else LuxuryBento.TextMuted
                         )
                     }
 
-                    HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
+                    HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
 
-                    TePrecisionFader(
-                        label = "BACKDROP OPACITY",
+                    LuxurySpatialSlider(
+                        label = "Backdrop Opacity",
                         initialOpacity = glassOpacity,
                         onOpacityCommit = onOpacityChange
                     )
 
-                    HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
+                    HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
 
-                    TeHardwareToggleRow(
+                    LuxuryToggleRow(
                         title = "Optical Frost Blur",
-                        subtitle = if (glassBlurEnabled) "Real-time frosted key dispersion" else "Clear refraction only",
+                        subtitle = if (glassBlurEnabled) "Real-time frosted key dispersion" else "Clean refraction without blur",
                         checked = glassBlurEnabled,
                         onCheckedChange = onBlurToggle
                     )
@@ -1437,41 +1429,40 @@ private fun HomeTabContent(
             }
         }
 
-        // 04 // ERGONOMICS & MECHANICS
+        // 02 // LAYOUT & TYPING
         item(key = "ergonomics") {
-            TeHardwareModule(
-                index = "04",
-                title = "ERGONOMICS",
-                rightTag = heightPreset.displayName.uppercase()
+            LuxuryBentoSection(
+                title = "Layout & Ergonomics",
+                badge = heightPreset.displayName.uppercase()
             ) {
-                TeHardwareToggleRow(
+                LuxuryToggleRow(
                     title = "5th Number Row (1–0)",
                     subtitle = "Dedicated numeric strip above QWERTY",
                     checked = numberRowEnabled,
                     onCheckedChange = onNumberRowToggle
                 )
 
-                HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
+                HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
 
-                TeMicroLabel("KEYCAP HEIGHT")
-                TeSteppedRocker(
+                LuxuryMicroLabel("KEY HEIGHT")
+                LuxurySegmentedPicker(
                     items = KeyboardHeightPreset.entries,
                     selected = heightPreset,
                     labelOf = { if (it == KeyboardHeightPreset.EXTRA_TALL) "X-Tall" else it.displayName },
                     onSelect = onHeightPresetSelect
                 )
 
-                TeMicroLabel("ONE-HANDED OFFSET")
-                TeSteppedRocker(
+                LuxuryMicroLabel("ONE-HANDED OFFSET")
+                LuxurySegmentedPicker(
                     items = OneHandedMode.entries,
                     selected = oneHandedMode,
                     labelOf = { it.displayName },
                     onSelect = onOneHandedSelect
                 )
 
-                HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
+                HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
 
-                TeHardwareToggleRow(
+                LuxuryToggleRow(
                     title = "Smart Punctuation",
                     subtitle = "Auto-close brackets & space cleanup",
                     checked = smartFormattingEnabled,
@@ -1482,39 +1473,7 @@ private fun HomeTabContent(
     }
 }
 
-@Composable
-private fun TeInstrumentPanel(
-    code: String,
-    headline: String,
-    caption: String,
-    modifier: Modifier = Modifier,
-    visual: @Composable () -> Unit
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = TeHardware.Panel,
-        border = BorderStroke(1.dp, TeHardware.Seam)
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(code, fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = TeHardware.TextMuted)
-                Text(caption, fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = TeHardware.CoolSilver, maxLines = 1)
-            }
-            Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = TeHardware.TextPrimary, maxLines = 1)
-            visual()
-        }
-    }
-}
-
-private fun themeCodeName(theme: KeyboardTheme): String = when (theme) {
+private fun themeBadgeLabel(theme: KeyboardTheme): String = when (theme) {
     KeyboardTheme.DYNAMIC_MATERIAL_YOU -> "DYNAMIC"
     KeyboardTheme.LIQUID_GLASS -> "LIQUID"
     KeyboardTheme.MATERIAL_OBSIDIAN -> "OBSIDIAN"
@@ -1523,7 +1482,7 @@ private fun themeCodeName(theme: KeyboardTheme): String = when (theme) {
 }
 
 // ============================================================================
-// MODELS TAB — TELEMETRY STORAGE RULER & HARDWARE SPEC ROWS
+// MODELS TAB
 // ============================================================================
 
 @Composable
@@ -1543,34 +1502,33 @@ private fun ModelsTabContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "storage_ruler") {
-            TeHardwareModule(
-                index = "00",
-                title = "DISK ALLOCATION",
-                rightTag = "${modelsUi.totalMb} MB · ${modelsUi.installedCount} PACKS"
+        item(key = "storage_bar") {
+            LuxuryBentoSection(
+                title = "On-Device Vault",
+                badge = "${modelsUi.totalMb} MB · ${modelsUi.installedCount} PACKS"
             ) {
                 val total = max(1L, modelsUi.totalMb).toFloat()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(10.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(TeHardware.Recessed)
-                        .padding(1.dp),
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LuxuryBento.Recessed)
+                        .padding(1.5.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (modelsUi.llmMb > 0) Box(Modifier.weight((modelsUi.llmMb / total).coerceAtLeast(0.05f)).fillMaxHeight().background(TeHardware.SignalOrange))
-                    if (modelsUi.sttMb > 0) Box(Modifier.weight((modelsUi.sttMb / total).coerceAtLeast(0.05f)).fillMaxHeight().background(TeHardware.BoneWhite))
-                    if (modelsUi.ttsMb > 0) Box(Modifier.weight((modelsUi.ttsMb / total).coerceAtLeast(0.03f)).fillMaxHeight().background(TeHardware.CoolSilver))
-                    if (modelsUi.totalMb == 0L) Box(Modifier.fillMaxSize().background(TeHardware.Seam))
+                    if (modelsUi.llmMb > 0) Box(Modifier.weight((modelsUi.llmMb / total).coerceAtLeast(0.05f)).fillMaxHeight().clip(RoundedCornerShape(999.dp)).background(LuxuryBento.Champagne))
+                    if (modelsUi.sttMb > 0) Box(Modifier.weight((modelsUi.sttMb / total).coerceAtLeast(0.05f)).fillMaxHeight().clip(RoundedCornerShape(999.dp)).background(LuxuryBento.Platinum.copy(alpha = 0.65f)))
+                    if (modelsUi.ttsMb > 0) Box(Modifier.weight((modelsUi.ttsMb / total).coerceAtLeast(0.03f)).fillMaxHeight().clip(RoundedCornerShape(999.dp)).background(LuxuryBento.GraphiteMuted))
+                    if (modelsUi.totalMb == 0L) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(999.dp)).background(LuxuryBento.Elevated))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TeLegend("LLM ${modelsUi.llmMb}MB", TeHardware.SignalOrange)
-                    TeLegend("STT ${modelsUi.sttMb}MB", TeHardware.BoneWhite)
-                    TeLegend("TTS ${modelsUi.ttsMb}MB", TeHardware.CoolSilver)
+                    VaultLegend("Text AI ${modelsUi.llmMb} MB", LuxuryBento.Champagne)
+                    VaultLegend("Voice ${modelsUi.sttMb} MB", LuxuryBento.Platinum.copy(alpha = 0.65f))
+                    VaultLegend("TTS ${modelsUi.ttsMb} MB", LuxuryBento.GraphiteMuted)
                 }
             }
         }
@@ -1578,25 +1536,24 @@ private fun ModelsTabContent(
         if (importStatus.isNotEmpty()) {
             item(key = "import_status") {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = TeHardware.Recessed,
-                    border = BorderStroke(1.dp, TeHardware.SignalOrange),
+                    shape = RoundedCornerShape(14.dp),
+                    color = LuxuryBento.Elevated,
+                    border = BorderStroke(0.85.dp, Color(0x30FFFFFF)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = importStatus.uppercase(),
-                        modifier = Modifier.padding(12.dp),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = TeHardware.SignalOrange
+                        text = importStatus,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        fontSize = 12.sp,
+                        color = LuxuryBento.Champagne
                     )
                 }
             }
         }
 
         item(key = "llm") {
-            TeHardwareModule(index = "01", title = "TEXT AI (GGUF)", rightTag = "LLAMA.CPP") {
-                TeSteppedRocker(
+            LuxuryBentoSection(title = "Text AI Models (GGUF)", badge = "LLAMA.CPP") {
+                LuxurySegmentedPicker(
                     items = LlmProfile.entries,
                     selected = selectedProfile,
                     labelOf = { if (it == LlmProfile.FAST_1_2B) "Fast 1.2B" else "Quality 1.7B" },
@@ -1604,10 +1561,10 @@ private fun ModelsTabContent(
                 )
                 LlmProfile.entries.forEach { profile ->
                     val status = modelsUi.statuses[profile.id]
-                    val subtitle = if (status?.installed == true) "INSTALLED · ${status.sizeMb} MB" else "NOT IMPORTED"
-                    TePackRow(
+                    val subtitle = if (status?.installed == true) "Installed • ${status.sizeMb} MB" else "Not imported"
+                    LuxuryPackRow(
                         title = profile.displayName,
-                        spec = if (profile == LlmProfile.FAST_1_2B) "LFM2.5 · Q4_K_M" else "QWEN 3 · Q4_K_M",
+                        spec = if (profile == LlmProfile.FAST_1_2B) "LFM2.5 · Q4_K_M" else "Qwen 3 · Q4_K_M",
                         subtitle = subtitle,
                         installed = status?.installed == true,
                         onImport = { onImportLlm(profile) },
@@ -1618,15 +1575,15 @@ private fun ModelsTabContent(
         }
 
         item(key = "stt") {
-            TeHardwareModule(index = "02", title = "VOICE ENCLAVE (STT)", rightTag = "TINYASR + VAD") {
+            LuxuryBentoSection(title = "Voice Input (STT)", badge = "TINYASR + VAD") {
                 STT_PACK_SPECS.forEach { spec ->
                     val status = modelsUi.statuses[spec.id]
                     val subtitle = if (status?.installed == true) {
-                        if (status.sizeMb > 0) "INSTALLED · ${status.sizeMb} MB" else "INSTALLED"
+                        if (status.sizeMb > 0) "Installed • ${status.sizeMb} MB" else "Installed"
                     } else {
-                        "NOT IMPORTED"
+                        "Not imported"
                     }
-                    TePackRow(
+                    LuxuryPackRow(
                         title = spec.label,
                         spec = spec.spec,
                         subtitle = subtitle,
@@ -1639,8 +1596,8 @@ private fun ModelsTabContent(
         }
 
         item(key = "tts") {
-            TeHardwareModule(index = "03", title = "SPEECH SYNTHESIS", rightTag = "NEURAL TTS") {
-                TeMicroLabel("ACTIVE VOICE PROFILE")
+            LuxuryBentoSection(title = "Read Aloud (TTS)", badge = "NEURAL") {
+                LuxuryMicroLabel("ACTIVE VOICE")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1648,15 +1605,15 @@ private fun ModelsTabContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TtsVoiceCatalog.voices.forEach { profile ->
-                        TeLedKeyButton(
+                        LuxuryOptionChip(
                             label = profile.shortLabel,
                             selected = profile.id.equals(selectedVoice, ignoreCase = true),
                             onClick = { onSelectVoice(profile.id) }
                         )
                     }
                 }
-                HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
-                TeHardwareToggleRow(
+                HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
+                LuxuryToggleRow(
                     title = "Replay Audio Cache",
                     subtitle = "Off = zero-disk stream; On = 25 MB TTL cache",
                     checked = replayCacheEnabled,
@@ -1664,10 +1621,10 @@ private fun ModelsTabContent(
                 )
                 TTS_PACK_SPECS.forEach { spec ->
                     val status = modelsUi.statuses[spec.id]
-                    TePackRow(
+                    LuxuryPackRow(
                         title = spec.label,
                         spec = spec.spec,
-                        subtitle = if (status?.installed == true) "INSTALLED" else "NOT IMPORTED",
+                        subtitle = if (status?.installed == true) "Installed" else "Not imported",
                         installed = status?.installed == true,
                         onImport = { onImportTts(spec) },
                         onDelete = { onDeletePack(spec.id) }
@@ -1679,15 +1636,15 @@ private fun ModelsTabContent(
 }
 
 @Composable
-private fun TeLegend(label: String, swatch: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.size(7.dp).background(swatch))
-        Text(label, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = TeHardware.TextMuted)
+private fun VaultLegend(label: String, tint: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(tint))
+        Text(label, fontSize = 11.sp, color = LuxuryBento.TextSecondary)
     }
 }
 
 // ============================================================================
-// WORDS TAB — SWISS LEXICON MATRIX
+// WORDS TAB — SNIPPETS & COLLAPSIBLE DICTIONARY DROPDOWN
 // ============================================================================
 
 @Composable
@@ -1720,23 +1677,23 @@ private fun DictionaryTabContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "counters") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TeCounterBox("SNIPPETS", snippets.size.toString(), Modifier.weight(1f))
-                TeCounterBox("N-GRAMS", ngramSnapshot.unigrams.size.toString(), Modifier.weight(1f))
-                TeCounterBox("OFFSETS", touchOffsets.size.toString(), Modifier.weight(1f))
+                LuxuryStatTile("Snippets", snippets.size.toString(), LuxuryBento.TextSecondary, Modifier.weight(1f))
+                LuxuryStatTile("Words", ngramSnapshot.unigrams.size.toString(), LuxuryBento.TextSecondary, Modifier.weight(1f))
+                LuxuryStatTile("Calibrated", touchOffsets.size.toString(), LuxuryBento.TextSecondary, Modifier.weight(1f))
             }
         }
 
         item(key = "snippet_add") {
-            TeHardwareModule(index = "01", title = "SLASH SNIPPETS", rightTag = "AES-256") {
+            LuxuryBentoSection(title = "Slash Snippets", badge = "AES-256") {
                 Text(
                     "Type a /trigger to expand encrypted snippets in one tap.",
                     fontSize = 12.sp,
-                    color = TeHardware.TextMuted
+                    color = LuxuryBento.TextSecondary
                 )
                 OutlinedTextField(
                     value = newTrigger,
@@ -1744,8 +1701,8 @@ private fun DictionaryTabContent(
                     label = { Text("Trigger (e.g. /mail)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = teFieldColors()
+                    shape = RoundedCornerShape(12.dp),
+                    colors = luxuryFieldColors()
                 )
                 OutlinedTextField(
                     value = newExpansion,
@@ -1753,14 +1710,14 @@ private fun DictionaryTabContent(
                     label = { Text("Expanded text") },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = teFieldColors()
+                    shape = RoundedCornerShape(12.dp),
+                    colors = luxuryFieldColors()
                 )
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(42.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             haptics.tap(view)
                             onSaveSnippet(newTrigger, newExpansion) {
@@ -1768,15 +1725,15 @@ private fun DictionaryTabContent(
                                 newExpansion = ""
                             }
                         },
-                    shape = RoundedCornerShape(10.dp),
-                    color = TeHardware.BoneWhite
+                    shape = RoundedCornerShape(12.dp),
+                    color = LuxuryBento.Champagne
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = "Save Snippet",
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TeHardware.InkBlack
+                            fontWeight = FontWeight.SemiBold,
+                            color = LuxuryBento.ObsidianInk
                         )
                     }
                 }
@@ -1784,15 +1741,22 @@ private fun DictionaryTabContent(
         }
 
         items(snippets, key = { "snip_${it.trigger}" }) { snip ->
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = TeHardware.Panel,
-                border = BorderStroke(1.dp, TeHardware.Seam)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(LuxuryBento.CardBrush)
+                    .drawBehind {
+                        drawRoundRect(
+                            brush = LuxuryBento.SubtleBorder,
+                            cornerRadius = CornerRadius(16.dp.toPx()),
+                            style = Stroke(0.75.dp.toPx())
+                        )
+                    }
+                    .padding(horizontal = 14.dp, vertical = 11.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1802,35 +1766,34 @@ private fun DictionaryTabContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = TeHardware.Recessed,
-                            border = BorderStroke(1.dp, TeHardware.SignalOrange.copy(alpha = 0.7f))
+                            shape = RoundedCornerShape(8.dp),
+                            color = LuxuryBento.Elevated,
+                            border = BorderStroke(0.75.dp, Color(0x28FFFFFF))
                         ) {
                             Text(
                                 text = snip.trigger,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = TeHardware.SignalOrange,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                fontWeight = FontWeight.SemiBold,
+                                color = LuxuryBento.Champagne,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                         Text(
                             text = snip.expansion,
-                            fontSize = 12.sp,
-                            color = TeHardware.TextPrimary,
+                            fontSize = 13.sp,
+                            color = LuxuryBento.TextPrimary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     Text(
-                        text = "DEL",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = TeHardware.DangerRed,
+                        text = "Del",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = LuxuryBento.RoseRed,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 haptics.tap(view)
                                 onDeleteSnippet(snip.trigger)
@@ -1842,7 +1805,7 @@ private fun DictionaryTabContent(
         }
 
         item(key = "dict_header") {
-            TeHardwareModule(index = "02", title = "PERSONAL DICTIONARY", rightTag = "${ngramSnapshot.bigrams.size} PAIRS") {
+            LuxuryBentoSection(title = "Personal Dictionary", badge = "${ngramSnapshot.bigrams.size} PAIRS") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1854,43 +1817,42 @@ private fun DictionaryTabContent(
                         label = { Text("Add word") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = teFieldColors()
+                        shape = RoundedCornerShape(12.dp),
+                        colors = luxuryFieldColors()
                     )
                     Surface(
                         modifier = Modifier
                             .height(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 haptics.tap(view)
                                 onAddWord(newWord) { newWord = "" }
                             },
-                        shape = RoundedCornerShape(10.dp),
-                        color = TeHardware.SignalOrange
+                        shape = RoundedCornerShape(12.dp),
+                        color = LuxuryBento.Champagne
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
-                            Text("ADD", fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = TeHardware.BoneWhite)
+                            Text("Add", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = LuxuryBento.ObsidianInk)
                         }
                     }
                 }
 
-                // Collapsible Dropdown for Learned Words
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             haptics.tap(view)
                             wordsDropdownExpanded = !wordsDropdownExpanded
                         },
-                    shape = RoundedCornerShape(10.dp),
-                    color = TeHardware.Recessed,
-                    border = BorderStroke(1.dp, TeHardware.SeamBright)
+                    shape = RoundedCornerShape(12.dp),
+                    color = LuxuryBento.Recessed,
+                    border = BorderStroke(0.85.dp, LuxuryBento.SubtleBorder)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1898,12 +1860,12 @@ private fun DictionaryTabContent(
                             text = "Learned Words (${ngramSnapshot.unigrams.size})",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = TeHardware.TextPrimary
+                            color = LuxuryBento.TextPrimary
                         )
                         Text(
                             text = if (wordsDropdownExpanded) "▲" else "▼",
                             fontSize = 11.sp,
-                            color = TeHardware.CoolSilver
+                            color = LuxuryBento.TextSecondary
                         )
                     }
                 }
@@ -1911,27 +1873,26 @@ private fun DictionaryTabContent(
                 AnimatedVisibility(visible = wordsDropdownExpanded) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (topWords.isEmpty()) {
-                            Text("No learned words yet.", fontSize = 12.sp, color = TeHardware.TextMuted)
+                            Text("No learned words yet.", fontSize = 12.sp, color = LuxuryBento.TextMuted)
                         } else {
                             topWords.forEach { (word, count) ->
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = TeHardware.Recessed,
-                                    border = BorderStroke(1.dp, TeHardware.Seam)
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = LuxuryBento.Recessed,
+                                    border = BorderStroke(0.75.dp, Color(0x16FFFFFF))
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("$word ($count×)", fontSize = 13.sp, color = TeHardware.TextPrimary)
+                                        Text("$word ($count×)", fontSize = 13.sp, color = LuxuryBento.TextPrimary)
                                         Text(
-                                            text = "REMOVE",
-                                            fontSize = 10.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = TeHardware.TextMuted,
+                                            text = "Remove",
+                                            fontSize = 12.sp,
+                                            color = LuxuryBento.TextSecondary,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable {
@@ -1945,11 +1906,10 @@ private fun DictionaryTabContent(
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Text(
-                                    text = "CLEAR LEARNED WORDS",
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TeHardware.DangerRed,
+                                    text = "Clear Learned Words",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = LuxuryBento.RoseRed,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .clickable {
@@ -1966,36 +1926,36 @@ private fun DictionaryTabContent(
         }
 
         item(key = "touch_calibration") {
-            TeHardwareModule(index = "03", title = "TOUCH CALIBRATION", rightTag = "ADAPTIVE") {
+            LuxuryBentoSection(title = "Adaptive Touch Calibration", badge = "ADAPTIVE") {
                 Text(
                     if (touchOffsets.isEmpty()) "No per-key drift learned yet."
-                    else "${touchOffsets.size} key offsets calibrated from neighbor corrections.",
+                    else "${touchOffsets.size} key offsets calibrated from corrections.",
                     fontSize = 12.sp,
-                    color = TeHardware.TextMuted
+                    color = LuxuryBento.TextSecondary
                 )
                 topDrifts.forEach { (key, delta) ->
                     Text(
-                        "KEY '${key.uppercase()}' // dx=${"%+.2f".format(delta.first)}dp  dy=${"%+.2f".format(delta.second)}dp",
+                        "Key '${key.uppercase()}': dx=${"%+.2f".format(delta.first)}dp  dy=${"%+.2f".format(delta.second)}dp",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = TeHardware.CoolSilver
+                        color = LuxuryBento.Platinum
                     )
                 }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             haptics.tap(view)
                             onResetCalibration()
                         },
-                    shape = RoundedCornerShape(10.dp),
-                    color = TeHardware.Elevated,
-                    border = BorderStroke(1.dp, TeHardware.SeamBright)
+                    shape = RoundedCornerShape(12.dp),
+                    color = LuxuryBento.Elevated,
+                    border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Reset Calibration", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TeHardware.TextPrimary)
+                        Text("Reset Calibration", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
                     }
                 }
             }
@@ -2004,22 +1964,29 @@ private fun DictionaryTabContent(
 }
 
 @Composable
-private fun TeCounterBox(label: String, value: String, modifier: Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = TeHardware.Panel,
-        border = BorderStroke(1.dp, TeHardware.Seam)
+private fun LuxuryStatTile(label: String, value: String, accent: Color, modifier: Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(LuxuryBento.CardBrush)
+            .drawBehind {
+                drawRoundRect(
+                    brush = LuxuryBento.SubtleBorder,
+                    cornerRadius = CornerRadius(18.dp.toPx()),
+                    style = Stroke(0.85.dp.toPx())
+                )
+            }
+            .padding(12.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = TeHardware.TextMuted)
-            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = TeHardware.TextPrimary)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, fontSize = 11.sp, color = accent, fontWeight = FontWeight.Medium)
+            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = LuxuryBento.TextPrimary)
         }
     }
 }
 
 // ============================================================================
-// SYSTEM TAB — HARDWARE PRIVACY & OLED DIAGNOSTICS
+// SYSTEM TAB
 // ============================================================================
 
 @Composable
@@ -2039,68 +2006,69 @@ private fun SettingsTabContent(
 ) {
     val view = LocalView.current
     val haptics = LocalTeFeedback.current
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "history_privacy") {
-            TeHardwareModule(index = "01", title = "PRIVACY ENCLAVE", rightTag = "AES-256-GCM") {
+        item(key = "privacy") {
+            LuxuryBentoSection(title = "Privacy Enclave", badge = "AES-256-GCM") {
                 Text(
                     "Hardware Keystore encrypted store • Password & incognito fields excluded",
                     fontSize = 12.sp,
-                    color = TeHardware.TextMuted
+                    color = LuxuryBento.TextSecondary
                 )
                 historyUi.items.forEach { entry ->
-                    HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
-                    TeHardwareToggleRow(
+                    HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
+                    LuxuryToggleRow(
                         title = "${entry.type.name} (${entry.count})",
                         subtitle = "Retains up to ${entry.type.maxRows} entries",
                         checked = entry.enabled,
                         onCheckedChange = { checked -> onToggleHistoryType(entry.type, checked) }
                     )
                 }
-                HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
-                TeHardwareToggleRow(
+                HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
+                LuxuryToggleRow(
                     title = "Personal N-gram Learning",
                     subtitle = "Learn typed words & phrases locally",
                     checked = historyUi.ngramEnabled,
                     onCheckedChange = onToggleNgramLearning
                 )
-                HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
+                HorizontalDivider(color = LuxuryBento.Divider, thickness = 0.75.dp)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 haptics.tap(view)
                                 onPruneHistory()
                             },
-                        shape = RoundedCornerShape(10.dp),
-                        color = TeHardware.Elevated,
-                        border = BorderStroke(1.dp, TeHardware.SeamBright)
+                        shape = RoundedCornerShape(12.dp),
+                        color = LuxuryBento.Elevated,
+                        border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("Prune Expired", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TeHardware.TextPrimary)
+                            Text("Prune Expired", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
                         }
                     }
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 haptics.tap(view)
                                 onPanicWipe()
                             },
-                        shape = RoundedCornerShape(10.dp),
-                        color = TeHardware.DangerBg,
-                        border = BorderStroke(1.dp, TeHardware.DangerRed.copy(alpha = 0.6f))
+                        shape = RoundedCornerShape(12.dp),
+                        color = LuxuryBento.RoseBg,
+                        border = BorderStroke(0.85.dp, LuxuryBento.RoseRed.copy(alpha = 0.45f))
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("Panic Wipe", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TeHardware.DangerRed)
+                            Text("Panic Wipe", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = LuxuryBento.RoseRed)
                         }
                     }
                 }
@@ -2108,20 +2076,19 @@ private fun SettingsTabContent(
         }
 
         item(key = "diagnostics") {
-            TeHardwareModule(index = "02", title = "OLED DIAGNOSTICS", rightTag = "ARM64 C++17") {
+            LuxuryBentoSection(title = "Runtime & Diagnostics", badge = "ARM64 C++17") {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = TeHardware.Recessed,
-                    border = BorderStroke(1.dp, TeHardware.Seam),
+                    shape = RoundedCornerShape(12.dp),
+                    color = LuxuryBento.Recessed,
+                    border = BorderStroke(0.75.dp, Color(0x18FFFFFF)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(modelsUi.nativeStatus, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = TeHardware.PhosphorGreen)
+                        Text(modelsUi.nativeStatus, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = LuxuryBento.Emerald)
                         Text(
-                            "MODELS // ${modelsUi.installedCount} PACKS (${modelsUi.totalMb} MB) · TTS CACHE ${modelsUi.cacheBytes} B",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = TeHardware.TextMuted
+                            "Models: ${modelsUi.installedCount} packs (${modelsUi.totalMb} MB) • TTS cache: ${modelsUi.cacheBytes} B",
+                            fontSize = 11.sp,
+                            color = LuxuryBento.TextSecondary
                         )
                     }
                 }
@@ -2129,67 +2096,67 @@ private fun SettingsTabContent(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 haptics.tap(view)
                                 onClearTtsCache()
                             },
-                        shape = RoundedCornerShape(10.dp),
-                        color = TeHardware.Elevated,
-                        border = BorderStroke(1.dp, TeHardware.SeamBright)
+                        shape = RoundedCornerShape(12.dp),
+                        color = LuxuryBento.Elevated,
+                        border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("Clear TTS Cache", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TeHardware.TextPrimary)
+                            Text("Clear TTS Cache", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
                         }
                     }
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 haptics.tap(view)
                                 onVerifySha()
                             },
-                        shape = RoundedCornerShape(10.dp),
-                        color = TeHardware.Elevated,
-                        border = BorderStroke(1.dp, TeHardware.SeamBright)
+                        shape = RoundedCornerShape(12.dp),
+                        color = LuxuryBento.Elevated,
+                        border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("Verify SHA-256", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TeHardware.TextPrimary)
+                            Text("Verify SHA-256", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
                         }
                     }
                 }
                 if (shaStatus.isNotEmpty()) {
-                    Text(shaStatus, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = TeHardware.CoolSilver)
+                    Text(shaStatus, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = LuxuryBento.Platinum)
                 }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = !isBenchmarking) {
                             haptics.tap(view)
                             onRunBenchmarks()
                         },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isBenchmarking) TeHardware.Elevated else TeHardware.BoneWhite
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isBenchmarking) LuxuryBento.Elevated else LuxuryBento.Champagne
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = if (isBenchmarking) "Benchmarking..." else "Run On-Device Benchmarks",
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isBenchmarking) TeHardware.TextMuted else TeHardware.InkBlack
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isBenchmarking) LuxuryBento.TextMuted else LuxuryBento.ObsidianInk
                         )
                     }
                 }
                 if (benchmarkReport.isNotEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = TeHardware.Recessed,
-                        border = BorderStroke(1.dp, TeHardware.Seam),
+                        shape = RoundedCornerShape(12.dp),
+                        color = LuxuryBento.Recessed,
+                        border = BorderStroke(0.75.dp, Color(0x18FFFFFF)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -2197,7 +2164,7 @@ private fun SettingsTabContent(
                             modifier = Modifier.padding(12.dp),
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = TeHardware.TextPrimary
+                            color = LuxuryBento.TextPrimary
                         )
                     }
                 }
@@ -2207,86 +2174,124 @@ private fun SettingsTabContent(
 }
 
 // ============================================================================
-// TEENAGE ENGINEERING REUSABLE INSTRUMENT PRIMITIVES
+// DARK LUXURY REUSABLE COMPONENTS
 // ============================================================================
 
 @Composable
-private fun TeHardwareModule(
-    index: String,
+private fun LuxuryCompactBentoTile(
     title: String,
-    rightTag: String,
-    content: @Composable ColumnScope.() -> Unit
+    value: String,
+    meta: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    bottomMeter: @Composable () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = TeHardware.Panel,
-        border = BorderStroke(1.dp, TeHardware.Seam),
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(LuxuryBento.CardBrush)
+            .drawBehind {
+                drawRoundRect(
+                    brush = LuxuryBento.SubtleBorder,
+                    cornerRadius = CornerRadius(18.dp.toPx()),
+                    style = Stroke(0.85.dp.toPx())
+                )
+            }
+            .padding(horizontal = 13.dp, vertical = 10.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Precision instrument header bar
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(TeHardware.Elevated.copy(alpha = 0.55f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = index,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = TeHardware.SignalOrange
-                    )
-                    Text(
-                        text = title,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp,
-                        color = TeHardware.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(
-                    text = rightTag,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = TeHardware.TextMuted
-                )
+                Text(title, fontSize = 11.sp, color = accent, fontWeight = FontWeight.Medium)
+                Text(meta, fontSize = 10.sp, color = LuxuryBento.TextMuted, maxLines = 1)
             }
-            HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content
+            Text(
+                text = value,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = LuxuryBento.TextPrimary,
+                maxLines = 1
             )
+            bottomMeter()
         }
     }
 }
 
 @Composable
-private fun TeMicroLabel(text: String) {
+private fun LuxuryBentoSection(
+    title: String,
+    badge: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(LuxuryBento.CardBrush)
+            .drawBehind {
+                drawRoundRect(
+                    brush = LuxuryBento.SpecularBorder,
+                    cornerRadius = CornerRadius(22.dp.toPx()),
+                    style = Stroke(0.85.dp.toPx())
+                )
+            }
+            .padding(16.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = LuxuryBento.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = LuxuryBento.Recessed,
+                    border = BorderStroke(0.75.dp, Color(0x1EFFFFFF))
+                ) {
+                    Text(
+                        text = badge,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = LuxuryBento.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LuxuryMicroLabel(text: String) {
     Text(
         text = text,
         fontSize = 10.sp,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.6.sp,
-        color = TeHardware.TextMuted
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.7.sp,
+        color = LuxuryBento.TextMuted
     )
 }
 
 @Composable
-private fun TeLedKeyButton(
+private fun LuxuryOptionChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -2297,14 +2302,14 @@ private fun TeLedKeyButton(
     Surface(
         modifier = modifier
             .height(38.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(11.dp))
             .clickable {
                 haptics.tap(view)
                 onClick()
             },
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) TeHardware.BoneWhite else TeHardware.Recessed,
-        border = BorderStroke(1.dp, if (selected) TeHardware.BoneWhite else TeHardware.Seam)
+        shape = RoundedCornerShape(11.dp),
+        color = if (selected) LuxuryBento.Champagne else LuxuryBento.Recessed,
+        border = if (selected) null else BorderStroke(0.85.dp, LuxuryBento.SubtleBorder)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 10.dp),
@@ -2313,8 +2318,8 @@ private fun TeLedKeyButton(
             Text(
                 text = label,
                 fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) TeHardware.InkBlack else TeHardware.CoolSilver,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) LuxuryBento.ObsidianInk else LuxuryBento.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -2323,7 +2328,7 @@ private fun TeLedKeyButton(
 }
 
 @Composable
-private fun <T> TeSteppedRocker(
+private fun <T> LuxurySegmentedPicker(
     items: List<T>,
     selected: T,
     labelOf: (T) -> String,
@@ -2331,39 +2336,63 @@ private fun <T> TeSteppedRocker(
 ) {
     val view = LocalView.current
     val haptics = LocalTeFeedback.current
+    val selectedIndex = items.indexOf(selected).coerceAtLeast(0)
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = TeHardware.Recessed,
-        border = BorderStroke(1.dp, TeHardware.SeamBright),
+        shape = RoundedCornerShape(13.dp),
+        color = LuxuryBento.Recessed,
+        border = BorderStroke(0.85.dp, LuxuryBento.SubtleBorder),
         modifier = Modifier
             .fillMaxWidth()
             .height(40.dp)
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            items.forEachIndexed { idx, item ->
-                val isSelected = item == selected
-                if (idx > 0) {
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(TeHardware.Seam))
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(if (isSelected) TeHardware.BoneWhite else Color.Transparent)
-                        .clickable {
-                            haptics.tap(view)
-                            onSelect(item)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = labelOf(item),
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) TeHardware.InkBlack else TeHardware.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp)
+        ) {
+            val segWidth = maxWidth / items.size.coerceAtLeast(1)
+            val offsetX by animateDpAsState(
+                targetValue = segWidth * selectedIndex,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
+                label = "luxSegSlide"
+            )
+            Surface(
+                modifier = Modifier
+                    .offset(x = offsetX)
+                    .width(segWidth)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(10.dp),
+                color = LuxuryBento.Elevated,
+                border = BorderStroke(0.85.dp, LuxuryBento.SpecularBorder)
+            ) {}
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                items.forEach { item ->
+                    val isSelected = item == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    haptics.tap(view)
+                                    onSelect(item)
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = labelOf(item),
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) LuxuryBento.Champagne else LuxuryBento.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -2371,7 +2400,7 @@ private fun <T> TeSteppedRocker(
 }
 
 @Composable
-private fun TePrecisionFader(
+private fun LuxurySpatialSlider(
     label: String,
     initialOpacity: Float,
     onOpacityCommit: (Float) -> Unit
@@ -2388,23 +2417,16 @@ private fun TePrecisionFader(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TeMicroLabel(label)
-            Text(
-                text = "${(localVal * 100f).roundToInt()}%",
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                color = TeHardware.SignalOrange
-            )
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
+            Text("${(localVal * 100f).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = LuxuryBento.Champagne)
         }
 
-        // Hardware Analog Fader Track with millimeter ticks & machined cap
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(42.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(TeHardware.Recessed)
+                .clip(RoundedCornerShape(13.dp))
+                .background(LuxuryBento.Recessed)
                 .onSizeChanged { barWidthPx = it.width.coerceAtLeast(1) }
                 .pointerInput(Unit) {
                     detectTapGestures { pos ->
@@ -2430,36 +2452,23 @@ private fun TePrecisionFader(
                 }
                 .drawBehind {
                     drawRoundRect(
-                        color = TeHardware.SeamBright,
-                        cornerRadius = CornerRadius(10.dp.toPx()),
-                        style = Stroke(1.dp.toPx())
+                        brush = LuxuryBento.SubtleBorder,
+                        cornerRadius = CornerRadius(13.dp.toPx()),
+                        style = Stroke(0.85.dp.toPx())
                     )
-                    // Millimeter scale ticks along bottom edge
-                    val ticks = 20
-                    val step = size.width / ticks
-                    for (i in 1 until ticks) {
-                        val tx = i * step
-                        val th = if (i % 5 == 0) 10.dp.toPx() else 5.dp.toPx()
-                        drawLine(
-                            color = TeHardware.SeamBright,
-                            start = Offset(tx, size.height),
-                            end = Offset(tx, size.height - th),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
-                    // Signal Orange active level bar + Bone-White fader cap
                     val fillW = (size.width * localVal).coerceIn(10.dp.toPx(), size.width)
-                    drawRect(
-                        color = TeHardware.SignalOrange.copy(alpha = 0.28f),
-                        topLeft = Offset(0f, 0f),
-                        size = Size(fillW, size.height)
-                    )
-                    val capX = (fillW - 5.dp.toPx()).coerceIn(4.dp.toPx(), size.width - 10.dp.toPx())
                     drawRoundRect(
-                        color = TeHardware.BoneWhite,
-                        topLeft = Offset(capX, 5.dp.toPx()),
-                        size = Size(6.dp.toPx(), size.height - 10.dp.toPx()),
-                        cornerRadius = CornerRadius(2.dp.toPx())
+                        brush = Brush.horizontalGradient(listOf(LuxuryBento.GraphiteMuted, LuxuryBento.Champagne)),
+                        topLeft = Offset.Zero,
+                        size = Size(fillW, size.height),
+                        cornerRadius = CornerRadius(13.dp.toPx())
+                    )
+                    val knobX = (fillW - 6.dp.toPx()).coerceIn(5.dp.toPx(), size.width - 11.dp.toPx())
+                    drawRoundRect(
+                        color = LuxuryBento.ObsidianInk,
+                        topLeft = Offset(knobX, 6.dp.toPx()),
+                        size = Size(5.dp.toPx(), size.height - 12.dp.toPx()),
+                        cornerRadius = CornerRadius(3.dp.toPx())
                     )
                 }
         )
@@ -2467,7 +2476,7 @@ private fun TePrecisionFader(
 }
 
 @Composable
-private fun TeHardwareToggleRow(
+private fun LuxuryToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -2492,28 +2501,32 @@ private fun TeHardwareToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TeHardware.TextPrimary)
-            Text(subtitle, fontSize = 11.sp, color = TeHardware.TextMuted)
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
+            Text(subtitle, fontSize = 12.sp, color = LuxuryBento.TextSecondary)
         }
-        TeHardwareSwitch(checked = checked, onCheckedChange = onCheckedChange)
+        LuxurySwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
-private fun TeHardwareSwitch(
+private fun LuxurySwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val view = LocalView.current
     val haptics = LocalTeFeedback.current
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) LuxuryBento.Champagne else LuxuryBento.Recessed,
+        label = "luxTrack"
+    )
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 24.dp else 3.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "teSwitch"
+        targetValue = if (checked) 23.dp else 3.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+        label = "luxThumb"
     )
     Surface(
         modifier = Modifier
-            .width(52.dp)
+            .width(50.dp)
             .height(29.dp)
             .clip(RoundedCornerShape(999.dp))
             .clickable {
@@ -2522,32 +2535,23 @@ private fun TeHardwareSwitch(
                 onCheckedChange(next)
             },
         shape = RoundedCornerShape(999.dp),
-        color = TeHardware.Recessed,
-        border = BorderStroke(1.dp, if (checked) TeHardware.SignalOrange else TeHardware.SeamBright)
+        color = trackColor,
+        border = BorderStroke(0.85.dp, if (checked) LuxuryBento.Champagne else Color(0x28FFFFFF))
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
             Surface(
                 modifier = Modifier
                     .offset(x = thumbOffset)
-                    .size(21.dp),
+                    .size(23.dp),
                 shape = CircleShape,
-                color = if (checked) TeHardware.BoneWhite else TeHardware.SeamBright
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(if (checked) TeHardware.SignalOrange else TeHardware.Recessed)
-                    )
-                }
-            }
+                color = if (checked) LuxuryBento.ObsidianInk else LuxuryBento.TextMuted
+            ) {}
         }
     }
 }
 
 @Composable
-private fun TePackRow(
+private fun LuxuryPackRow(
     title: String,
     spec: String,
     subtitle: String,
@@ -2558,9 +2562,9 @@ private fun TePackRow(
     val view = LocalView.current
     val haptics = LocalTeFeedback.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = TeHardware.Recessed,
-        border = BorderStroke(1.dp, TeHardware.Seam),
+        shape = RoundedCornerShape(14.dp),
+        color = LuxuryBento.Recessed,
+        border = BorderStroke(0.75.dp, Color(0x16FFFFFF)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -2571,58 +2575,55 @@ private fun TePackRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TeHardware.TextPrimary)
-                Text(spec, fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = TeHardware.TextMuted)
+                Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LuxuryBento.TextPrimary)
+                Text(spec, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = LuxuryBento.TextMuted)
                 Text(
                     text = subtitle,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (installed) TeHardware.PhosphorGreen else TeHardware.TextMuted
+                    fontSize = 11.sp,
+                    color = if (installed) LuxuryBento.Emerald else LuxuryBento.TextMuted
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
                     modifier = Modifier
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .height(33.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             haptics.tap(view)
                             onImport()
                         },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (installed) TeHardware.Elevated else TeHardware.BoneWhite,
-                    border = BorderStroke(1.dp, if (installed) TeHardware.SeamBright else TeHardware.BoneWhite)
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (installed) LuxuryBento.Elevated else LuxuryBento.Champagne,
+                    border = if (installed) BorderStroke(0.75.dp, LuxuryBento.SpecularBorder) else null
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 11.dp)) {
                         Text(
-                            text = if (installed) "UPDATE" else "IMPORT",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = if (installed) TeHardware.TextPrimary else TeHardware.InkBlack
+                            text = if (installed) "Update" else "Import",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (installed) LuxuryBento.TextPrimary else LuxuryBento.ObsidianInk
                         )
                     }
                 }
                 if (installed) {
                     Surface(
                         modifier = Modifier
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(33.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 haptics.tap(view)
                                 onDelete()
                             },
-                        shape = RoundedCornerShape(8.dp),
-                        color = TeHardware.DangerBg,
-                        border = BorderStroke(1.dp, TeHardware.DangerRed.copy(alpha = 0.5f))
+                        shape = RoundedCornerShape(10.dp),
+                        color = LuxuryBento.RoseBg,
+                        border = BorderStroke(0.75.dp, LuxuryBento.RoseRed.copy(alpha = 0.45f))
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 9.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
                             Text(
-                                text = "DEL",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = TeHardware.DangerRed
+                                text = "Del",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = LuxuryBento.RoseRed
                             )
                         }
                     }
@@ -2633,14 +2634,14 @@ private fun TePackRow(
 }
 
 @Composable
-private fun teFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = TeHardware.SignalOrange,
-    unfocusedBorderColor = TeHardware.SeamBright,
-    focusedLabelColor = TeHardware.SignalOrange,
-    unfocusedLabelColor = TeHardware.TextMuted,
-    focusedTextColor = TeHardware.TextPrimary,
-    unfocusedTextColor = TeHardware.TextPrimary,
-    cursorColor = TeHardware.SignalOrange
+private fun luxuryFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = LuxuryBento.Champagne,
+    unfocusedBorderColor = Color(0x22FFFFFF),
+    focusedLabelColor = LuxuryBento.Champagne,
+    unfocusedLabelColor = LuxuryBento.TextMuted,
+    focusedTextColor = LuxuryBento.TextPrimary,
+    unfocusedTextColor = LuxuryBento.TextPrimary,
+    cursorColor = LuxuryBento.Champagne
 )
 
 private fun saveScaledGlassPhoto(context: Context, uri: Uri): Boolean =
