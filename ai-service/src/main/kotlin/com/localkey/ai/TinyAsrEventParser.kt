@@ -239,10 +239,14 @@ class TinyAsrEventParser {
                             sb.append('\t')
                             i += 2
                         }
-                        'u' if i + 5 < s.length -> {
-                            val code = s.substring(i + 2, i + 6).toIntOrNull(16)
-                            if (code != null) sb.append(code.toChar())
-                            i += 6
+                        'u' -> {
+                            if (i + 5 < s.length) {
+                                val code = s.substring(i + 2, i + 6).toIntOrNull(16)
+                                if (code != null) sb.append(code.toChar())
+                                i += 6
+                            } else {
+                                i += 2
+                            }
                         }
                         else -> {
                             sb.append(next)
