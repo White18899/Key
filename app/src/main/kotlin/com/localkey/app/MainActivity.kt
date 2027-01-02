@@ -8,7 +8,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.TypedValue
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,10 +40,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -86,6 +92,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +100,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.localkey.ai.BenchmarkRunner
 import com.localkey.ai.LlmProfile
 import com.localkey.ai.TtsVoiceCatalog
@@ -113,6 +121,7 @@ import com.localkey.storage.snippets.EncryptedSnippetStore
 import com.localkey.storage.snippets.TextSnippet
 import com.localkey.storage.tts.TtsPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -437,6 +446,30 @@ private fun TeStudioApp() {
     }
 
     val tactileController = rememberTeTactileController()
+    var themeSandboxVisible by rememberSaveable { mutableStateOf(false) }
+    var themePopRequestTick by remember { mutableIntStateOf(0) }
+    var previewEditText by remember { mutableStateOf<EditText?>(null) }
+    var imeWasVisibleSincePop by remember { mutableStateOf(false) }
+
+    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(imeBottomPx, themeSandboxVisible) {
+        if (imeBottomPx > 120) {
+            imeWasVisibleSincePop = true
+        } else if (imeBottomPx == 0 && imeWasVisibleSincePop && themeSandboxVisible) {
+            themeSandboxVisible = false
+            imeWasVisibleSincePop = false
+        }
+    }
+
+    LaunchedEffect(themePopRequestTick, previewEditText) {
+        if (themePopRequestTick > 0 && themeSandboxVisible) {
+            val target = previewEditText ?: return@LaunchedEffect
+            delay(50L)
+            target.requestFocus()
+            val imm = context.getSystemService(InputMethodManager::class.java)
+            imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
 
     // Matte Carbon Chassis + subtle Nothing dot-matrix background
     CompositionLocalProvider(LocalTeFeedback provides tactileController) {
@@ -489,6 +522,9 @@ private fun TeStudioApp() {
                         onSelectTheme = { theme ->
                             selectedTheme = theme
                             imePrefs.setTheme(theme)
+                            imeWasVisibleSincePop = false
+                            themeSandboxVisible = true
+                            themePopRequestTick++
                         },
                         onSelectGlassMode = { mode ->
                             selectedGlassMode = mode
@@ -709,6 +745,117 @@ private fun TeStudioApp() {
                 onSelectTab = { activeTab = it }
             )
         }
+
+        // Sleek pinned live input strip floating directly above the popped keyboard
+        AnimatedVisibility(
+            visible = themeSandboxVisible,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            TeThemePreviewInputBar(
+                activeThemeLabel = themeCodeName(selectedTheme),
+                onBindEditText = { previewEditText = it },
+                onDismiss = {
+                    tactileController.tap(previewEditText ?: return@TeThemePreviewInputBar)
+                    previewEditText?.let { et ->
+                        context.getSystemService(InputMethodManager::class.java)
+                            ?.hideSoftInputFromWindow(et.windowToken, 0)
+                        et.clearFocus()
+                    }
+                    previewEditText = null
+                    themeSandboxVisible = false
+                    imeWasVisibleSincePop = false
+                }
+            )
+        }
+        }
+    }
+}
+
+@Composable
+private fun TeThemePreviewInputBar(
+    activeThemeLabel: String,
+    onBindEditText: (EditText?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onBindEditText(null) }
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = TeHardware.Panel,
+        border = BorderStroke(1.dp, TeHardware.SignalOrange),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = TeHardware.SignalOrange
+            ) {
+                Text(
+                    text = activeThemeLabel,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = TeHardware.InkBlack,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
+
+            AndroidView(
+                modifier = Modifier.weight(1f),
+                factory = { ctx ->
+                    EditText(ctx).apply {
+                        background = null
+                        setTextColor(android.graphics.Color.parseColor("#F4F5F7"))
+                        setHintTextColor(android.graphics.Color.parseColor("#7D8392"))
+                        hint = "Type here to test theme..."
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        isSingleLine = true
+                        imeOptions = EditorInfo.IME_ACTION_DONE
+                        setPadding(0, 4, 0, 4)
+                        setOnEditorActionListener { v, actionId, _ ->
+                            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                                v.context.getSystemService(InputMethodManager::class.java)
+                                    ?.hideSoftInputFromWindow(v.windowToken, 0)
+                                v.clearFocus()
+                                onDismiss()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        onBindEditText(this)
+                    }
+                }
+            )
+
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onDismiss),
+                shape = RoundedCornerShape(6.dp),
+                color = TeHardware.Elevated,
+                border = BorderStroke(1.dp, TeHardware.SeamBright)
+            ) {
+                Text(
+                    text = "HIDE",
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = TeHardware.CoolSilver,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }
