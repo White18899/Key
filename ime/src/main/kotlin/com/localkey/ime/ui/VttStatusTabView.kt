@@ -310,6 +310,8 @@ class VttStatusTabView(
 
     private fun shortModelName(modeLabel: String): String =
         when {
+            modeLabel.contains("Hindi", ignoreCase = true) -> "TinyASR HI"
+            modeLabel.contains("TinyASR", ignoreCase = true) -> "TinyASR"
             modeLabel.contains("Parakeet", ignoreCase = true) -> "Parakeet"
             modeLabel.contains("Whisper", ignoreCase = true) -> "Whisper"
             modeLabel.contains("Zipformer", ignoreCase = true) -> "Zipformer"

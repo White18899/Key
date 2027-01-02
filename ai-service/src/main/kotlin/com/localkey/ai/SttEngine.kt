@@ -8,15 +8,20 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 enum class SttMode(val id: String, val displayName: String) {
-    ZIPFORMER_STREAMING("zipformer", "Zipformer Live"),
+    TINY_ASR("tinyasr", "TinyASR Live"),
+    TINY_ASR_HI("tinyasr_hi", "TinyASR Hindi"),
     PARAKEET_TDT("parakeet_tdt", "Parakeet TDT"),
-    WHISPER_SMALL("whisper_small", "Whisper Small");
+    WHISPER_SMALL("whisper_small", "Whisper Small"),
+    ZIPFORMER_STREAMING("zipformer", "Zipformer Live");
 
     val isStreaming: Boolean
-        get() = this == ZIPFORMER_STREAMING
+        get() = this == ZIPFORMER_STREAMING || this == TINY_ASR || this == TINY_ASR_HI
+
+    val isTinyAsr: Boolean
+        get() = this == TINY_ASR || this == TINY_ASR_HI
 
     companion object {
-        fun fromId(id: String): SttMode = entries.firstOrNull { it.id == id } ?: ZIPFORMER_STREAMING
+        fun fromId(id: String): SttMode = entries.firstOrNull { it.id == id } ?: TINY_ASR
     }
 }
 
@@ -48,7 +53,11 @@ class SttEngine(
     var activeMode: SttMode = SttMode.ZIPFORMER_STREAMING
 
     fun isPackInstalled(packId: String): Boolean =
-        modelStore.isPackInstalled(packId, ".onnx")
+        if (packId.startsWith("tinyasr", ignoreCase = true)) {
+            modelStore.isPackInstalled(packId, ".tzf")
+        } else {
+            modelStore.isPackInstalled(packId, ".onnx")
+        }
 
     fun startListening(mode: SttMode, listener: SttListener, onFinished: () -> Unit = {}) {
         val sessionId = activeSessionId.incrementAndGet()
@@ -69,6 +78,7 @@ class SttEngine(
                 SttMode.PARAKEET_TDT -> ManagedModelSlot.PARAKEET_TDT
                 SttMode.WHISPER_SMALL -> ManagedModelSlot.WHISPER_SMALL
                 SttMode.ZIPFORMER_STREAMING -> ManagedModelSlot.ZIPFORMER_STREAMING
+                SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> ManagedModelSlot.TINY_ASR
             }
             acquiringSlotForSession.set(sessionId)
             try {
@@ -87,6 +97,8 @@ class SttEngine(
             if (!sttPackReady) {
                 listening.set(false)
                 val missingPack = when (mode) {
+                    SttMode.TINY_ASR -> PACK_TINYASR_EN
+                    SttMode.TINY_ASR_HI -> PACK_TINYASR_HI
                     SttMode.PARAKEET_TDT -> PACK_PARAKEET_TDT
                     SttMode.WHISPER_SMALL -> PACK_WHISPER_SMALL
                     SttMode.ZIPFORMER_STREAMING -> PACK_ZIPFORMER_EN
@@ -106,6 +118,7 @@ class SttEngine(
             vadTracker.reset()
             prewarmOfflineRecognizerAsync(mode, sessionId)
             val agc = SttAudioProcessor.StreamingAgc()
+            val tinyAsrParser = if (mode.isTinyAsr) TinyAsrEventParser() else null
             val batchFrames = if (!mode.isStreaming) ArrayList<FloatArray>(400) else null
             val batchSpeechFlags = if (!mode.isStreaming) ArrayList<Boolean>(400) else null
             var lastSpeakingState = false
@@ -138,7 +151,17 @@ class SttEngine(
                             listener.onSpeechStateChanged(nowSpeaking)
                         }
 
-                        if (mode.isStreaming) {
+                        if (mode.isTinyAsr && tinyAsrParser != null) {
+                            val json = NativeEngineBridge.pushTinyAsrAudio(frame)
+                            if (json.isNotEmpty() && json != "[]") {
+                                tinyAsrParser.applyEventsJson(json)
+                                val partial = tinyAsrParser.currentText(includePartials = true).trim()
+                                if (partial.isNotEmpty() && partial != lastPartial) {
+                                    lastPartial = partial
+                                    listener.onPartialText(partial)
+                                }
+                            }
+                        } else if (mode.isStreaming) {
                             val partial = NativeEngineBridge.feedZipformer(frame).trim()
                             if (partial.isNotEmpty() && partial != lastPartial) {
                                 lastPartial = partial
@@ -179,6 +202,19 @@ class SttEngine(
             )
 
             val finalText = when (mode) {
+                SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> {
+                    val finishJson = NativeEngineBridge.finishTinyAsrSession()
+                    if (tinyAsrParser != null) {
+                        if (finishJson.isNotEmpty()) {
+                            tinyAsrParser.applyEventsJson(finishJson)
+                        }
+                        tinyAsrParser.currentText(includePartials = false)
+                            .ifEmpty { tinyAsrParser.currentText(includePartials = true) }
+                            .trim()
+                    } else {
+                        ""
+                    }
+                }
                 SttMode.ZIPFORMER_STREAMING -> NativeEngineBridge.finishZipformer().trim()
                 SttMode.PARAKEET_TDT, SttMode.WHISPER_SMALL -> transcribeBatch(mode, batchFrames, batchSpeechFlags)
             }
@@ -239,7 +275,7 @@ class SttEngine(
                         "en"
                     )
                 }
-                SttMode.ZIPFORMER_STREAMING -> Unit
+                SttMode.ZIPFORMER_STREAMING, SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> Unit
             }
         }
     }
@@ -280,7 +316,7 @@ class SttEngine(
                     "en"
                 ).trim()
             }
-            SttMode.ZIPFORMER_STREAMING -> ""
+            SttMode.ZIPFORMER_STREAMING, SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> ""
         }
         val cleaned = SttAudioProcessor.cleanTranscript(raw)
         Log.w("LocalKeyStt", "$mode samples=${normalizedAudio.size} raw='$raw' cleaned='$cleaned'")
@@ -290,6 +326,8 @@ class SttEngine(
     private fun initializeRecognizerForMode(mode: SttMode): Boolean {
         if (!NativeEngineBridge.isNativeLoaded) return false
         return when (mode) {
+            SttMode.TINY_ASR -> initTinyAsrMode(PACK_TINYASR_EN, "en-US")
+            SttMode.TINY_ASR_HI -> initTinyAsrMode(PACK_TINYASR_HI, "hi")
             SttMode.ZIPFORMER_STREAMING -> {
                 val files = findTransducerFiles(PACK_ZIPFORMER_EN) ?: return false
                 NativeEngineBridge.initZipformer(
@@ -302,6 +340,16 @@ class SttEngine(
             SttMode.PARAKEET_TDT -> findTransducerFiles(PACK_PARAKEET_TDT) != null
             SttMode.WHISPER_SMALL -> findWhisperFiles() != null
         }
+    }
+
+    private fun initTinyAsrMode(packId: String, lang: String): Boolean {
+        val tzfFile = modelStore.primaryFileFor(packId, ".tzf") ?: return false
+        val vadFile = modelStore.primaryFileFor(PACK_SILERO_VAD, ".onnx") ?: return false
+        return NativeEngineBridge.startTinyAsrSession(
+            tzfPath = tzfFile.absolutePath,
+            vadPath = vadFile.absolutePath,
+            lang = lang
+        )
     }
 
     private data class TransducerFiles(
@@ -340,6 +388,8 @@ class SttEngine(
     companion object {
         const val TRANSCRIBING_SIGNAL = "__LOCALKEY_TRANSCRIBING__"
         const val PACK_SILERO_VAD = "silero-vad"
+        const val PACK_TINYASR_EN = "tinyasr-en"
+        const val PACK_TINYASR_HI = "tinyasr-hi"
         const val PACK_ZIPFORMER_EN = "zipformer-en"
         const val PACK_PARAKEET_TDT = "parakeet-tdt"
         const val PACK_WHISPER_SMALL = "whisper-small"

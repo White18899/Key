@@ -23,6 +23,15 @@ if(EXISTS "${SHERPA_ONNX_DIR}/include/sherpa-onnx/c-api/c-api.h"
     set(HAS_SHERPA_ONNX TRUE)
 endif()
 
+set(TINYASR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/tinyasr")
+set(TINYASR_LIB "${TINYASR_DIR}/target/aarch64-linux-android/release/libtinyasr.a")
+set(HAS_TINYASR FALSE)
+if(ANDROID_ABI STREQUAL "arm64-v8a"
+   AND EXISTS "${TINYASR_DIR}/include/tinyasr.h"
+   AND EXISTS "${TINYASR_LIB}")
+    set(HAS_TINYASR TRUE)
+endif()
+
 add_library(
     localkey_native
     SHARED
@@ -30,6 +39,7 @@ add_library(
     llama_bridge.cpp
     sherpa_stt_bridge.cpp
     sherpa_tts_bridge.cpp
+    tinyasr_bridge.cpp
 )
 
 target_compile_options(localkey_native PRIVATE -O3 -fvisibility=hidden)
@@ -48,6 +58,17 @@ if(HAS_SHERPA_ONNX)
         PROPERTIES IMPORTED_LOCATION "${SHERPA_ONNX_DIR}/jniLibs/${ANDROID_ABI}/libsherpa-onnx-c-api.so"
     )
     target_link_libraries(localkey_native sherpa_onnx_c_api)
+endif()
+
+if(HAS_TINYASR)
+    target_include_directories(localkey_native PRIVATE "${TINYASR_DIR}/include")
+    target_compile_definitions(localkey_native PRIVATE LOCALKEY_HAS_TINYASR=1)
+    add_library(tinyasr_static STATIC IMPORTED)
+    set_target_properties(
+        tinyasr_static
+        PROPERTIES IMPORTED_LOCATION "${TINYASR_LIB}"
+    )
+    target_link_libraries(localkey_native tinyasr_static)
 endif()
 
 find_library(log-lib log)

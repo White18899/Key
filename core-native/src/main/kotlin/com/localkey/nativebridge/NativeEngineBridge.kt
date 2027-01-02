@@ -155,6 +155,28 @@ object NativeEngineBridge {
         runCatching { nativeUnloadStt() }
     }
 
+    // --- STT (Telegram TinyASR) ---
+
+    fun startTinyAsrSession(tzfPath: String, vadPath: String, lang: String): Boolean {
+        if (!isNativeLoaded) return false
+        return runCatching { nativeStartTinyAsr(tzfPath, vadPath, lang) }.getOrDefault(false)
+    }
+
+    fun pushTinyAsrAudio(samples: FloatArray): String {
+        if (!isNativeLoaded) return ""
+        return runCatching { nativePushTinyAsr(samples) }.getOrDefault("")
+    }
+
+    fun finishTinyAsrSession(): String {
+        if (!isNativeLoaded) return ""
+        return runCatching { nativeFinishTinyAsr() }.getOrDefault("")
+    }
+
+    fun unloadTinyAsr() {
+        if (!isNativeLoaded) return
+        runCatching { nativeUnloadTinyAsr() }
+    }
+
     // --- TTS (sherpa-onnx Kokoro + Piper VITS) ---
 
     data class TtsSynthesisResult(val samples: FloatArray, val sampleRate: Int)
@@ -251,6 +273,10 @@ object NativeEngineBridge {
         samples: FloatArray
     ): String
     private external fun nativeUnloadStt()
+    private external fun nativeStartTinyAsr(tzfPath: String, vadPath: String, lang: String): Boolean
+    private external fun nativePushTinyAsr(samples: FloatArray): String
+    private external fun nativeFinishTinyAsr(): String
+    private external fun nativeUnloadTinyAsr()
 
     private external fun nativeInitKokoroTts(
         modelPath: String,

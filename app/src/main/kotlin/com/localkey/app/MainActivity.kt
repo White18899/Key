@@ -298,7 +298,7 @@ private fun LocalKeyHomeScreen() {
         ) {
             Text("LocalKey — Offline AI Keyboard", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Zero INTERNET permission • On-device LFM2.5, Qwen 3, Zipformer, Whisper, Kokoro-82M & Piper",
+                "Zero INTERNET permission • On-device LFM2.5, Qwen 3, TinyASR, Parakeet, Whisper, Kokoro-82M & Piper",
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -839,15 +839,18 @@ private fun LocalKeyHomeScreen() {
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("2b. Voice-to-Text Packs (VAD / Zipformer / Whisper)", style = MaterialTheme.typography.titleMedium)
+                    Text("2b. Voice-to-Text Packs (TinyASR / Parakeet / Whisper)", style = MaterialTheme.typography.titleMedium)
                     listOf(
+                        Triple("tinyasr-en", "TinyASR English (.tzf / .tzf.gz)", false),
+                        Triple("tinyasr-hi", "TinyASR Hindi/Marathi/Urdu (.tzf / .tzf.gz)", false),
                         Triple("silero-vad", "Silero VAD (.onnx)", false),
                         Triple("parakeet-tdt", "Parakeet TDT 0.6B v2 (.zip)", true),
                         Triple("zipformer-en", "Zipformer Streaming (.zip)", true),
                         Triple("whisper-small", "Whisper Small Quantized (.zip)", true)
                     ).forEach { (packId, label, isZip) ->
+                        val expectedExt = if (packId.startsWith("tinyasr")) ".tzf" else ".onnx"
                         val installed = remember(modelRefreshTick) {
-                            modelStore.isPackInstalled(packId, ".onnx")
+                            modelStore.isPackInstalled(packId, expectedExt)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

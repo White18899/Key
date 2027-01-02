@@ -4,12 +4,14 @@
 #include "llama_bridge.hpp"
 #include "sherpa_stt_bridge.hpp"
 #include "sherpa_tts_bridge.hpp"
+#include "tinyasr_bridge.hpp"
 #include "symspell_engine.hpp"
 
 namespace {
 localkey::LlamaBridge gLlamaBridge;
 localkey::SherpaSttBridge gSttBridge;
 localkey::SherpaTtsBridge gTtsBridge;
+localkey::TinyAsrBridge gTinyAsrBridge;
 
 std::string jstr(JNIEnv* env, jstring s) {
     if (!s) return "";
@@ -35,6 +37,9 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeRuntimeInfo(
     std::string info = "localkey_native (C++17 / arm64-v8a + sherpa-onnx linked; llama.cpp staged)";
 #else
     std::string info = "localkey_native (C++17 / arm64-v8a bridge ready for llama.cpp + sherpa-onnx)";
+#endif
+#ifdef LOCALKEY_HAS_TINYASR
+    info += " + tinyasr";
 #endif
     return env->NewStringUTF(info.c_str());
 }
@@ -278,6 +283,53 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeUnloadStt(
     jobject /* this */
 ) {
     gSttBridge.unloadAll();
+    gTinyAsrBridge.unload();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeStartTinyAsr(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring tzfPath,
+    jstring vadPath,
+    jstring lang
+) {
+    return gTinyAsrBridge.startSession(
+        jstr(env, tzfPath),
+        jstr(env, vadPath),
+        jstr(env, lang)
+    ) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativePushTinyAsr(
+    JNIEnv* env,
+    jobject /* this */,
+    jfloatArray samples
+) {
+    if (!samples) return env->NewStringUTF("");
+    jsize len = env->GetArrayLength(samples);
+    jfloat* ptr = env->GetFloatArrayElements(samples, nullptr);
+    std::string json = gTinyAsrBridge.pushAudio(ptr, len);
+    env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
+    return env->NewStringUTF(json.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeFinishTinyAsr(
+    JNIEnv* env,
+    jobject /* this */
+) {
+    std::string json = gTinyAsrBridge.finishSession();
+    return env->NewStringUTF(json.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_localkey_nativebridge_NativeEngineBridge_nativeUnloadTinyAsr(
+    JNIEnv* /* env */,
+    jobject /* this */
+) {
+    gTinyAsrBridge.unload();
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

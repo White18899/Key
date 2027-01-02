@@ -183,18 +183,32 @@ class LocalModelStore(
         fileName: String,
         inputStream: InputStream
     ): ModelPackManifest {
-        val dir = packDir(packId).apply { mkdirs() }
-        val safeName = File(fileName).name
+        val dir = packDir(packId).apply {
+            if (exists() && category == "stt") {
+                deleteRecursively()
+            }
+            mkdirs()
+        }
+        val rawName = File(fileName).name
+        val isGzip = rawName.endsWith(".gz", ignoreCase = true)
+        val safeName = if (isGzip) {
+            rawName.dropLast(3).ifBlank { "$packId.tzf" }
+        } else {
+            rawName
+        }
         val destFile = File(dir, safeName)
 
         val digest = MessageDigest.getInstance("SHA-256")
-        destFile.outputStream().use { out ->
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val read = inputStream.read(buf)
-                if (read <= 0) break
-                digest.update(buf, 0, read)
-                out.write(buf, 0, read)
+        val sourceStream = if (isGzip) java.util.zip.GZIPInputStream(inputStream) else inputStream
+        sourceStream.use { stream ->
+            destFile.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read <= 0) break
+                    digest.update(buf, 0, read)
+                    out.write(buf, 0, read)
+                }
             }
         }
 
@@ -207,7 +221,12 @@ class LocalModelStore(
             license = "Apache-2.0",
             sha256 = sha256,
             minRamMb = if (packId.contains("1.7b")) 6144 else 4096,
-            estimatedRamMb = if (packId.contains("1.7b")) 1450 else 750,
+            estimatedRamMb = when {
+                packId.contains("1.7b") -> 1450
+                packId.contains("tinyasr") -> 120
+                packId.contains("silero") -> 32
+                else -> 750
+            },
             files = listOf(ModelFileEntry(safeName, destFile.length()))
         )
         File(dir, MANIFEST_FILE).writeText(manifest.toJsonString())

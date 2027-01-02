@@ -166,8 +166,15 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private val aiConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             aiService = ILocalAiService.Stub.asInterface(service)
-            if (!hasUserChosenSttMode && runCatching { aiService?.isSttPackInstalled("parakeet-tdt") == true }.getOrDefault(false)) {
-                activeSttMode = SttMode.PARAKEET_TDT
+            if (!hasUserChosenSttMode) {
+                val preferred = when {
+                    runCatching { aiService?.isSttPackInstalled("tinyasr-en") == true }.getOrDefault(false) ->
+                        SttMode.TINY_ASR
+                    runCatching { aiService?.isSttPackInstalled("parakeet-tdt") == true }.getOrDefault(false) ->
+                        SttMode.PARAKEET_TDT
+                    else -> activeSttMode
+                }
+                activeSttMode = preferred
                 if (isMicListening || keyboardView?.isVttVisible() == true) {
                     keyboardView?.updateVoiceState(activeSttMode.displayName, isListening = isMicListening, isSpeaking = false, partialText = lastVoicePartial)
                 }
@@ -1557,12 +1564,20 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
 
     override fun onToggleSttMode() {
         hasUserChosenSttMode = true
-        val candidates = listOf(SttMode.PARAKEET_TDT, SttMode.ZIPFORMER_STREAMING, SttMode.WHISPER_SMALL)
+        val candidates = listOf(
+            SttMode.TINY_ASR,
+            SttMode.TINY_ASR_HI,
+            SttMode.PARAKEET_TDT,
+            SttMode.WHISPER_SMALL,
+            SttMode.ZIPFORMER_STREAMING
+        )
         val installed = candidates.filter { mode ->
             val packId = when (mode) {
+                SttMode.TINY_ASR -> "tinyasr-en"
+                SttMode.TINY_ASR_HI -> "tinyasr-hi"
                 SttMode.PARAKEET_TDT -> "parakeet-tdt"
-                SttMode.ZIPFORMER_STREAMING -> "zipformer-en"
                 SttMode.WHISPER_SMALL -> "whisper-small"
+                SttMode.ZIPFORMER_STREAMING -> "zipformer-en"
             }
             runCatching { aiService?.isSttPackInstalled(packId) == true }.getOrDefault(false)
         }.ifEmpty { candidates }

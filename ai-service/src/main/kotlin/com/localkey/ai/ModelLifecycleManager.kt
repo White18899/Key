@@ -15,6 +15,7 @@ enum class ManagedModelSlot(val isHeavy: Boolean, val idleTimeoutMs: Long) {
     WHISPER_SMALL(isHeavy = true, idleTimeoutMs = 30_000L),
     PARAKEET_TDT(isHeavy = true, idleTimeoutMs = 60_000L),
     ZIPFORMER_STREAMING(isHeavy = false, idleTimeoutMs = 30_000L),
+    TINY_ASR(isHeavy = false, idleTimeoutMs = 45_000L),
     KOKORO_82M_EN(isHeavy = false, idleTimeoutMs = 45_000L),
     PIPER_HI_IN(isHeavy = false, idleTimeoutMs = 45_000L)
 }
