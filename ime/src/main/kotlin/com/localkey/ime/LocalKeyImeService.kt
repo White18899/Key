@@ -12,8 +12,11 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -74,6 +77,7 @@ import com.localkey.storage.ngram.NgramSnapshot
 import com.localkey.storage.snippets.EncryptedSnippetStore
 import com.localkey.storage.snippets.TextSnippet
 import com.localkey.storage.tts.TtsPreferences
+import kotlin.math.roundToInt
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.function.Consumer
@@ -2066,14 +2070,18 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 if (palette.isGlassTheme) {
                     val topR = dpPx(cornerDp)
                     val bottomR = if (isLandscape) topR else 0f
-                    val blurShape = GradientDrawable().apply {
+                    // PhoneWindow/DecorView reads scalar getCornerRadius() / Outline radius rather
+                    // than mixed cornerRadii arrays, so expose topR uniformly on the drawable
+                    // and apply asymmetric bottom radii directly to BackgroundBlurDrawable below.
+                    val blurShape = object : GradientDrawable() {
+                        override fun getOutline(outline: Outline) {
+                            val b = bounds
+                            val extraBottom = if (bottomR < topR) topR.roundToInt() else 0
+                            outline.setRoundRect(b.left, b.top, b.right, b.bottom + extraBottom, topR)
+                        }
+                    }.apply {
                         shape = GradientDrawable.RECTANGLE
-                        cornerRadii = floatArrayOf(
-                            topR, topR,
-                            topR, topR,
-                            bottomR, bottomR,
-                            bottomR, bottomR
-                        )
+                        cornerRadius = topR
                         setColor(0x02000000)
                     }
                     imeWindow.setBackgroundDrawable(blurShape)
@@ -2100,6 +2108,12 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                         imeWindow.setBackgroundBlurRadius(0)
                     }
                     imeWindow.setBackgroundBlurRadius(radiusPx)
+                    val topR = dpPx(cornerDp)
+                    val bottomR = if (isLandscape) topR else 0f
+                    applyWindowBlurCornerRadii(imeWindow.decorView, topR, bottomR)
+                    imeWindow.decorView.post {
+                        applyWindowBlurCornerRadii(imeWindow.decorView, topR, bottomR)
+                    }
                 } else {
                     imeWindow.setBackgroundBlurRadius(0)
                 }
@@ -2116,6 +2130,28 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             whiteBgContrast = whiteBgContrast
         )
         imeRootContainer?.invalidate()
+    }
+
+    private fun applyWindowBlurCornerRadii(decorView: View, topR: Float, bottomR: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        fun findBlurDrawable(drawable: Drawable?): Drawable? = when {
+            drawable == null -> null
+            drawable.javaClass.simpleName == "BackgroundBlurDrawable" -> drawable
+            drawable is LayerDrawable -> (0 until drawable.numberOfLayers)
+                .firstNotNullOfOrNull { idx -> findBlurDrawable(drawable.getDrawable(idx)) }
+            else -> null
+        }
+        val blurDrawable = findBlurDrawable(decorView.background) ?: return
+        runCatching {
+            val setter = blurDrawable.javaClass.getMethod(
+                "setCornerRadius",
+                Float::class.javaPrimitiveType,
+                Float::class.javaPrimitiveType,
+                Float::class.javaPrimitiveType,
+                Float::class.javaPrimitiveType
+            )
+            setter.invoke(blurDrawable, topR, topR, bottomR, bottomR)
+        }
     }
 
     private fun refreshStatusBanner(overrideMessage: String? = null) {

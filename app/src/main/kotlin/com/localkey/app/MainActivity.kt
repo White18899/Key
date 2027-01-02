@@ -66,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -97,9 +98,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -175,39 +180,108 @@ private object LuxuryBento {
     )
 }
 
+@OptIn(ExperimentalTextApi::class)
+private val LuxuryScriptFont = FontFamily(
+    Font(resId = R.font.script_brand, weight = FontWeight.Normal)
+)
+
+@OptIn(ExperimentalTextApi::class)
+private val LuxuryEditorialCursiveFont = FontFamily(
+    Font(
+        resId = R.font.cormorant_italic,
+        weight = FontWeight.Medium,
+        style = FontStyle.Italic,
+        variationSettings = FontVariation.Settings(FontVariation.weight(520))
+    ),
+    Font(
+        resId = R.font.cormorant_italic,
+        weight = FontWeight.SemiBold,
+        style = FontStyle.Italic,
+        variationSettings = FontVariation.Settings(FontVariation.weight(620))
+    ),
+    Font(
+        resId = R.font.cormorant_italic,
+        weight = FontWeight.Bold,
+        style = FontStyle.Italic,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
+)
+
+@OptIn(ExperimentalTextApi::class)
+private val LuxurySansFont = FontFamily(
+    Font(
+        resId = R.font.sans_regular,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.sans_regular,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.sans_regular,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.sans_regular,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
+)
+
+private val LuxuryTypography = Typography(
+    displayLarge = TextStyle(fontFamily = LuxuryScriptFont),
+    headlineMedium = TextStyle(fontFamily = LuxuryEditorialCursiveFont, fontStyle = FontStyle.Italic),
+    titleLarge = TextStyle(fontFamily = LuxuryEditorialCursiveFont, fontStyle = FontStyle.Italic),
+    titleMedium = TextStyle(fontFamily = LuxurySansFont, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontFamily = LuxurySansFont, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontFamily = LuxurySansFont, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontFamily = LuxurySansFont, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontFamily = LuxurySansFont, fontWeight = FontWeight.SemiBold),
+    labelMedium = TextStyle(fontFamily = LuxurySansFont, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontFamily = LuxurySansFont, fontWeight = FontWeight.Medium)
+)
+
 private object LkType {
     private val noPad = PlatformTextStyle(includeFontPadding = false)
 
     val AppTitle = TextStyle(
-        fontSize = 21.sp,
-        lineHeight = 25.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.5).sp,
-        platformStyle = noPad
+        fontFamily = LuxuryScriptFont,
+        fontSize = 31.sp,
+        lineHeight = 35.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.25.sp
     )
     val AppSubtitle = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontFamily = LuxurySansFont,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
         fontWeight = FontWeight.Normal,
-        letterSpacing = (-0.1).sp,
+        letterSpacing = 0.05.sp,
         fontFeatureSettings = "tnum",
         platformStyle = noPad
     )
     val CardHeading = TextStyle(
-        fontSize = 17.sp,
-        lineHeight = 21.sp,
+        fontFamily = LuxuryEditorialCursiveFont,
+        fontStyle = FontStyle.Italic,
+        fontSize = 21.sp,
+        lineHeight = 25.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.35).sp,
+        letterSpacing = (-0.15).sp,
         platformStyle = noPad
     )
     val Subheading = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontFamily = LuxurySansFont,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.15.sp,
         platformStyle = noPad
     )
     val StatHero = TextStyle(
+        fontFamily = LuxurySansFont,
         fontSize = 18.sp,
         lineHeight = 22.sp,
         fontWeight = FontWeight.Bold,
@@ -216,6 +290,7 @@ private object LkType {
         platformStyle = noPad
     )
     val RowTitle = TextStyle(
+        fontFamily = LuxurySansFont,
         fontSize = 14.sp,
         lineHeight = 19.sp,
         fontWeight = FontWeight.Medium,
@@ -223,6 +298,7 @@ private object LkType {
         platformStyle = noPad
     )
     val RowSubtitle = TextStyle(
+        fontFamily = LuxurySansFont,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Normal,
@@ -231,19 +307,22 @@ private object LkType {
         platformStyle = noPad
     )
     val ButtonLabel = TextStyle(
-        fontSize = 14.sp,
+        fontFamily = LuxurySansFont,
+        fontSize = 13.5.sp,
         lineHeight = 17.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.15).sp,
         platformStyle = noPad
     )
     val ChipLabel = TextStyle(
+        fontFamily = LuxurySansFont,
         fontSize = 13.sp,
         lineHeight = 16.sp,
         letterSpacing = (-0.1).sp,
         platformStyle = noPad
     )
     val PillBadge = TextStyle(
+        fontFamily = LuxurySansFont,
         fontSize = 11.sp,
         lineHeight = 14.sp,
         fontWeight = FontWeight.Medium,
@@ -333,7 +412,10 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = LuxuryDarkScheme) {
+            MaterialTheme(
+                colorScheme = LuxuryDarkScheme,
+                typography = LuxuryTypography
+            ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = LuxuryBento.VoidBg) {
                     DarkLuxuryBentoApp()
                 }
@@ -985,13 +1067,13 @@ private fun LuxuryHeaderBar(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LuxuryPrismLogo(size = 42.dp)
+            LuxuryPrismLogo(size = 44.dp)
             Spacer(Modifier.width(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = "LocalKey",
                     style = LkType.AppTitle,
-                    color = LuxuryBento.TextPrimary
+                    color = LuxuryBento.Champagne
                 )
                 Text(
                     text = "${activeTab.label.lowercase().replaceFirstChar { it.uppercase() }} · ${modelsUi.installedCount} packs · ${modelsUi.totalMb} MB",
@@ -1194,6 +1276,7 @@ private fun LuxuryNavigationDock(
                                 Text(
                                     text = tab.label.lowercase().replaceFirstChar { it.uppercase() },
                                     style = TextStyle(
+                                        fontFamily = LuxurySansFont,
                                         fontSize = 10.sp,
                                         lineHeight = 11.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
