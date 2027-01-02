@@ -60,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -85,6 +86,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -434,11 +436,14 @@ private fun TeStudioApp() {
         }
     }
 
+    val tactileController = rememberTeTactileController()
+
     // Matte Carbon Chassis + subtle Nothing dot-matrix background
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(TeHardware.Chassis)
+    CompositionLocalProvider(LocalTeFeedback provides tactileController) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(TeHardware.Chassis)
             .drawBehind {
                 val spacing = 22.dp.toPx()
                 val r = 0.8.dp.toPx()
@@ -704,6 +709,7 @@ private fun TeStudioApp() {
                 onSelectTab = { activeTab = it }
             )
         }
+        }
     }
 }
 
@@ -898,6 +904,8 @@ private fun TeInstrumentDock(
                     ) {
                         MainTab.entries.forEach { tab ->
                             val selected = activeTab == tab
+                            val view = LocalView.current
+                            val haptics = LocalTeFeedback.current
                             val fg by animateColorAsState(
                                 targetValue = if (selected) TeHardware.BoneWhite else TeHardware.TextMuted,
                                 label = "teDockFg"
@@ -910,7 +918,10 @@ private fun TeInstrumentDock(
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
-                                        onClick = { onSelectTab(tab) }
+                                        onClick = {
+                                            haptics.tab(view)
+                                            onSelectTab(tab)
+                                        }
                                     ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
@@ -1020,6 +1031,8 @@ private fun HomeTabContent(
     onOneHandedSelect: (OneHandedMode) -> Unit,
     onSmartFormattingToggle: (Boolean) -> Unit
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
@@ -1037,7 +1050,10 @@ private fun HomeTabContent(
                             .weight(1.2f)
                             .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onEnableSettings),
+                            .clickable {
+                                haptics.tap(view)
+                                onEnableSettings()
+                            },
                         shape = RoundedCornerShape(12.dp),
                         color = TeHardware.BoneWhite
                     ) {
@@ -1069,7 +1085,10 @@ private fun HomeTabContent(
                             .weight(1f)
                             .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onSwitchKeyboard),
+                            .clickable {
+                                haptics.tap(view)
+                                onSwitchKeyboard()
+                            },
                         shape = RoundedCornerShape(12.dp),
                         color = TeHardware.Elevated,
                         border = BorderStroke(1.dp, TeHardware.SeamBright)
@@ -1221,7 +1240,10 @@ private fun HomeTabContent(
                             modifier = Modifier
                                 .height(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable(onClick = onChooseGlassPhoto),
+                                .clickable {
+                                    haptics.tap(view)
+                                    onChooseGlassPhoto()
+                                },
                             shape = RoundedCornerShape(10.dp),
                             color = TeHardware.Elevated,
                             border = BorderStroke(1.dp, TeHardware.SeamBright)
@@ -1532,6 +1554,8 @@ private fun DictionaryTabContent(
     onClearDictionary: () -> Unit,
     onResetCalibration: () -> Unit
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     var newTrigger by remember { mutableStateOf("") }
     var newExpansion by remember { mutableStateOf("") }
     var newWord by remember { mutableStateOf("") }
@@ -1590,6 +1614,7 @@ private fun DictionaryTabContent(
                         .height(42.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
+                            haptics.tap(view)
                             onSaveSnippet(newTrigger, newExpansion) {
                                 newTrigger = ""
                                 newExpansion = ""
@@ -1658,7 +1683,10 @@ private fun DictionaryTabContent(
                         color = TeHardware.DangerRed,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable { onDeleteSnippet(snip.trigger) }
+                            .clickable {
+                                haptics.tap(view)
+                                onDeleteSnippet(snip.trigger)
+                            }
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
@@ -1685,7 +1713,10 @@ private fun DictionaryTabContent(
                         modifier = Modifier
                             .height(48.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { onAddWord(newWord) { newWord = "" } },
+                            .clickable {
+                                haptics.tap(view)
+                                onAddWord(newWord) { newWord = "" }
+                            },
                         shape = RoundedCornerShape(10.dp),
                         color = TeHardware.SignalOrange
                     ) {
@@ -1700,7 +1731,10 @@ private fun DictionaryTabContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { wordsDropdownExpanded = !wordsDropdownExpanded },
+                        .clickable {
+                            haptics.tap(view)
+                            wordsDropdownExpanded = !wordsDropdownExpanded
+                        },
                     shape = RoundedCornerShape(10.dp),
                     color = TeHardware.Recessed,
                     border = BorderStroke(1.dp, TeHardware.SeamBright)
@@ -1752,7 +1786,10 @@ private fun DictionaryTabContent(
                                             color = TeHardware.TextMuted,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
-                                                .clickable { onRemoveWord(word) }
+                                                .clickable {
+                                                    haptics.tap(view)
+                                                    onRemoveWord(word)
+                                                }
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
@@ -1767,7 +1804,10 @@ private fun DictionaryTabContent(
                                     color = TeHardware.DangerRed,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .clickable(onClick = onClearDictionary)
+                                        .clickable {
+                                            haptics.tap(view)
+                                            onClearDictionary()
+                                        }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
@@ -1798,7 +1838,10 @@ private fun DictionaryTabContent(
                         .fillMaxWidth()
                         .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onResetCalibration),
+                        .clickable {
+                            haptics.tap(view)
+                            onResetCalibration()
+                        },
                     shape = RoundedCornerShape(10.dp),
                     color = TeHardware.Elevated,
                     border = BorderStroke(1.dp, TeHardware.SeamBright)
@@ -1846,6 +1889,8 @@ private fun SettingsTabContent(
     onVerifySha: () -> Unit,
     onRunBenchmarks: () -> Unit
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
@@ -1881,7 +1926,10 @@ private fun SettingsTabContent(
                             .weight(1f)
                             .height(40.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onPruneHistory),
+                            .clickable {
+                                haptics.tap(view)
+                                onPruneHistory()
+                            },
                         shape = RoundedCornerShape(10.dp),
                         color = TeHardware.Elevated,
                         border = BorderStroke(1.dp, TeHardware.SeamBright)
@@ -1895,7 +1943,10 @@ private fun SettingsTabContent(
                             .weight(1f)
                             .height(40.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onPanicWipe),
+                            .clickable {
+                                haptics.tap(view)
+                                onPanicWipe()
+                            },
                         shape = RoundedCornerShape(10.dp),
                         color = TeHardware.DangerBg,
                         border = BorderStroke(1.dp, TeHardware.DangerRed.copy(alpha = 0.6f))
@@ -1932,7 +1983,10 @@ private fun SettingsTabContent(
                             .weight(1f)
                             .height(40.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onClearTtsCache),
+                            .clickable {
+                                haptics.tap(view)
+                                onClearTtsCache()
+                            },
                         shape = RoundedCornerShape(10.dp),
                         color = TeHardware.Elevated,
                         border = BorderStroke(1.dp, TeHardware.SeamBright)
@@ -1946,7 +2000,10 @@ private fun SettingsTabContent(
                             .weight(1f)
                             .height(40.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onVerifySha),
+                            .clickable {
+                                haptics.tap(view)
+                                onVerifySha()
+                            },
                         shape = RoundedCornerShape(10.dp),
                         color = TeHardware.Elevated,
                         border = BorderStroke(1.dp, TeHardware.SeamBright)
@@ -1964,7 +2021,10 @@ private fun SettingsTabContent(
                         .fillMaxWidth()
                         .height(42.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !isBenchmarking, onClick = onRunBenchmarks),
+                        .clickable(enabled = !isBenchmarking) {
+                            haptics.tap(view)
+                            onRunBenchmarks()
+                        },
                     shape = RoundedCornerShape(10.dp),
                     color = if (isBenchmarking) TeHardware.Elevated else TeHardware.BoneWhite
                 ) {
@@ -2084,11 +2144,16 @@ private fun TeLedKeyButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     Surface(
         modifier = modifier
             .height(38.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .clickable {
+                haptics.tap(view)
+                onClick()
+            },
         shape = RoundedCornerShape(10.dp),
         color = if (selected) TeHardware.BoneWhite else TeHardware.Recessed,
         border = BorderStroke(1.dp, if (selected) TeHardware.BoneWhite else TeHardware.Seam)
@@ -2116,6 +2181,8 @@ private fun <T> TeSteppedRocker(
     labelOf: (T) -> String,
     onSelect: (T) -> Unit
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = TeHardware.Recessed,
@@ -2135,7 +2202,10 @@ private fun <T> TeSteppedRocker(
                         .weight(1f)
                         .fillMaxHeight()
                         .background(if (isSelected) TeHardware.BoneWhite else Color.Transparent)
-                        .clickable { onSelect(item) },
+                        .clickable {
+                            haptics.tap(view)
+                            onSelect(item)
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -2158,7 +2228,10 @@ private fun TePrecisionFader(
     initialOpacity: Float,
     onOpacityCommit: (Float) -> Unit
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     var localVal by remember(initialOpacity) { mutableFloatStateOf(initialOpacity.coerceIn(0f, 1f)) }
+    var lastDetentStep by remember(initialOpacity) { mutableIntStateOf((initialOpacity.coerceIn(0f, 1f) * 40f).roundToInt()) }
     var barWidthPx by remember { mutableIntStateOf(1) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2189,6 +2262,8 @@ private fun TePrecisionFader(
                     detectTapGestures { pos ->
                         val next = (pos.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
                         localVal = next
+                        lastDetentStep = (next * 40f).roundToInt()
+                        haptics.tap(view)
                         onOpacityCommit(next)
                     }
                 }
@@ -2197,6 +2272,11 @@ private fun TePrecisionFader(
                         change.consume()
                         val next = (change.position.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
                         localVal = next
+                        val step = (next * 40f).roundToInt()
+                        if (step != lastDetentStep) {
+                            lastDetentStep = step
+                            haptics.sliderTick(view)
+                        }
                         onOpacityCommit(next)
                     }
                 }
@@ -2245,13 +2325,19 @@ private fun TeHardwareToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = { onCheckedChange(!checked) }
+                onClick = {
+                    val next = !checked
+                    haptics.toggle(view, next)
+                    onCheckedChange(next)
+                }
             )
             .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2270,6 +2356,8 @@ private fun TeHardwareSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 24.dp else 3.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
@@ -2280,7 +2368,11 @@ private fun TeHardwareSwitch(
             .width(52.dp)
             .height(29.dp)
             .clip(RoundedCornerShape(999.dp))
-            .clickable { onCheckedChange(!checked) },
+            .clickable {
+                val next = !checked
+                haptics.toggle(view, next)
+                onCheckedChange(next)
+            },
         shape = RoundedCornerShape(999.dp),
         color = TeHardware.Recessed,
         border = BorderStroke(1.dp, if (checked) TeHardware.SignalOrange else TeHardware.SeamBright)
@@ -2315,6 +2407,8 @@ private fun TePackRow(
     onImport: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val view = LocalView.current
+    val haptics = LocalTeFeedback.current
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = TeHardware.Recessed,
@@ -2343,7 +2437,10 @@ private fun TePackRow(
                     modifier = Modifier
                         .height(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onImport),
+                        .clickable {
+                            haptics.tap(view)
+                            onImport()
+                        },
                     shape = RoundedCornerShape(8.dp),
                     color = if (installed) TeHardware.Elevated else TeHardware.BoneWhite,
                     border = BorderStroke(1.dp, if (installed) TeHardware.SeamBright else TeHardware.BoneWhite)
@@ -2363,7 +2460,10 @@ private fun TePackRow(
                         modifier = Modifier
                             .height(32.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onDelete),
+                            .clickable {
+                                haptics.tap(view)
+                                onDelete()
+                            },
                         shape = RoundedCornerShape(8.dp),
                         color = TeHardware.DangerBg,
                         border = BorderStroke(1.dp, TeHardware.DangerRed.copy(alpha = 0.5f))
