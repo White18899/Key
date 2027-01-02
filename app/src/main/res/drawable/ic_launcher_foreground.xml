@@ -1,29 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimal rounded keycap frame -->
+
+    <!-- Deep recessed switch well shadow -->
+    <path
+        android:fillColor="#050507"
+        android:pathData="M37,29 H71 A8,8 0 0,1 79,37 V71 A8,8 0 0,1 71,79 H37 A8,8 0 0,1 29,71 V37 A8,8 0 0,1 37,29 Z" />
+
+    <!-- Machined Aluminum Keycap Bevel -->
+    <path android:pathData="M38,31 H70 A7,7 0 0,1 77,38 V70 A7,7 0 0,1 70,77 H38 A7,7 0 0,1 31,70 V38 A7,7 0 0,1 38,31 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="31"
+                android:startY="31"
+                android:endX="77"
+                android:endY="77">
+                <item android:offset="0.0" android:color="#2E313B" />
+                <item android:offset="0.5" android:color="#1B1D23" />
+                <item android:offset="1.0" android:color="#111216" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Razor Machined Keycap Border -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#90C2FF"
-        android:strokeWidth="4.2"
-        android:pathData="M34,27 H74 A10,10 0 0,1 84,37 V71 A10,10 0 0,1 74,81 H34 A10,10 0 0,1 24,71 V37 A10,10 0 0,1 34,27 Z" />
-    <!-- Subtle inner keycap surface -->
+        android:strokeWidth="1.2"
+        android:pathData="M38,31 H70 A7,7 0 0,1 77,38 V70 A7,7 0 0,1 70,77 H38 A7,7 0 0,1 31,70 V38 A7,7 0 0,1 38,31 Z">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="31"
+                android:startY="31"
+                android:endX="77"
+                android:endY="77">
+                <item android:offset="0.0" android:color="#80FFFFFF" />
+                <item android:offset="0.5" android:color="#28FFFFFF" />
+                <item android:offset="1.0" android:color="#14FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner Concave Keycap Dish -->
     <path
-        android:fillColor="#1D2B44"
-        android:pathData="M36.5,31 H71.5 A6.5,6.5 0 0,1 78,37.5 V66.5 A6.5,6.5 0 0,1 71.5,73 H36.5 A6.5,6.5 0 0,1 30,66.5 V37.5 A6.5,6.5 0 0,1 36.5,31 Z" />
-    <!-- Minimalist 'L' + spacebar/keystroke glyph -->
+        android:fillColor="#16181E"
+        android:strokeColor="#2A2D36"
+        android:strokeWidth="0.9"
+        android:pathData="M40.5,34.5 H67.5 A5,5 0 0,1 72.5,39.5 V65.5 A5,5 0 0,1 67.5,70.5 H40.5 A5,5 0 0,1 35.5,65.5 V39.5 A5,5 0 0,1 40.5,34.5 Z" />
+
+    <!-- Crisp Engraved Titanium White 'L' key glyph -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#EAF2FF"
-        android:strokeWidth="4.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M43,41 V60 H58" />
-    <!-- Precision 4-point AI spark dot -->
+        android:strokeColor="#F4F4F0"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M44,44 V61.5 H59" />
+
+    <!-- Signature Teenage Engineering Signal Orange Hardware LED -->
     <path
-        android:fillColor="#90C2FF"
-        android:pathData="M65.5,38.5 L67.2,43.3 L72,45 L67.2,46.7 L65.5,51.5 L63.8,46.7 L59,45 L63.8,43.3 Z" />
+        android:fillColor="#FF4D1C"
+        android:pathData="M65.8,43.5 A2.8,2.8 0 1,1 60.2,43.5 A2.8,2.8 0 1,1 65.8,43.5 Z" />
 </vector>
