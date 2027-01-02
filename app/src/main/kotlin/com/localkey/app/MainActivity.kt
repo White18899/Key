@@ -834,7 +834,7 @@ private fun TeThemePreviewInputBar(
                                 false
                             }
                         }
-                        onBindEditText(this)
+                        post { onBindEditText(this) }
                     }
                 }
             )
