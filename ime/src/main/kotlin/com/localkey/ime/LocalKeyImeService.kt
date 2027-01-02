@@ -141,7 +141,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
     private var activeAiRequestId: Long = 0L
     private var activeSttRequestId: Long = 0L
     private var hasUserChosenSttMode: Boolean = false
-    private var activeSttMode: SttMode = SttMode.ZIPFORMER_STREAMING
+    private var activeSttMode: SttMode = SttMode.TINY_ASR
     private var lastSpokenText: String = ""
     private var isMicListening: Boolean = false
     private var lastVoicePartial: String = ""
@@ -1568,8 +1568,7 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             SttMode.TINY_ASR,
             SttMode.TINY_ASR_HI,
             SttMode.PARAKEET_TDT,
-            SttMode.WHISPER_SMALL,
-            SttMode.ZIPFORMER_STREAMING
+            SttMode.WHISPER_SMALL
         )
         val installed = candidates.filter { mode ->
             val packId = when (mode) {
@@ -1577,7 +1576,6 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
                 SttMode.TINY_ASR_HI -> "tinyasr-hi"
                 SttMode.PARAKEET_TDT -> "parakeet-tdt"
                 SttMode.WHISPER_SMALL -> "whisper-small"
-                SttMode.ZIPFORMER_STREAMING -> "zipformer-en"
             }
             runCatching { aiService?.isSttPackInstalled(packId) == true }.getOrDefault(false)
         }.ifEmpty { candidates }

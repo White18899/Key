@@ -65,102 +65,6 @@ bool SherpaSttBridge::processVad(const float* samples, int numSamples) {
 #endif
 }
 
-bool SherpaSttBridge::initZipformer(
-    const std::string& encoderPath,
-    const std::string& decoderPath,
-    const std::string& joinerPath,
-    const std::string& tokensPath
-) {
-    std::lock_guard<std::mutex> lock(onlineMutex_);
-#ifdef LOCALKEY_HAS_SHERPA_ONNX
-    if (onlineStream_) {
-        SherpaOnnxDestroyOnlineStream(reinterpret_cast<const SherpaOnnxOnlineStream*>(onlineStream_));
-        onlineStream_ = nullptr;
-    }
-    if (onlineRecognizer_) {
-        SherpaOnnxDestroyOnlineRecognizer(
-            reinterpret_cast<const SherpaOnnxOnlineRecognizer*>(onlineRecognizer_)
-        );
-        onlineRecognizer_ = nullptr;
-    }
-
-    SherpaOnnxOnlineRecognizerConfig cfg;
-    std::memset(&cfg, 0, sizeof(cfg));
-    cfg.feat_config.sample_rate = 16000;
-    cfg.feat_config.feature_dim = 80;
-    cfg.model_config.transducer.encoder = encoderPath.c_str();
-    cfg.model_config.transducer.decoder = decoderPath.c_str();
-    cfg.model_config.transducer.joiner = joinerPath.c_str();
-    cfg.model_config.tokens = tokensPath.c_str();
-    cfg.model_config.num_threads = 2;
-    cfg.model_config.provider = "cpu";
-    cfg.model_config.debug = 0;
-    cfg.decoding_method = "greedy_search";
-    cfg.enable_endpoint = 0;
-
-    onlineRecognizer_ = const_cast<SherpaOnnxOnlineRecognizer*>(
-        SherpaOnnxCreateOnlineRecognizer(&cfg)
-    );
-    if (!onlineRecognizer_) {
-        LOGE("initZipformer FAILED (enc=%s)", encoderPath.c_str());
-        return false;
-    }
-    onlineStream_ = const_cast<SherpaOnnxOnlineStream*>(
-        SherpaOnnxCreateOnlineStream(reinterpret_cast<const SherpaOnnxOnlineRecognizer*>(onlineRecognizer_))
-    );
-    LOGI("initZipformer -> %s", onlineStream_ ? "OK" : "STREAM_FAILED");
-    return onlineStream_ != nullptr;
-#else
-    (void)encoderPath;
-    (void)decoderPath;
-    (void)joinerPath;
-    (void)tokensPath;
-    return false;
-#endif
-}
-
-std::string SherpaSttBridge::feedZipformer(const float* samples, int numSamples) {
-    std::lock_guard<std::mutex> lock(onlineMutex_);
-#ifdef LOCALKEY_HAS_SHERPA_ONNX
-    if (!onlineRecognizer_ || !onlineStream_ || !samples || numSamples <= 0) return "";
-    auto* rec = reinterpret_cast<const SherpaOnnxOnlineRecognizer*>(onlineRecognizer_);
-    auto* stream = reinterpret_cast<const SherpaOnnxOnlineStream*>(onlineStream_);
-    SherpaOnnxOnlineStreamAcceptWaveform(stream, 16000, samples, numSamples);
-    while (SherpaOnnxIsOnlineStreamReady(rec, stream)) {
-        SherpaOnnxDecodeOnlineStream(rec, stream);
-    }
-    const SherpaOnnxOnlineRecognizerResult* res = SherpaOnnxGetOnlineStreamResult(rec, stream);
-    std::string text = (res && res->text) ? res->text : "";
-    if (res) SherpaOnnxDestroyOnlineRecognizerResult(res);
-    return text;
-#else
-    (void)samples;
-    (void)numSamples;
-    return "";
-#endif
-}
-
-std::string SherpaSttBridge::finishZipformer() {
-    std::lock_guard<std::mutex> lock(onlineMutex_);
-#ifdef LOCALKEY_HAS_SHERPA_ONNX
-    if (!onlineRecognizer_ || !onlineStream_) return "";
-    auto* rec = reinterpret_cast<const SherpaOnnxOnlineRecognizer*>(onlineRecognizer_);
-    auto* stream = reinterpret_cast<const SherpaOnnxOnlineStream*>(onlineStream_);
-    SherpaOnnxOnlineStreamInputFinished(stream);
-    while (SherpaOnnxIsOnlineStreamReady(rec, stream)) {
-        SherpaOnnxDecodeOnlineStream(rec, stream);
-    }
-    const SherpaOnnxOnlineRecognizerResult* res = SherpaOnnxGetOnlineStreamResult(rec, stream);
-    std::string text = (res && res->text) ? res->text : "";
-    if (res) SherpaOnnxDestroyOnlineRecognizerResult(res);
-    SherpaOnnxDestroyOnlineStream(stream);
-    onlineStream_ = const_cast<SherpaOnnxOnlineStream*>(SherpaOnnxCreateOnlineStream(rec));
-    return text;
-#else
-    return "";
-#endif
-}
-
 bool SherpaSttBridge::ensureOfflineWhisperLocked(
     const std::string& encoderPath,
     const std::string& decoderPath,
@@ -351,18 +255,8 @@ std::string SherpaSttBridge::transcribeOfflineTransducer(
 }
 
 void SherpaSttBridge::unloadAll() {
-    std::scoped_lock lock(vadMutex_, onlineMutex_, offlineMutex_);
+    std::scoped_lock lock(vadMutex_, offlineMutex_);
 #ifdef LOCALKEY_HAS_SHERPA_ONNX
-    if (onlineStream_) {
-        SherpaOnnxDestroyOnlineStream(reinterpret_cast<const SherpaOnnxOnlineStream*>(onlineStream_));
-        onlineStream_ = nullptr;
-    }
-    if (onlineRecognizer_) {
-        SherpaOnnxDestroyOnlineRecognizer(
-            reinterpret_cast<const SherpaOnnxOnlineRecognizer*>(onlineRecognizer_)
-        );
-        onlineRecognizer_ = nullptr;
-    }
     if (offlineRecognizer_) {
         SherpaOnnxDestroyOfflineRecognizer(
             reinterpret_cast<const SherpaOnnxOfflineRecognizer*>(offlineRecognizer_)

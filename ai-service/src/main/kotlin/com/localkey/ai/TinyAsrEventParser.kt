@@ -88,7 +88,7 @@ class TinyAsrEventParser {
                 }
                 sb.append(t)
             }
-            return sb.toString().trim()
+            return sb.toString().trim(' ')
         }
 
         private fun skipWsAndCommas(s: String, start: Int): Int {

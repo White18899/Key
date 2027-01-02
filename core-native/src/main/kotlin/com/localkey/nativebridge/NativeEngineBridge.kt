@@ -76,28 +76,6 @@ object NativeEngineBridge {
         return runCatching { nativeProcessVad(samples) }.getOrDefault(false)
     }
 
-    fun initZipformer(
-        encoderPath: String,
-        decoderPath: String,
-        joinerPath: String,
-        tokensPath: String
-    ): Boolean {
-        if (!isNativeLoaded) return false
-        return runCatching {
-            nativeInitZipformer(encoderPath, decoderPath, joinerPath, tokensPath)
-        }.getOrDefault(false)
-    }
-
-    fun feedZipformer(samples: FloatArray): String {
-        if (!isNativeLoaded) return ""
-        return runCatching { nativeFeedZipformer(samples) }.getOrDefault("")
-    }
-
-    fun finishZipformer(): String {
-        if (!isNativeLoaded) return ""
-        return runCatching { nativeFinishZipformer() }.getOrDefault("")
-    }
-
     fun warmWhisper(
         encoderPath: String,
         decoderPath: String,
@@ -236,14 +214,6 @@ object NativeEngineBridge {
 
     private external fun nativeInitVad(vadModelPath: String): Boolean
     private external fun nativeProcessVad(samples: FloatArray): Boolean
-    private external fun nativeInitZipformer(
-        encoderPath: String,
-        decoderPath: String,
-        joinerPath: String,
-        tokensPath: String
-    ): Boolean
-    private external fun nativeFeedZipformer(samples: FloatArray): String
-    private external fun nativeFinishZipformer(): String
     private external fun nativeWarmWhisper(
         encoderPath: String,
         decoderPath: String,

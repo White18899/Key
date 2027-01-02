@@ -11,11 +11,10 @@ enum class SttMode(val id: String, val displayName: String) {
     TINY_ASR("tinyasr", "TinyASR Live"),
     TINY_ASR_HI("tinyasr_hi", "TinyASR Hindi"),
     PARAKEET_TDT("parakeet_tdt", "Parakeet TDT"),
-    WHISPER_SMALL("whisper_small", "Whisper Small"),
-    ZIPFORMER_STREAMING("zipformer", "Zipformer Live");
+    WHISPER_SMALL("whisper_small", "Whisper Small");
 
     val isStreaming: Boolean
-        get() = this == ZIPFORMER_STREAMING || this == TINY_ASR || this == TINY_ASR_HI
+        get() = isTinyAsr
 
     val isTinyAsr: Boolean
         get() = this == TINY_ASR || this == TINY_ASR_HI
@@ -34,8 +33,8 @@ interface SttListener {
 }
 
 /**
- * Coordinates 16 kHz mic capture, Silero VAD auto-stop, and Zipformer / Whisper recognition.
- * Enforces the single-heavy-model lock when running Whisper small on 8 GB devices.
+ * Coordinates 16 kHz mic capture, Silero VAD auto-stop, and TinyASR / Parakeet / Whisper recognition.
+ * Enforces the single-heavy-model lock when running Whisper small or Parakeet on 8 GB devices.
  */
 class SttEngine(
     private val modelStore: LocalModelStore,
@@ -50,7 +49,7 @@ class SttEngine(
     private val acquiringSlotForSession = AtomicLong(0L)
     private val vadTracker = VadSilenceTracker()
 
-    var activeMode: SttMode = SttMode.ZIPFORMER_STREAMING
+    var activeMode: SttMode = SttMode.TINY_ASR
 
     fun isPackInstalled(packId: String): Boolean =
         if (packId.startsWith("tinyasr", ignoreCase = true)) {
@@ -77,7 +76,6 @@ class SttEngine(
             val slot = when (mode) {
                 SttMode.PARAKEET_TDT -> ManagedModelSlot.PARAKEET_TDT
                 SttMode.WHISPER_SMALL -> ManagedModelSlot.WHISPER_SMALL
-                SttMode.ZIPFORMER_STREAMING -> ManagedModelSlot.ZIPFORMER_STREAMING
                 SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> ManagedModelSlot.TINY_ASR
             }
             acquiringSlotForSession.set(sessionId)
@@ -101,7 +99,6 @@ class SttEngine(
                     SttMode.TINY_ASR_HI -> PACK_TINYASR_HI
                     SttMode.PARAKEET_TDT -> PACK_PARAKEET_TDT
                     SttMode.WHISPER_SMALL -> PACK_WHISPER_SMALL
-                    SttMode.ZIPFORMER_STREAMING -> PACK_ZIPFORMER_EN
                 }
                 val note = if (!NativeEngineBridge.isNativeLoaded) {
                     "Mic active; compile sherpa-onnx native bridge (NDK+CMake) to transcribe"
@@ -161,12 +158,6 @@ class SttEngine(
                                     listener.onPartialText(partial)
                                 }
                             }
-                        } else if (mode.isStreaming) {
-                            val partial = NativeEngineBridge.feedZipformer(frame).trim()
-                            if (partial.isNotEmpty() && partial != lastPartial) {
-                                lastPartial = partial
-                                listener.onPartialText(partial)
-                            }
                         } else if (batchFrames != null && batchSpeechFlags != null &&
                             (batchFrames.size * AudioRecorder16k.FRAME_SAMPLES) < MAX_OFFLINE_SAMPLES
                         ) {
@@ -215,7 +206,6 @@ class SttEngine(
                         ""
                     }
                 }
-                SttMode.ZIPFORMER_STREAMING -> NativeEngineBridge.finishZipformer().trim()
                 SttMode.PARAKEET_TDT, SttMode.WHISPER_SMALL -> transcribeBatch(mode, batchFrames, batchSpeechFlags)
             }
 
@@ -275,7 +265,7 @@ class SttEngine(
                         "en"
                     )
                 }
-                SttMode.ZIPFORMER_STREAMING, SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> Unit
+                SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> Unit
             }
         }
     }
@@ -316,7 +306,7 @@ class SttEngine(
                     "en"
                 ).trim()
             }
-            SttMode.ZIPFORMER_STREAMING, SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> ""
+            SttMode.TINY_ASR, SttMode.TINY_ASR_HI -> ""
         }
         val cleaned = SttAudioProcessor.cleanTranscript(raw)
         Log.w("LocalKeyStt", "$mode samples=${normalizedAudio.size} raw='$raw' cleaned='$cleaned'")
@@ -328,15 +318,6 @@ class SttEngine(
         return when (mode) {
             SttMode.TINY_ASR -> initTinyAsrMode(PACK_TINYASR_EN, "en-US")
             SttMode.TINY_ASR_HI -> initTinyAsrMode(PACK_TINYASR_HI, "hi")
-            SttMode.ZIPFORMER_STREAMING -> {
-                val files = findTransducerFiles(PACK_ZIPFORMER_EN) ?: return false
-                NativeEngineBridge.initZipformer(
-                    files.encoder.absolutePath,
-                    files.decoder.absolutePath,
-                    files.joiner.absolutePath,
-                    files.tokens.absolutePath
-                )
-            }
             SttMode.PARAKEET_TDT -> findTransducerFiles(PACK_PARAKEET_TDT) != null
             SttMode.WHISPER_SMALL -> findWhisperFiles() != null
         }
@@ -390,7 +371,6 @@ class SttEngine(
         const val PACK_SILERO_VAD = "silero-vad"
         const val PACK_TINYASR_EN = "tinyasr-en"
         const val PACK_TINYASR_HI = "tinyasr-hi"
-        const val PACK_ZIPFORMER_EN = "zipformer-en"
         const val PACK_PARAKEET_TDT = "parakeet-tdt"
         const val PACK_WHISPER_SMALL = "whisper-small"
         private const val MAX_OFFLINE_SAMPLES = 16_000 * 60 // 60s max utterance

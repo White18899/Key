@@ -314,7 +314,6 @@ class VttStatusTabView(
             modeLabel.contains("TinyASR", ignoreCase = true) -> "TinyASR"
             modeLabel.contains("Parakeet", ignoreCase = true) -> "Parakeet"
             modeLabel.contains("Whisper", ignoreCase = true) -> "Whisper"
-            modeLabel.contains("Zipformer", ignoreCase = true) -> "Zipformer"
             else -> modeLabel
         }
 

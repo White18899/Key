@@ -166,7 +166,7 @@ class LocalKeyKeyboardView(
     private var historyItems: List<DecodedHistoryItem> = emptyList()
     private var screenshotAccessState: ScreenshotAccessState = ScreenshotAccessState.GRANTED
     private var recentScreenshots: List<RecentScreenshot> = emptyList()
-    private var sttModeLabel: String = "Zipformer Live"
+    private var sttModeLabel: String = "TinyASR Live"
     private var sttListening: Boolean = false
     private var sttSpeaking: Boolean = false
     private var sttTranscriptPreview: String = ""

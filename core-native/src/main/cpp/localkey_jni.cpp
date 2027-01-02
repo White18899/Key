@@ -150,46 +150,6 @@ Java_com_localkey_nativebridge_NativeEngineBridge_nativeProcessVad(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_localkey_nativebridge_NativeEngineBridge_nativeInitZipformer(
-    JNIEnv* env,
-    jobject /* this */,
-    jstring encoderPath,
-    jstring decoderPath,
-    jstring joinerPath,
-    jstring tokensPath
-) {
-    return gSttBridge.initZipformer(
-        jstr(env, encoderPath),
-        jstr(env, decoderPath),
-        jstr(env, joinerPath),
-        jstr(env, tokensPath)
-    ) ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_localkey_nativebridge_NativeEngineBridge_nativeFeedZipformer(
-    JNIEnv* env,
-    jobject /* this */,
-    jfloatArray samples
-) {
-    if (!samples) return env->NewStringUTF("");
-    jsize len = env->GetArrayLength(samples);
-    jfloat* ptr = env->GetFloatArrayElements(samples, nullptr);
-    std::string text = gSttBridge.feedZipformer(ptr, len);
-    env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
-    return env->NewStringUTF(text.c_str());
-}
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_localkey_nativebridge_NativeEngineBridge_nativeFinishZipformer(
-    JNIEnv* env,
-    jobject /* this */
-) {
-    std::string text = gSttBridge.finishZipformer();
-    return env->NewStringUTF(text.c_str());
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
 Java_com_localkey_nativebridge_NativeEngineBridge_nativeWarmWhisper(
     JNIEnv* env,
     jobject /* this */,
