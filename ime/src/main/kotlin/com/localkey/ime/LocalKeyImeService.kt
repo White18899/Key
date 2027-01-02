@@ -2010,6 +2010,14 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
         val backdropRevision = imePreferences.getGlassBackdropRevision()
         val blurEnabled = imePreferences.isGlassBlurEnabled()
         val isGlass = theme == KeyboardTheme.LIQUID_GLASS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val wm = getSystemService(WINDOW_SERVICE) as? WindowManager
+                if (wm != null) {
+                    crossWindowBlurEnabled = wm.isCrossWindowBlurEnabled
+                }
+            }
+        }
         val whiteBgContrast = if (isGlass) {
             WhiteBackgroundDetector.resolve(this, editorInfo, backdropMode, imePreferences)
         } else {
@@ -2070,9 +2078,9 @@ class LocalKeyImeService : InputMethodService(), KeyboardCallbacks {
             }
             if (imeWindow != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 imeWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                val needsLiveWindowBlur = palette.isGlassTheme && blurEnabled && crossWindowBlurEnabled &&
+                val wantsLiveWindowBlur = palette.isGlassTheme && blurEnabled &&
                     (backdropMode == GlassBackdropMode.LIVE_APP_BLUR || backdropOpacity < 0.92f)
-                if (needsLiveWindowBlur) {
+                if (wantsLiveWindowBlur) {
                     val blurDp = if (backdropMode == GlassBackdropMode.LIVE_APP_BLUR) 26f else 16f
                     val radiusPx = dpPx(blurDp).toInt().coerceAtLeast(1)
                     if (forceBlurReapply || bgChanged) {

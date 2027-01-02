@@ -145,7 +145,14 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
         systemBlurActive = systemBlur
         customPhotoFile = photoFile
         if (changed) {
-            backdropLayer.updateConfig(mode, clampedOpacity, photoFile, revision)
+            backdropLayer.updateConfig(
+                nextMode = mode,
+                nextOpacity = clampedOpacity,
+                nextPhotoFile = photoFile,
+                nextRevision = revision,
+                nextBlurEnabled = blur,
+                nextSystemBlurActive = systemBlur
+            )
             invalidate()
         }
     }
@@ -225,6 +232,8 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
         private var opacity: Float = 0.85f
         private var photoFile: File? = null
         private var revision: Long = 0L
+        private var blurEnabled: Boolean = true
+        private var systemBlurActive: Boolean = true
 
         private var cachedBitmap: Bitmap? = null
         var cachedShader: BitmapShader? = null
@@ -243,13 +252,17 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             nextMode: GlassBackdropMode,
             nextOpacity: Float,
             nextPhotoFile: File?,
-            nextRevision: Long
+            nextRevision: Long,
+            nextBlurEnabled: Boolean,
+            nextSystemBlurActive: Boolean
         ) {
             val needRebuild = nextMode != builtMode || nextRevision != builtRevision
             mode = nextMode
             opacity = nextOpacity
             photoFile = nextPhotoFile
             revision = nextRevision
+            blurEnabled = nextBlurEnabled
+            systemBlurActive = nextSystemBlurActive
             if (needRebuild && width > 0 && height > 0) {
                 rebuildArtwork(width, height)
             }
@@ -586,8 +599,10 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
 
         override fun onDraw(canvas: Canvas) {
             if (width <= 0 || height <= 0) return
+            val frostedFallback = blurEnabled && !systemBlurActive
             if (mode == GlassBackdropMode.LIVE_APP_BLUR || cachedBitmap == null) {
-                val scrimAlpha = (opacity.coerceIn(0f, 1f) * 205f).toInt().coerceIn(0, 205)
+                val userScrimAlpha = (opacity.coerceIn(0f, 1f) * 205f).toInt().coerceIn(0, 205)
+                val scrimAlpha = if (frostedFallback) maxOf(userScrimAlpha, 234) else userScrimAlpha
                 if (scrimAlpha > 0) {
                     liveScrimPaint.alpha = scrimAlpha
                     canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), liveScrimPaint)
@@ -599,6 +614,10 @@ class LiquidGlassBackdropCanvas(context: Context) : FrameLayout(context) {
             val bmp = cachedBitmap ?: return
             if (!bmp.isRecycled) {
                 val alphaInt = (opacity.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+                if (frostedFallback && alphaInt < 234) {
+                    liveScrimPaint.alpha = 234
+                    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), liveScrimPaint)
+                }
                 if (alphaInt > 0) {
                     bitmapPaint.alpha = alphaInt
                     canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
@@ -728,14 +747,21 @@ object LiquidGlassSurface {
 
         val cornerPx = dpPx(cornerRadiusDp)
         val bottomCornerPx = dpPx(bottomCornerRadiusDp)
-        val glassBlurOn = (sourceGroup as? LiquidGlassBackdropCanvas)?.isBlurEnabled() ?: true
-        val effectiveBlurDp = if (glassBlurOn) blurRadius.coerceIn(0f, 8f) else 0f
+        val glassBackdrop = sourceGroup as? LiquidGlassBackdropCanvas
+        val glassBlurOn = glassBackdrop?.isBlurEnabled() ?: true
+        val frostedFallback = glassBlurOn && (glassBackdrop?.isSystemBlurActive() == false)
+        val effectiveBlurDp = when {
+            !glassBlurOn -> 0f
+            frostedFallback -> maxOf(blurRadius, 4.5f).coerceIn(0f, 8f)
+            else -> blurRadius.coerceIn(0f, 8f)
+        }
+        val effectiveTintAlpha = if (frostedFallback) maxOf(tintAlpha, 0.14f) else tintAlpha
         val preset = VitroGlass.Dock.copy(
             blurRadiusDp = effectiveBlurDp,
             refractionHeightDp = refractionHeightDp.coerceIn(6f, 28f),
             refractionAmountDp = refractionOffsetDp.coerceIn(10f, 40f),
             dispersion = dispersion.coerceIn(0f, 0.12f),
-            tintAlpha = tintAlpha.coerceIn(0f, 0.5f)
+            tintAlpha = effectiveTintAlpha.coerceIn(0f, 0.5f)
         )
 
         oldRim?.let { host.removeView(it) }
