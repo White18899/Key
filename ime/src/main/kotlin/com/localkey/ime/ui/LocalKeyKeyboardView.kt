@@ -58,7 +58,8 @@ interface KeyboardCallbacks {
     fun onToggleLlmProfile()
     fun onOpenAiPreview(mode: AiPreviewMode)
     fun onRetryAiPreview()
-    fun onUpdateAiPrompt(prompt: String)
+    fun onUpdateAiPrompt(prompt: String, cursor: Int = prompt.length)
+    fun onMoveAiPromptCursor(cursor: Int)
     fun onSubmitAiPrompt(queryOverride: String? = null)
     fun onFocusAiPrompt(focused: Boolean)
     fun onUseClipboardInAiPrompt()
@@ -544,9 +545,14 @@ class LocalKeyKeyboardView(
         aiPreviewTabView.updateStreaming(rawText)
     }
 
-    fun updateAiPromptPreview(prompt: String, liveMathResult: String?) {
-        aiPreviewState = aiPreviewState.copy(promptText = prompt)
-        aiPreviewTabView.updatePromptPreview(prompt, liveMathResult)
+    fun updateAiPromptPreview(
+        prompt: String,
+        cursor: Int = prompt.length,
+        liveMathResult: String? = null
+    ) {
+        val safeCursor = cursor.coerceIn(0, prompt.length)
+        aiPreviewState = aiPreviewState.copy(promptText = prompt, promptCursor = safeCursor)
+        aiPreviewTabView.updatePromptPreview(prompt, safeCursor, liveMathResult)
     }
 
     fun isAiPromptInputActive(): Boolean =

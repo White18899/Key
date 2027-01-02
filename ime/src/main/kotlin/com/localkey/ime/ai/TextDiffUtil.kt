@@ -47,6 +47,7 @@ data class AiPreviewState(
     val llmLabel: String = "1.2B",
     val sourceLabel: String = "",
     val promptText: String = "",
+    val promptCursor: Int = 0,
     val isPromptFocused: Boolean = false,
     val hasClipboardText: Boolean = false,
     val hasFieldDraft: Boolean = false,
@@ -68,6 +69,77 @@ data class AiPreviewState(
             AiPreviewMode.REPLY -> "Reply"
         }
         return PendingAiEdit(originalText = originalText, proposedText = proposedText, label = label)
+    }
+}
+
+/**
+ * Pure cursor-aware editor operations for the AI command bar prompt field.
+ * Preserves surrogate pairs cleanly when stepping, inserting, or deleting around words.
+ */
+object AiPromptEditor {
+
+    data class EditResult(
+        val text: String,
+        val cursor: Int
+    )
+
+    fun clampCursor(text: String, cursor: Int): Int {
+        val raw = cursor.coerceIn(0, text.length)
+        return if (raw > 0 && raw < text.length && Character.isLowSurrogate(text[raw]) &&
+            Character.isHighSurrogate(text[raw - 1])
+        ) {
+            raw - 1
+        } else {
+            raw
+        }
+    }
+
+    fun insertAt(text: String, cursor: Int, delta: String): EditResult {
+        if (delta.isEmpty()) return EditResult(text, clampCursor(text, cursor))
+        val pos = clampCursor(text, cursor)
+        val nextText = text.substring(0, pos) + delta + text.substring(pos)
+        return EditResult(nextText, pos + delta.length)
+    }
+
+    fun backspaceAt(text: String, cursor: Int): EditResult {
+        val pos = clampCursor(text, cursor)
+        if (pos <= 0 || text.isEmpty()) return EditResult(text, 0)
+        val charCount = Character.charCount(Character.codePointBefore(text, pos))
+        val deleteStart = (pos - charCount).coerceAtLeast(0)
+        val nextText = text.substring(0, deleteStart) + text.substring(pos)
+        return EditResult(nextText, deleteStart)
+    }
+
+    fun backspaceWordAt(text: String, cursor: Int): EditResult {
+        val pos = clampCursor(text, cursor)
+        if (pos <= 0 || text.isEmpty()) return EditResult(text, 0)
+        var start = pos
+        while (start > 0 && text[start - 1].isWhitespace()) {
+            start--
+        }
+        while (start > 0 && !text[start - 1].isWhitespace()) {
+            start--
+        }
+        val nextText = text.substring(0, start) + text.substring(pos)
+        return EditResult(nextText, start)
+    }
+
+    fun moveCursor(text: String, cursor: Int, steps: Int): Int {
+        var pos = clampCursor(text, cursor)
+        if (steps == 0 || text.isEmpty()) return pos
+        val dir = if (steps > 0) 1 else -1
+        repeat(kotlin.math.abs(steps)) {
+            if (dir > 0) {
+                if (pos < text.length) {
+                    pos = (pos + Character.charCount(Character.codePointAt(text, pos))).coerceAtMost(text.length)
+                }
+            } else {
+                if (pos > 0) {
+                    pos = (pos - Character.charCount(Character.codePointBefore(text, pos))).coerceAtLeast(0)
+                }
+            }
+        }
+        return pos
     }
 }
 

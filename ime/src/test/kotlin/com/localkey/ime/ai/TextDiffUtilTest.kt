@@ -72,4 +72,32 @@ class TextDiffUtilTest {
         assertEquals("hey u there", edit?.originalText)
         assertEquals("Hello, are you available?", edit?.proposedText)
     }
+
+    @Test
+    fun aiPromptEditorMovesInsertsAndDeletesAtMiddleCursor() {
+        val inserted = AiPromptEditor.insertAt("hi there", 3, "good ")
+        assertEquals("hi good there", inserted.text)
+        assertEquals(8, inserted.cursor)
+
+        val steppedLeft = AiPromptEditor.moveCursor(inserted.text, inserted.cursor, -5)
+        assertEquals(3, steppedLeft)
+
+        val afterBackspace = AiPromptEditor.backspaceAt("hi there", 3)
+        assertEquals("hithere", afterBackspace.text)
+        assertEquals(2, afterBackspace.cursor)
+
+        val afterWordBackspace = AiPromptEditor.backspaceWordAt("write an email quickly", 15)
+        assertEquals("write an quickly", afterWordBackspace.text)
+        assertEquals(9, afterWordBackspace.cursor)
+    }
+
+    @Test
+    fun aiPromptEditorPreservesSurrogatePairs() {
+        val text = "hi \uD83D\uDE00 ok"
+        val cur = AiPromptEditor.moveCursor(text, 3, 1)
+        assertEquals(5, cur)
+        val back = AiPromptEditor.backspaceAt(text, cur)
+        assertEquals("hi  ok", back.text)
+        assertEquals(3, back.cursor)
+    }
 }

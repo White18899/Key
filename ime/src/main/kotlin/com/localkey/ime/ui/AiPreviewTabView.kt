@@ -3,7 +3,9 @@ package com.localkey.ime.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.SpannableStringBuilder
@@ -15,7 +17,9 @@ import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -59,8 +63,10 @@ class AiPreviewTabView(
         clipToPadding = false
     }
     private var streamingTextView: TextView? = null
-    private var promptInputView: TextView? = null
+    private var promptInputView: AiPromptInputField? = null
     private var liveMathBadgeView: TextView? = null
+    private var clearPromptBtn: View? = null
+    private var clipPromptBtn: View? = null
 
     init {
         orientation = VERTICAL
@@ -91,18 +97,19 @@ class AiPreviewTabView(
         }
     }
 
-    fun updatePromptPreview(prompt: String, liveMathResult: String?) {
-        currentState = currentState.copy(promptText = prompt)
-        val pv = promptInputView
-        if (pv != null) {
-            if (prompt.isEmpty()) {
-                pv.text = promptHintForMode(currentState.mode)
-                pv.setTextColor(hintTextColor())
-            } else {
-                pv.text = if (currentState.isPromptFocused) "$prompt|" else prompt
-                pv.setTextColor(primaryTextColor())
-            }
-        }
+    fun updatePromptPreview(
+        prompt: String,
+        cursor: Int = prompt.length,
+        liveMathResult: String? = null
+    ) {
+        val safeCursor = cursor.coerceIn(0, prompt.length)
+        currentState = currentState.copy(promptText = prompt, promptCursor = safeCursor)
+        promptInputView?.setPrompt(
+            prompt = prompt,
+            cursor = safeCursor,
+            focused = currentState.isPromptFocused,
+            mode = currentState.mode
+        )
         val mathBadge = liveMathBadgeView
         if (mathBadge != null) {
             if (!liveMathResult.isNullOrBlank()) {
@@ -111,6 +118,12 @@ class AiPreviewTabView(
             } else {
                 mathBadge.visibility = View.GONE
             }
+        }
+        clearPromptBtn?.visibility = if (prompt.isNotEmpty()) View.VISIBLE else View.GONE
+        clipPromptBtn?.visibility = if (prompt.isEmpty() && currentState.hasClipboardText) {
+            View.VISIBLE
+        } else {
+            View.GONE
         }
     }
 
@@ -137,6 +150,8 @@ class AiPreviewTabView(
                         streamingTextView = null
                         promptInputView = null
                         liveMathBadgeView = null
+                        clearPromptBtn = null
+                        clipPromptBtn = null
                         cardSlot.removeAllViews()
                     }
                 }
@@ -148,6 +163,8 @@ class AiPreviewTabView(
         streamingTextView = null
         promptInputView = null
         liveMathBadgeView = null
+        clearPromptBtn = null
+        clipPromptBtn = null
 
         val useGlass = palette.isGlassTheme && glassSourceGroup != null
         val card = LinearLayout(context).apply {
@@ -301,28 +318,46 @@ class AiPreviewTabView(
                 )
                 cornerRadius = dp(12).toFloat()
             }
-            setPadding(dp(10), dp(5), dp(6), dp(5))
+            setPadding(dp(11), dp(6), dp(6), dp(6))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                callbacks.onFocusAiPrompt(true)
+                if (!currentState.isPromptFocused) {
+                    callbacks.onFocusAiPrompt(true)
+                } else {
+                    callbacks.onMoveAiPromptCursor(currentState.promptText.length)
+                }
             }
         }
 
-        val pv = TextView(context).apply {
-            val hasPrompt = state.promptText.isNotEmpty()
-            text = when {
-                hasPrompt && state.isPromptFocused -> "${state.promptText}|"
-                hasPrompt -> state.promptText
-                else -> promptHintForMode(state.mode)
+        val scroller = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxH = MeasureSpec.makeMeasureSpec(dp(72), MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, maxH)
             }
-            setTextColor(if (hasPrompt) primaryTextColor() else hintTextColor())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = if (state.mode == AiPreviewMode.CODE && hasPrompt) Typeface.MONOSPACE else keyTypeface
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.START
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFillViewport = true
+        }
+
+        val pv = AiPromptInputField(context).apply {
+            scrollHost = scroller
+            setPrompt(
+                prompt = state.promptText,
+                cursor = state.promptCursor,
+                focused = state.isPromptFocused,
+                mode = state.mode
+            )
         }
         promptInputView = pv
-        bar.addView(pv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+        scroller.addView(
+            pv,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        bar.addView(scroller, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
             setMargins(0, 0, dp(6), 0)
         })
 
@@ -347,26 +382,36 @@ class AiPreviewTabView(
             setMargins(0, 0, dp(4), 0)
         })
 
-        if (state.promptText.isNotEmpty()) {
-            bar.addView(
-                ghostPill("", iconRes = R.drawable.ic_close, heightDp = 26) {
-                    callbacks.onUpdateAiPrompt("")
-                    callbacks.onFocusAiPrompt(true)
-                },
-                LayoutParams(dp(28), dp(26)).apply {
-                    setMargins(0, 0, dp(4), 0)
-                }
-            )
-        } else if (state.hasClipboardText) {
-            bar.addView(
-                ghostPill("Clip", iconRes = R.drawable.ic_clipboard, heightDp = 26) {
-                    callbacks.onUseClipboardInAiPrompt()
-                },
-                LayoutParams(LayoutParams.WRAP_CONTENT, dp(26)).apply {
-                    setMargins(0, 0, dp(4), 0)
-                }
-            )
+        val clearBtn = ghostPill("", iconRes = R.drawable.ic_close, heightDp = 26) {
+            callbacks.onUpdateAiPrompt("", 0)
+            callbacks.onFocusAiPrompt(true)
+        }.apply {
+            visibility = if (state.promptText.isNotEmpty()) View.VISIBLE else View.GONE
         }
+        clearPromptBtn = clearBtn
+        bar.addView(
+            clearBtn,
+            LayoutParams(dp(28), dp(26)).apply {
+                setMargins(0, 0, dp(4), 0)
+            }
+        )
+
+        val clipBtn = ghostPill("Clip", iconRes = R.drawable.ic_clipboard, heightDp = 26) {
+            callbacks.onUseClipboardInAiPrompt()
+        }.apply {
+            visibility = if (state.promptText.isEmpty() && state.hasClipboardText) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        }
+        clipPromptBtn = clipBtn
+        bar.addView(
+            clipBtn,
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(26)).apply {
+                setMargins(0, 0, dp(4), 0)
+            }
+        )
 
         bar.addView(
             primaryCapsule("Go", iconRes = R.drawable.ic_sparkle, heightDp = 26) {
@@ -379,6 +424,203 @@ class AiPreviewTabView(
             setPadding(0, 0, 0, dp(6))
             addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
+    }
+
+    /**
+     * Interactive multi-line prompt text view with a real zero-width blinking cursor rendered at
+     * the exact layout offset, tap-to-place cursor on any word, and finger-drag cursor scrubbing
+     * without stealing window focus from the host editor.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private inner class AiPromptInputField(context: Context) : TextView(context) {
+        var scrollHost: ScrollView? = null
+        private var cursorIndex: Int = 0
+        private var promptFocused: Boolean = false
+        private var hasRealText: Boolean = false
+        private var isScrubbing: Boolean = false
+        private var blinkVisible: Boolean = true
+        private var downX: Float = 0f
+        private var downY: Float = 0f
+        private var lastEmittedOffset: Int = -1
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+        private val cursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val cursorGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        private val blinkRunnable = object : Runnable {
+            override fun run() {
+                if (!promptFocused || !isAttachedToWindow) return
+                blinkVisible = !blinkVisible
+                invalidate()
+                postDelayed(this, 530L)
+            }
+        }
+
+        init {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setLineSpacing(dpF(2f), 1f)
+            minHeight = dp(24)
+            setPadding(dp(2), dp(3), dp(4), dp(4))
+            isFocusable = false
+            isFocusableInTouchMode = false
+        }
+
+        fun setPrompt(prompt: String, cursor: Int, focused: Boolean, mode: AiPreviewMode) {
+            hasRealText = prompt.isNotEmpty()
+            cursorIndex = if (hasRealText) cursor.coerceIn(0, prompt.length) else 0
+            promptFocused = focused
+            if (!hasRealText) {
+                if (text?.toString() != promptHintForMode(mode)) {
+                    text = promptHintForMode(mode)
+                }
+                setTextColor(hintTextColor())
+                typeface = keyTypeface
+            } else {
+                if (text?.toString() != prompt) {
+                    text = prompt
+                }
+                setTextColor(primaryTextColor())
+                typeface = if (mode == AiPreviewMode.CODE) Typeface.MONOSPACE else keyTypeface
+            }
+            resetBlink()
+            post { ensureCursorVisible() }
+            invalidate()
+        }
+
+        private fun resetBlink() {
+            removeCallbacks(blinkRunnable)
+            blinkVisible = true
+            if (promptFocused && isAttachedToWindow && !isScrubbing) {
+                postDelayed(blinkRunnable, 530L)
+            }
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            resetBlink()
+        }
+
+        override fun onDetachedFromWindow() {
+            removeCallbacks(blinkRunnable)
+            super.onDetachedFromWindow()
+        }
+
+        private fun ensureCursorVisible() {
+            val sv = scrollHost ?: return
+            val l = layout ?: return
+            val safe = if (hasRealText) cursorIndex.coerceIn(0, text.length) else 0
+            val line = l.getLineForOffset(safe)
+            val lineTop = l.getLineTop(line) + totalPaddingTop
+            val lineBottom = l.getLineBottom(line) + totalPaddingTop
+            val viewH = sv.height
+            if (viewH <= 0) return
+            val scrollY = sv.scrollY
+            if (lineTop < scrollY) {
+                sv.smoothScrollTo(0, lineTop)
+            } else if (lineBottom > scrollY + viewH) {
+                sv.smoothScrollTo(0, lineBottom - viewH)
+            }
+        }
+
+        private fun offsetForPoint(x: Float, y: Float): Int {
+            if (!hasRealText || text.isEmpty()) return 0
+            val l = layout ?: return text.length
+            val maxY = (l.height - 1).coerceAtLeast(0)
+            val relY = (y - totalPaddingTop).toInt().coerceIn(0, maxY)
+            val line = l.getLineForVertical(relY)
+            val relX = (x - totalPaddingLeft).coerceAtLeast(0f)
+            return l.getOffsetForHorizontal(line, relX).coerceIn(0, text.length)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    isScrubbing = false
+                    lastEmittedOffset = -1
+                    if (!promptFocused) {
+                        callbacks.onFocusAiPrompt(true)
+                    }
+                    if (hasRealText) {
+                        val pos = offsetForPoint(event.x, event.y)
+                        lastEmittedOffset = pos
+                        cursorIndex = pos
+                        resetBlink()
+                        invalidate()
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        callbacks.onMoveAiPromptCursor(pos)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val moved = kotlin.math.hypot(event.x - downX, event.y - downY)
+                    if (!isScrubbing && moved > touchSlop * 0.55f) {
+                        isScrubbing = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        removeCallbacks(blinkRunnable)
+                        blinkVisible = true
+                        invalidate()
+                    }
+                    if (hasRealText && isScrubbing) {
+                        val pos = offsetForPoint(event.x, event.y)
+                        if (pos != lastEmittedOffset) {
+                            lastEmittedOffset = pos
+                            cursorIndex = pos
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            callbacks.onMoveAiPromptCursor(pos)
+                            invalidate()
+                        }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (isScrubbing) {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    } else if (!hasRealText) {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    isScrubbing = false
+                    resetBlink()
+                    invalidate()
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (!promptFocused || (!blinkVisible && !isScrubbing)) return
+            val l = layout ?: return
+            val safe = if (hasRealText) cursorIndex.coerceIn(0, text.length) else 0
+            val line = l.getLineForOffset(safe)
+            val cx = l.getPrimaryHorizontal(safe) + totalPaddingLeft
+            val top = l.getLineTop(line) + totalPaddingTop + dpF(1.5f)
+            val bottom = l.getLineBottom(line) + totalPaddingTop - dpF(1.5f)
+
+            val accent = if (palette.isGlassTheme) Color.WHITE else palette.accentHighlight
+            cursorGlowPaint.color = ColorUtils.setAlphaComponent(accent, if (isScrubbing) 105 else 60)
+            cursorGlowPaint.strokeWidth = dpF(if (isScrubbing) 6.5f else 5f)
+            canvas.drawLine(cx, top, cx, bottom, cursorGlowPaint)
+
+            cursorPaint.color = accent
+            cursorPaint.strokeWidth = dpF(2f)
+            canvas.drawLine(cx, top, cx, bottom, cursorPaint)
+
+            if (isScrubbing) {
+                canvas.drawCircle(cx, bottom + dpF(2.5f), dpF(3.2f), cursorPaint)
+            }
+        }
+
+        private fun dpF(value: Float): Float =
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics)
     }
 
     private data class StarterChip(
