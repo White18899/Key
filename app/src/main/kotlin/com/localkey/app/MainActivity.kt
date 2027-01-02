@@ -2456,18 +2456,20 @@ private fun LuxurySpatialSlider(
                         cornerRadius = CornerRadius(13.dp.toPx()),
                         style = Stroke(0.85.dp.toPx())
                     )
-                    val fillW = (size.width * localVal).coerceIn(10.dp.toPx(), size.width)
+                    val fillW = (size.width * localVal).coerceIn(0f, size.width)
+                    if (fillW > 2f) {
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(listOf(LuxuryBento.GraphiteMuted, LuxuryBento.Champagne)),
+                            topLeft = Offset.Zero,
+                            size = Size(fillW.coerceAtLeast(13.dp.toPx()), size.height),
+                            cornerRadius = CornerRadius(13.dp.toPx())
+                        )
+                    }
+                    val knobX = (fillW - 8.dp.toPx()).coerceIn(6.dp.toPx(), size.width - 11.dp.toPx())
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(LuxuryBento.GraphiteMuted, LuxuryBento.Champagne)),
-                        topLeft = Offset.Zero,
-                        size = Size(fillW, size.height),
-                        cornerRadius = CornerRadius(13.dp.toPx())
-                    )
-                    val knobX = (fillW - 6.dp.toPx()).coerceIn(5.dp.toPx(), size.width - 11.dp.toPx())
-                    drawRoundRect(
-                        color = LuxuryBento.ObsidianInk,
-                        topLeft = Offset(knobX, 6.dp.toPx()),
-                        size = Size(5.dp.toPx(), size.height - 12.dp.toPx()),
+                        color = if (localVal > 0.08f) LuxuryBento.ObsidianInk else LuxuryBento.Champagne,
+                        topLeft = Offset(knobX, 7.dp.toPx()),
+                        size = Size(5.dp.toPx(), size.height - 14.dp.toPx()),
                         cornerRadius = CornerRadius(3.dp.toPx())
                     )
                 }
