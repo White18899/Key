@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -30,6 +31,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -696,24 +698,12 @@ private fun TeStudioApp() {
                     )
                 }
             }
-        }
 
-        // Bottom scrim + solid machined aluminum dock strip
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(98.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, TeHardware.Chassis.copy(alpha = 0.96f))))
-        )
-        TeInstrumentDock(
-            activeTab = activeTab,
-            onSelectTab = { activeTab = it },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        )
+            TeInstrumentDock(
+                activeTab = activeTab,
+                onSelectTab = { activeTab = it }
+            )
+        }
     }
 }
 
@@ -775,30 +765,19 @@ private fun TeHeaderBar(
             }
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = TeHardware.Panel,
-                border = BorderStroke(1.dp, TeHardware.Seam)
+                border = BorderStroke(1.dp, TeHardware.SeamBright)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(TeHardware.PhosphorGreen)
-                    )
-                    Text(
-                        text = "0-NET",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp,
-                        color = TeHardware.TextPrimary
-                    )
-                }
+                Text(
+                    text = "0-NET",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = TeHardware.PhosphorGreen,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
         HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
@@ -866,70 +845,89 @@ private fun TeKeycapLogo(size: Dp) {
 @Composable
 private fun TeInstrumentDock(
     activeTab: MainTab,
-    onSelectTab: (MainTab) -> Unit,
-    modifier: Modifier = Modifier
+    onSelectTab: (MainTab) -> Unit
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = TeHardware.Panel,
-        border = BorderStroke(1.dp, TeHardware.SeamBright)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(TeHardware.Chassis)
+            .navigationBarsPadding()
     ) {
-        Row(
+        HorizontalDivider(color = TeHardware.Seam, thickness = 1.dp)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            MainTab.entries.forEach { tab ->
-                val selected = activeTab == tab
-                val bg by animateColorAsState(
-                    targetValue = if (selected) TeHardware.Elevated else Color.Transparent,
-                    label = "teDockBg"
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (selected) TeHardware.TextPrimary else TeHardware.TextMuted,
-                    label = "teDockFg"
-                )
-                Surface(
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = TeHardware.Recessed,
+                border = BorderStroke(1.dp, TeHardware.Seam),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                BoxWithConstraints(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { onSelectTab(tab) }
-                        ),
-                    shape = RoundedCornerShape(12.dp),
-                    color = bg,
-                    border = if (selected) BorderStroke(1.dp, TeHardware.SeamBright) else null
+                        .fillMaxWidth()
+                        .padding(4.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                    val tabWidth = maxWidth / MainTab.entries.size
+                    val selectedIndex = MainTab.entries.indexOf(activeTab).coerceAtLeast(0)
+                    val shifterOffset by animateDpAsState(
+                        targetValue = tabWidth * selectedIndex,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "dockShifter"
+                    )
+
+                    // Smooth sliding hardware switcher pill
+                    Surface(
+                        modifier = Modifier
+                            .offset(x = shifterOffset)
+                            .width(tabWidth)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = TeHardware.Elevated,
+                        border = BorderStroke(1.dp, TeHardware.SeamBright)
+                    ) {}
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TeTabIcon(tab = tab, tint = fg)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = tab.label,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 0.7.sp,
-                            color = fg,
-                            maxLines = 1
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(14.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) TeHardware.SignalOrange else Color.Transparent)
-                        )
+                        MainTab.entries.forEach { tab ->
+                            val selected = activeTab == tab
+                            val fg by animateColorAsState(
+                                targetValue = if (selected) TeHardware.BoneWhite else TeHardware.TextMuted,
+                                label = "teDockFg"
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { onSelectTab(tab) }
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                TeTabIcon(tab = tab, tint = fg)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    letterSpacing = 0.6.sp,
+                                    color = fg,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -939,51 +937,55 @@ private fun TeInstrumentDock(
 
 @Composable
 private fun TeTabIcon(tab: MainTab, tint: Color) {
-    Canvas(modifier = Modifier.size(16.dp)) {
+    Canvas(modifier = Modifier.size(18.dp)) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Square, join = StrokeJoin.Miter)
+        val stroke = Stroke(width = w * 0.088f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         when (tab) {
             MainTab.HOME -> {
-                val p = Path().apply {
+                val roof = Path().apply {
                     moveTo(w * 0.14f, h * 0.48f)
-                    lineTo(w * 0.50f, h * 0.16f)
+                    lineTo(w * 0.50f, h * 0.17f)
                     lineTo(w * 0.86f, h * 0.48f)
-                    moveTo(w * 0.25f, h * 0.42f)
-                    lineTo(w * 0.25f, h * 0.84f)
-                    lineTo(w * 0.75f, h * 0.84f)
-                    lineTo(w * 0.75f, h * 0.42f)
                 }
-                drawPath(p, color = tint, style = stroke)
+                val body = Path().apply {
+                    moveTo(w * 0.24f, h * 0.44f)
+                    lineTo(w * 0.24f, h * 0.83f)
+                    lineTo(w * 0.76f, h * 0.83f)
+                    lineTo(w * 0.76f, h * 0.44f)
+                }
+                drawPath(roof, color = tint, style = stroke)
+                drawPath(body, color = tint, style = stroke)
             }
             MainTab.MODELS -> {
                 val cell = w * 0.27f
-                drawRect(tint, Offset(w * 0.16f, h * 0.16f), Size(cell, cell), style = stroke)
-                drawRect(tint, Offset(w * 0.57f, h * 0.16f), Size(cell, cell), style = stroke)
-                drawRect(tint, Offset(w * 0.16f, h * 0.57f), Size(cell, cell), style = stroke)
-                drawRect(tint, Offset(w * 0.57f, h * 0.57f), Size(cell, cell))
+                val r = CornerRadius(w * 0.07f, w * 0.07f)
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.16f), Size(cell, cell), r, style = stroke)
+                drawRoundRect(tint, Offset(w * 0.57f, h * 0.16f), Size(cell, cell), r, style = stroke)
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.57f), Size(cell, cell), r, style = stroke)
+                drawRoundRect(tint, Offset(w * 0.57f, h * 0.57f), Size(cell, cell), r, style = stroke)
             }
             MainTab.DICTIONARY -> {
                 val book = Path().apply {
-                    moveTo(w * 0.18f, h * 0.20f)
-                    lineTo(w * 0.50f, h * 0.26f)
-                    lineTo(w * 0.82f, h * 0.20f)
-                    lineTo(w * 0.82f, h * 0.80f)
-                    lineTo(w * 0.50f, h * 0.85f)
-                    lineTo(w * 0.18f, h * 0.80f)
+                    moveTo(w * 0.18f, h * 0.22f)
+                    lineTo(w * 0.50f, h * 0.27f)
+                    lineTo(w * 0.82f, h * 0.22f)
+                    lineTo(w * 0.82f, h * 0.78f)
+                    lineTo(w * 0.50f, h * 0.83f)
+                    lineTo(w * 0.18f, h * 0.78f)
                     close()
-                    moveTo(w * 0.50f, h * 0.26f)
-                    lineTo(w * 0.50f, h * 0.85f)
+                    moveTo(w * 0.50f, h * 0.27f)
+                    lineTo(w * 0.50f, h * 0.83f)
                 }
                 drawPath(book, color = tint, style = stroke)
             }
             MainTab.SETTINGS -> {
-                drawLine(tint, Offset(w * 0.12f, h * 0.32f), Offset(w * 0.88f, h * 0.32f), strokeWidth = w * 0.11f)
-                drawLine(tint, Offset(w * 0.12f, h * 0.68f), Offset(w * 0.88f, h * 0.68f), strokeWidth = w * 0.11f)
-                drawRect(TeHardware.Panel, Offset(w * 0.26f, h * 0.21f), Size(w * 0.20f, h * 0.22f))
-                drawRect(tint, Offset(w * 0.26f, h * 0.21f), Size(w * 0.20f, h * 0.22f), style = stroke)
-                drawRect(TeHardware.Panel, Offset(w * 0.54f, h * 0.57f), Size(w * 0.20f, h * 0.22f))
-                drawRect(tint, Offset(w * 0.54f, h * 0.57f), Size(w * 0.20f, h * 0.22f), style = stroke)
+                drawLine(tint, Offset(w * 0.14f, h * 0.34f), Offset(w * 0.86f, h * 0.34f), strokeWidth = w * 0.088f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.14f, h * 0.66f), Offset(w * 0.86f, h * 0.66f), strokeWidth = w * 0.088f, cap = StrokeCap.Round)
+                drawCircle(color = TeHardware.Recessed, radius = w * 0.115f, center = Offset(w * 0.36f, h * 0.34f))
+                drawCircle(color = tint, radius = w * 0.115f, center = Offset(w * 0.36f, h * 0.34f), style = stroke)
+                drawCircle(color = TeHardware.Recessed, radius = w * 0.115f, center = Offset(w * 0.65f, h * 0.66f))
+                drawCircle(color = tint, radius = w * 0.115f, center = Offset(w * 0.65f, h * 0.66f), style = stroke)
             }
         }
     }
@@ -1020,24 +1022,23 @@ private fun HomeTabContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 00 // QUICK INPUT KEYS + TELEMETRY INSTRUMENTS
+        // 00 // QUICK INPUT KEYS + COMPACT TELEMETRY STRIP
         item(key = "control_deck") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Primary Tactile Paper-White Hardware Key
                     Surface(
                         modifier = Modifier
                             .weight(1.2f)
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onEnableSettings),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = TeHardware.BoneWhite
                     ) {
                         Row(
@@ -1053,23 +1054,23 @@ private fun HomeTabContent(
                                 fontWeight = FontWeight.Bold,
                                 color = TeHardware.InkBlack
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(TeHardware.SignalOrange)
+                            Text(
+                                text = "↗",
+                                fontSize = 14.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = TeHardware.InkBlack
                             )
                         }
                     }
 
-                    // Machined Gunmetal Switch Key
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onSwitchKeyboard),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = TeHardware.Elevated,
                         border = BorderStroke(1.dp, TeHardware.SeamBright)
                     ) {
@@ -1096,7 +1097,7 @@ private fun HomeTabContent(
                     }
                 }
 
-                // 2-Column Instrument Gauges
+                // Compact 2-Column Instrument Gauges
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1104,14 +1105,13 @@ private fun HomeTabContent(
                     val sttReady = modelsUi.statuses["tinyasr-en"]?.installed == true
                     TeInstrumentPanel(
                         code = "01 / ENGINE",
-                        headline = if (sttReady) "TINYASR" else "STANDBY",
+                        headline = if (sttReady) "tinyasr" else "standby",
                         caption = "LFM2.5 · VAD",
                         modifier = Modifier.weight(1f)
                     ) {
-                        // Nothing-style dot equalizer meter
-                        Canvas(modifier = Modifier.fillMaxWidth().height(12.dp)) {
+                        Canvas(modifier = Modifier.fillMaxWidth().height(7.dp)) {
                             val heights = listOf(0.4f, 0.9f, 0.6f, 1.0f, 0.7f, 0.45f, 0.85f, 0.5f, 0.75f, 0.35f)
-                            val barW = 4.dp.toPx()
+                            val barW = 3.dp.toPx()
                             val gap = (size.width - barW * heights.size) / (heights.size - 1)
                             heights.forEachIndexed { idx, frac ->
                                 val bh = size.height * frac
@@ -1127,18 +1127,17 @@ private fun HomeTabContent(
                     TeInstrumentPanel(
                         code = "02 / VAULT",
                         headline = "${modelsUi.totalMb} MB",
-                        caption = "${modelsUi.installedCount} VERIFIED PACKS",
+                        caption = "${modelsUi.installedCount} PACKS",
                         modifier = Modifier.weight(1f)
                     ) {
-                        // Millimeter ruler gauge strip
-                        Canvas(modifier = Modifier.fillMaxWidth().height(12.dp)) {
-                            val ticks = 16
+                        Canvas(modifier = Modifier.fillMaxWidth().height(7.dp)) {
+                            val ticks = 14
                             val step = size.width / ticks
                             for (i in 0..ticks) {
                                 val x = i * step
                                 val th = if (i % 4 == 0) size.height else size.height * 0.55f
                                 drawLine(
-                                    color = if (i <= 10) TeHardware.BoneWhite else TeHardware.SeamBright,
+                                    color = if (i <= 9) TeHardware.BoneWhite else TeHardware.SeamBright,
                                     start = Offset(x, size.height),
                                     end = Offset(x, size.height - th),
                                     strokeWidth = 1.dp.toPx()
@@ -1150,29 +1149,10 @@ private fun HomeTabContent(
             }
         }
 
-        // 03 // OLED KEYDECK STUDIO MONITOR
-        item(key = "oled_monitor") {
-            TeHardwareModule(
-                index = "03",
-                title = "KEYDECK MONITOR",
-                rightTag = "${(glassOpacity * 100).roundToInt()}% · ${if (glassBlurEnabled) "FROST" else "CLEAR"}"
-            ) {
-                OledKeydeckMonitor(
-                    theme = selectedTheme,
-                    glassMode = selectedGlassMode,
-                    opacity = glassOpacity,
-                    blurEnabled = glassBlurEnabled,
-                    numberRowEnabled = numberRowEnabled,
-                    heightPreset = heightPreset,
-                    oneHandedMode = oneHandedMode
-                )
-            }
-        }
-
-        // 04 // SURFACE OPTICS & PRECISION FADER
+        // 03 // SURFACE OPTICS & PRECISION FADER
         item(key = "optics") {
             TeHardwareModule(
-                index = "04",
+                index = "03",
                 title = "SURFACE OPTICS",
                 rightTag = themeCodeName(selectedTheme)
             ) {
@@ -1287,10 +1267,10 @@ private fun HomeTabContent(
             }
         }
 
-        // 05 // ERGONOMICS & MECHANICS
+        // 04 // ERGONOMICS & MECHANICS
         item(key = "ergonomics") {
             TeHardwareModule(
-                index = "05",
+                index = "04",
                 title = "ERGONOMICS",
                 rightTag = heightPreset.displayName.uppercase()
             ) {
@@ -1342,150 +1322,24 @@ private fun TeInstrumentPanel(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = TeHardware.Panel,
         border = BorderStroke(1.dp, TeHardware.Seam)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Text(code, fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = TeHardware.TextMuted)
-            Text(headline, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = TeHardware.TextPrimary, maxLines = 1)
-            Text(caption, fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = TeHardware.CoolSilver, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            visual()
-        }
-    }
-}
-
-@Composable
-private fun OledKeydeckMonitor(
-    theme: KeyboardTheme,
-    glassMode: GlassBackdropMode,
-    opacity: Float,
-    blurEnabled: Boolean,
-    numberRowEnabled: Boolean,
-    heightPreset: KeyboardHeightPreset,
-    oneHandedMode: OneHandedMode
-) {
-    val tintColor = when (theme) {
-        KeyboardTheme.AMOLED_BLACK -> Color(0xFF040405)
-        KeyboardTheme.MATERIAL_OBSIDIAN -> Color(0xFF101217)
-        KeyboardTheme.DYNAMIC_MATERIAL_YOU -> Color(0xFF151922)
-        KeyboardTheme.MINIMAL_BORDERLESS -> Color(0xFF08090B)
-        KeyboardTheme.LIQUID_GLASS -> when (glassMode) {
-            GlassBackdropMode.CRYSTAL_BOTANICAL -> Color(0xFF0D211B).copy(alpha = 0.4f + opacity * 0.5f)
-            GlassBackdropMode.PRISM_AURORA -> Color(0xFF1B142C).copy(alpha = 0.4f + opacity * 0.5f)
-            GlassBackdropMode.CUSTOM_PHOTO -> Color(0xFF281713).copy(alpha = 0.4f + opacity * 0.5f)
-            GlassBackdropMode.LIVE_APP_BLUR -> Color(0xFF131822).copy(alpha = 0.4f + opacity * 0.5f)
-        }
-    }
-
-    val keyBg = when (theme) {
-        KeyboardTheme.MINIMAL_BORDERLESS -> Color.Transparent
-        KeyboardTheme.LIQUID_GLASS -> Color(0xFF1F232C).copy(alpha = if (blurEnabled) 0.72f else 0.45f)
-        else -> Color(0xFF17191F)
-    }
-
-    val keyHeight = when (heightPreset) {
-        KeyboardHeightPreset.COMPACT -> 15.dp
-        KeyboardHeightPreset.STANDARD -> 19.dp
-        KeyboardHeightPreset.TALL -> 22.dp
-        KeyboardHeightPreset.EXTRA_TALL -> 25.dp
-    }
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = TeHardware.Recessed,
-        border = BorderStroke(1.dp, TeHardware.SeamBright),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(tintColor)
-                .padding(10.dp)
-        ) {
-            val widthFraction = if (oneHandedMode == OneHandedMode.OFF) 1f else 0.84f
-            val align = if (oneHandedMode == OneHandedMode.RIGHT) Alignment.CenterEnd else Alignment.CenterStart
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth(widthFraction)
-                    .align(align),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // OLED status bar
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (theme == KeyboardTheme.LIQUID_GLASS) glassMode.name.replace('_', ' ') else themeCodeName(theme),
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = TeHardware.TextMuted
-                    )
-                    Text(
-                        text = "OPAC ${(opacity * 100).roundToInt()}%",
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = TeHardware.SignalOrange
-                    )
-                }
-
-                if (numberRowEnabled) {
-                    OledKeyRow(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), keyBg, (keyHeight.value * 0.8f).dp, theme == KeyboardTheme.MINIMAL_BORDERLESS)
-                }
-                OledKeyRow(listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"), keyBg, keyHeight, theme == KeyboardTheme.MINIMAL_BORDERLESS)
-                OledKeyRow(listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"), keyBg, keyHeight, theme == KeyboardTheme.MINIMAL_BORDERLESS, horizontalPad = 9.dp)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    OledKey("?123", keyBg, keyHeight, Modifier.weight(1.4f), borderless = theme == KeyboardTheme.MINIMAL_BORDERLESS)
-                    OledKey("LOCALKEY", keyBg, keyHeight, Modifier.weight(4.6f), borderless = theme == KeyboardTheme.MINIMAL_BORDERLESS)
-                    OledKey("↵", TeHardware.SignalOrange, keyHeight, Modifier.weight(1.4f), textColor = TeHardware.InkBlack, borderless = false)
-                }
+                Text(code, fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = TeHardware.TextMuted)
+                Text(caption, fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = TeHardware.CoolSilver, maxLines = 1)
             }
-        }
-    }
-}
-
-@Composable
-private fun OledKeyRow(
-    keys: List<String>,
-    bg: Color,
-    height: Dp,
-    borderless: Boolean,
-    horizontalPad: Dp = 0.dp
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPad),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        keys.forEach { OledKey(it, bg, height, Modifier.weight(1f), borderless = borderless) }
-    }
-}
-
-@Composable
-private fun OledKey(
-    label: String,
-    bg: Color,
-    height: Dp,
-    modifier: Modifier,
-    textColor: Color = TeHardware.TextPrimary,
-    borderless: Boolean = false
-) {
-    Surface(
-        modifier = modifier.height(height),
-        shape = RoundedCornerShape(4.dp),
-        color = bg,
-        border = if (borderless) null else BorderStroke(0.75.dp, TeHardware.SeamBright)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(label, fontSize = 8.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, color = textColor, maxLines = 1)
+            Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = TeHardware.TextPrimary, maxLines = 1)
+            visual()
         }
     }
 }
@@ -1519,7 +1373,7 @@ private fun ModelsTabContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "storage_ruler") {
@@ -1681,6 +1535,7 @@ private fun DictionaryTabContent(
     var newTrigger by remember { mutableStateOf("") }
     var newExpansion by remember { mutableStateOf("") }
     var newWord by remember { mutableStateOf("") }
+    var wordsDropdownExpanded by rememberSaveable { mutableStateOf(false) }
 
     val topWords = remember(ngramSnapshot) {
         ngramSnapshot.unigrams.entries.sortedByDescending { it.value }.take(25)
@@ -1693,7 +1548,7 @@ private fun DictionaryTabContent(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "counters") {
@@ -1839,48 +1694,85 @@ private fun DictionaryTabContent(
                         }
                     }
                 }
-                if (topWords.isNotEmpty()) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+
+                // Collapsible Dropdown for Learned Words
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { wordsDropdownExpanded = !wordsDropdownExpanded },
+                    shape = RoundedCornerShape(10.dp),
+                    color = TeHardware.Recessed,
+                    border = BorderStroke(1.dp, TeHardware.SeamBright)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "CLEAR LEARNED WORDS",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = TeHardware.DangerRed,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onClearDictionary)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                            text = "Learned Words (${ngramSnapshot.unigrams.size})",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TeHardware.TextPrimary
+                        )
+                        Text(
+                            text = if (wordsDropdownExpanded) "▲" else "▼",
+                            fontSize = 11.sp,
+                            color = TeHardware.CoolSilver
                         )
                     }
                 }
-            }
-        }
 
-        items(topWords, key = { "word_${it.key}" }) { (word, count) ->
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = TeHardware.Panel,
-                border = BorderStroke(1.dp, TeHardware.Seam)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("$word ($count×)", fontSize = 13.sp, color = TeHardware.TextPrimary)
-                    Text(
-                        text = "REMOVE",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = TeHardware.TextMuted,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onRemoveWord(word) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                AnimatedVisibility(visible = wordsDropdownExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (topWords.isEmpty()) {
+                            Text("No learned words yet.", fontSize = 12.sp, color = TeHardware.TextMuted)
+                        } else {
+                            topWords.forEach { (word, count) ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = TeHardware.Recessed,
+                                    border = BorderStroke(1.dp, TeHardware.Seam)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("$word ($count×)", fontSize = 13.sp, color = TeHardware.TextPrimary)
+                                        Text(
+                                            text = "REMOVE",
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = TeHardware.TextMuted,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { onRemoveWord(word) }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Text(
+                                    text = "CLEAR LEARNED WORDS",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TeHardware.DangerRed,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onClearDictionary)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1956,7 +1848,7 @@ private fun SettingsTabContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "history_privacy") {
@@ -2194,30 +2086,22 @@ private fun TeLedKeyButton(
 ) {
     Surface(
         modifier = modifier
-            .height(40.dp)
+            .height(38.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) TeHardware.Elevated else TeHardware.Recessed,
-        border = BorderStroke(1.dp, if (selected) TeHardware.SeamBright else TeHardware.Seam)
+        color = if (selected) TeHardware.BoneWhite else TeHardware.Recessed,
+        border = BorderStroke(1.dp, if (selected) TeHardware.BoneWhite else TeHardware.Seam)
     ) {
-        Row(
+        Box(
             modifier = Modifier.padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) TeHardware.SignalOrange else TeHardware.SeamBright)
-            )
-            Spacer(Modifier.width(7.dp))
             Text(
                 text = label,
                 fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) TeHardware.TextPrimary else TeHardware.TextMuted,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) TeHardware.InkBlack else TeHardware.CoolSilver,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
